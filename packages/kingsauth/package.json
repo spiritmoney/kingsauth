@@ -1,0 +1,14 @@
+{
+  "name": "kingsauth",
+  "version": "0.0.1-phase0",
+  "description": "Framework-agnostic authentication and authorization.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "dist"],
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "build:engine": "./scripts/build-engine.sh",
+    "test": "node --test test/*.test.ts"
+  }
+}

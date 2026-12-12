@@ -1,0 +1,15 @@
+[package]
+name = "kingsauth-mpc"
+version = "0.0.1-phase0"
+edition = "2021"
+license = "LicenseRef-KingsAuth-Engine"
+description = "Key splitting for KingsAuth wallets: 2-of-3 threshold signing, compiled to WebAssembly."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Phase 0 proof of concept adds, once the workspace can reach crates.io:
+#   dkls23  = "<pinned, audited release>"   # ECDSA: Espees network, EVM chains, Tron
+#   frost-ed25519 = "<pinned>"               # EdDSA: Solana
+#   wasm-bindgen  = "<pinned>"
+[dependencies]

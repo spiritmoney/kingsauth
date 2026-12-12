@@ -1,0 +1,6 @@
+node_modules/
+packages/kingsauth/dist/
+mpc/target/
+third_party/
+*.test
+.env*

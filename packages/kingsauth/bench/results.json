@@ -1,0 +1,54 @@
+{
+  "environment": {
+    "node": "v22.23.5",
+    "cpus": 2
+  },
+  "size": {
+    "wasmBytes": 4078439,
+    "wasmGzipBytes": 1133783,
+    "installedBytes": 4106741
+  },
+  "coldStartMs": {
+    "median": 66.4,
+    "p95": 78.7,
+    "runs": [
+      73.9,
+      66.6,
+      65.1,
+      70.6,
+      69.2,
+      77.5,
+      63.1,
+      64.3,
+      78.7,
+      74.7,
+      64.3,
+      64.3,
+      66.4,
+      62.3,
+      64.7
+    ]
+  },
+  "perRequest": {
+    "jsBaseline": {
+      "medianMs": 0.016,
+      "p95Ms": 0.037
+    },
+    "health": {
+      "medianMs": 0.085,
+      "p95Ms": 0.297
+    },
+    "sessionLookup": {
+      "medianMs": 0.236,
+      "p95Ms": 0.436
+    },
+    "sessionOverheadMs": 0.22
+  },
+  "signInMs": 280.1,
+  "passwordAlgorithm": "scrypt",
+  "gate": {
+    "installedUnder15MB": true,
+    "coldStartUnder300ms": true,
+    "perRequestUnder5ms": true
+  }
+}

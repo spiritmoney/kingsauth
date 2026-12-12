@@ -1,0 +1,246 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/kingsauth/kingsauth/engine/hostapi"
+)
+
+type emailBody struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Name     string `json:"name"`
+}
+
+func normalizeEmail(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	addr, err := mail.ParseAddress(s)
+	if err != nil || addr.Address != s || len(s) > 254 {
+		return "", false
+	}
+	return s, true
+}
+
+func (e *Engine) signUpEmail(ctx context.Context, req Request) Response {
+	var body emailBody
+	if json.Unmarshal([]byte(req.Body), &body) != nil {
+		return errorResponse(400, "bad_request", "Send JSON with email, password and name.")
+	}
+	email, ok := normalizeEmail(body.Email)
+	if !ok {
+		return errorResponse(400, "invalid_email", "Enter a valid email address.")
+	}
+	if n := utf8.RuneCountInString(body.Password); n < 8 || n > 256 {
+		return errorResponse(400, "weak_password", "Use a password of at least 8 characters.")
+	}
+	store := e.host.Store()
+	existing, err := store.FindOne(ctx, "user", hostapi.Where{"email": email})
+	if err != nil {
+		return e.storeError(err)
+	}
+	if existing != nil {
+		// Same response as a new sign-up, so the endpoint cannot be used to
+		// discover which emails are registered. A real build emails the owner.
+		return jsonResponse(200, map[string]any{"status": "verification_sent"})
+	}
+	hash, err := e.host.Passwords().Hash(ctx, body.Password)
+	if err != nil {
+		return e.storeError(err)
+	}
+	now := e.host.Now()
+	userID, _ := e.newID()
+	user, err := store.Create(ctx, "user", hostapi.Row{
+		"id": userID, "email": email, "name": strings.TrimSpace(body.Name),
+		"emailVerified": false, "createdAt": millis(now), "updatedAt": millis(now),
+	})
+	if err != nil {
+		return e.storeError(err)
+	}
+	accountID, _ := e.newID()
+	if _, err := store.Create(ctx, "account", hostapi.Row{
+		"id": accountID, "userId": userID, "providerId": "credential",
+		"providerAccountId": userID, "passwordHash": hash,
+	}); err != nil {
+		return e.storeError(err)
+	}
+	return e.startSession(ctx, req, user, 200)
+}
+
+func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
+	var body emailBody
+	if json.Unmarshal([]byte(req.Body), &body) != nil {
+		return errorResponse(400, "bad_request", "Send JSON with email and password.")
+	}
+	fail := errorResponse(401, "invalid_credentials", "The email or password is not right.")
+	email, ok := normalizeEmail(body.Email)
+	store := e.host.Store()
+	var user, account hostapi.Row
+	var err error
+	if ok {
+		user, err = store.FindOne(ctx, "user", hostapi.Where{"email": email})
+		if err != nil {
+			return e.storeError(err)
+		}
+	}
+	if user != nil {
+		account, err = store.FindOne(ctx, "account", hostapi.Where{"userId": rowString(user, "id"), "providerId": "credential"})
+		if err != nil {
+			return e.storeError(err)
+		}
+	}
+	stored, err := e.dummyHash(ctx)
+	if err != nil {
+		return e.storeError(err)
+	}
+	if account != nil {
+		stored = rowString(account, "passwordHash")
+	}
+	result, err := e.host.Passwords().Verify(ctx, stored, body.Password)
+	if err != nil {
+		return e.storeError(err)
+	}
+	if user == nil || account == nil || !result.Match {
+		e.audit(ctx, "", "sign_in.failure", map[string]any{"method": "email"})
+		return fail
+	}
+	if result.NeedsRehash {
+		if fresh, err := e.host.Passwords().Hash(ctx, body.Password); err == nil {
+			_, _ = e.host.Store().Update(ctx, "account", hostapi.Where{"id": rowString(account, "id")}, hostapi.Row{"passwordHash": fresh})
+		}
+	}
+	return e.startSession(ctx, req, user, 200)
+}
+
+func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row, status int) Response {
+	token, err := e.newToken()
+	if err != nil {
+		return e.storeError(err)
+	}
+	now := e.host.Now()
+	id, _ := e.newID()
+	if _, err := e.host.Store().Create(ctx, "session", hostapi.Row{
+		"id": id, "userId": rowString(user, "id"), "tokenHash": e.tokenHash(token),
+		"userAgent": header(req, "user-agent"),
+		"createdAt": millis(now), "lastActiveAt": millis(now),
+		"expiresAt": millis(now.Add(time.Duration(e.cfg.SessionAbsolute) * time.Second)),
+	}); err != nil {
+		return e.storeError(err)
+	}
+	e.audit(ctx, rowString(user, "id"), "sign_in.success", nil)
+	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
+	resp.Headers["set-cookie"] = e.cookie(token, e.cfg.SessionIdle)
+	return resp
+}
+
+func (e *Engine) getSession(ctx context.Context, req Request) Response {
+	session, user, resp := e.currentSession(ctx, req)
+	if resp != nil {
+		return *resp
+	}
+	if session == nil {
+		return jsonResponse(200, map[string]any{"session": nil, "user": nil})
+	}
+	out := jsonResponse(200, map[string]any{
+		"session": map[string]any{"id": rowString(session, "id"), "expiresAt": session["expiresAt"]},
+		"user":    publicUser(user),
+	})
+	// Sliding refresh, at most once a day.
+	now := e.host.Now()
+	if now.Sub(rowTime(session, "lastActiveAt")) > sessionRefreshAfter*time.Second {
+		if _, err := e.host.Store().Update(ctx, "session", hostapi.Where{"id": rowString(session, "id")},
+			hostapi.Row{"lastActiveAt": millis(now)}); err == nil {
+			out.Headers["set-cookie"] = e.cookie(cookieValue(header(req, "cookie"), e.cookieName), e.cfg.SessionIdle)
+		}
+	}
+	return out
+}
+
+func (e *Engine) signOut(ctx context.Context, req Request) Response {
+	session, _, resp := e.currentSession(ctx, req)
+	if resp != nil {
+		return *resp
+	}
+	if session != nil {
+		_ = e.host.Store().Delete(ctx, "session", hostapi.Where{"id": rowString(session, "id")})
+		e.audit(ctx, rowString(session, "userId"), "session.revoked", map[string]any{"reason": "sign_out"})
+	}
+	out := jsonResponse(200, map[string]any{"status": "signed_out"})
+	out.Headers["set-cookie"] = e.cookie("", -1)
+	return out
+}
+
+// currentSession resolves the session cookie. Expired or idle sessions are
+// deleted and treated as absent.
+func (e *Engine) currentSession(ctx context.Context, req Request) (hostapi.Row, hostapi.Row, *Response) {
+	token := cookieValue(header(req, "cookie"), e.cookieName)
+	if token == "" {
+		return nil, nil, nil
+	}
+	store := e.host.Store()
+	session, err := store.FindOne(ctx, "session", hostapi.Where{"tokenHash": e.tokenHash(token)})
+	if err != nil {
+		r := e.storeError(err)
+		return nil, nil, &r
+	}
+	if session == nil {
+		return nil, nil, nil
+	}
+	now := e.host.Now()
+	idleLimit := rowTime(session, "lastActiveAt").Add(time.Duration(e.cfg.SessionIdle) * time.Second)
+	if now.After(rowTime(session, "expiresAt")) || now.After(idleLimit) {
+		_ = store.Delete(ctx, "session", hostapi.Where{"id": rowString(session, "id")})
+		return nil, nil, nil
+	}
+	user, err := store.FindOne(ctx, "user", hostapi.Where{"id": rowString(session, "userId")})
+	if err != nil {
+		r := e.storeError(err)
+		return nil, nil, &r
+	}
+	if user == nil {
+		return nil, nil, nil
+	}
+	return session, user, nil
+}
+
+func (e *Engine) cookie(value string, maxAge int) string {
+	parts := []string{fmt.Sprintf("%s=%s", e.cookieName, value), "Path=/", "HttpOnly", "SameSite=Lax", fmt.Sprintf("Max-Age=%d", max(maxAge, 0))}
+	if e.secure {
+		parts = append(parts, "Secure")
+	}
+	return strings.Join(parts, "; ")
+}
+
+func cookieValue(cookieHeader, name string) string {
+	for _, part := range strings.Split(cookieHeader, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && k == name {
+			return v
+		}
+	}
+	return ""
+}
+
+func publicUser(u hostapi.Row) map[string]any {
+	return map[string]any{
+		"id": u["id"], "email": u["email"], "name": u["name"], "emailVerified": u["emailVerified"],
+	}
+}
+
+func (e *Engine) audit(ctx context.Context, userID, kind string, meta map[string]any) {
+	id, _ := e.newID()
+	m, _ := json.Marshal(meta)
+	_, _ = e.host.Store().Create(ctx, "audit_event", hostapi.Row{
+		"id": id, "userId": userID, "type": kind, "metadata": string(m), "createdAt": millis(e.host.Now()),
+	})
+}
+
+func (e *Engine) storeError(err error) Response {
+	e.host.Log("error", "host call failed", map[string]any{"error": err.Error()})
+	return errorResponse(500, "storage_error", "KingsAuth could not reach the database. Run `npx kingsauth doctor`.")
+}
