@@ -16,6 +16,7 @@ import (
 	"github.com/kingsauth/kingsauth/engine/hostapi"
 	"github.com/kingsauth/kingsauth/engine/wallet/evm"
 	"github.com/kingsauth/kingsauth/engine/wallet/mpc"
+	"github.com/kingsauth/kingsauth/engine/wallet/safe"
 )
 
 // ----- a small in-memory host and a fake chain -----
@@ -26,10 +27,17 @@ type testHost struct {
 	now   time.Time
 	chain *fakeChain
 	logs  []string
+	// http, when set, takes the place of the fake chain.
+	http hostapi.HTTPClient
 }
 
 func (h *testHost) Store() hostapi.Store           { return h }
-func (h *testHost) HTTP() hostapi.HTTPClient       { return h.chain }
+func (h *testHost) HTTP() hostapi.HTTPClient {
+	if h.http != nil {
+		return h.http
+	}
+	return h.chain
+}
 func (h *testHost) Mail() hostapi.Mailer           { return nil }
 func (h *testHost) Passwords() hostapi.Passwords   { return nil }
 func (h *testHost) Signatures() hostapi.Signatures { return nil }
@@ -356,8 +364,8 @@ func (c *caller) createWallet(chain string) (string, *mpc.Share, *mpc.Share) {
 	if status != 200 {
 		c.t.Fatalf("create finish: %d %v", status, out)
 	}
-	if got := out["wallet"].(map[string]any)["address"]; got != addr {
-		c.t.Fatalf("address %v, want %s", got, addr)
+	if got := out["wallet"].(map[string]any)["owner"]; got != addr {
+		c.t.Fatalf("owner %v, want %s", got, addr)
 	}
 	return addr, shares[mpc.Device], shares[mpc.Backup]
 }
@@ -377,13 +385,22 @@ func (c *caller) sendAny(device *mpc.Share, body map[string]any) (int, map[strin
 		return status, out
 	}
 	plan := planOf(c.t, out)
-	var tj TxJSON
 	var in Intent
-	b, _ := json.Marshal(out["tx"])
-	_ = json.Unmarshal(b, &tj)
-	b, _ = json.Marshal(out["intent"])
+	b, _ := json.Marshal(out["intent"])
 	_ = json.Unmarshal(b, &in)
-	digest, err := CheckTx(in, 84532, tj)
+	var digest string
+	var err error
+	if out["userOp"] != nil {
+		var uj safe.JSON
+		b, _ = json.Marshal(out["userOp"])
+		_ = json.Unmarshal(b, &uj)
+		digest, err = CheckUserOp(in, 84532, evm.ChecksumAddress(device.Address()), uj)
+	} else {
+		var tj TxJSON
+		b, _ = json.Marshal(out["tx"])
+		_ = json.Unmarshal(b, &tj)
+		digest, err = CheckTx(in, 84532, tj)
+	}
 	if err != nil || plan.Digest != digest {
 		c.t.Fatalf("the plan signs something other than the transaction shown: %v", err)
 	}

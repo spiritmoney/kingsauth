@@ -48,14 +48,14 @@ KingsAuth will not start with wallets on and no `KINGSAUTH_WALLET_KEY`, or with 
 
 ### Chains
 
-| Key | Network | Native unit |
-| --- | --- | --- |
-| `ethereum-sepolia` | Ethereum Sepolia | ETH |
-| `base-sepolia` | Base Sepolia | ETH |
-| `arbitrum-sepolia` | Arbitrum Sepolia | ETH |
-| `optimism-sepolia` | OP Sepolia | ETH |
-| `polygon-amoy` | Polygon Amoy | POL |
-| `bnb-testnet` | BNB Chain Testnet | tBNB |
+| Key | Network | Native unit | Smart accounts |
+| --- | --- | --- | --- |
+| `ethereum-sepolia` | Ethereum Sepolia | ETH | yes |
+| `base-sepolia` | Base Sepolia | ETH | yes |
+| `arbitrum-sepolia` | Arbitrum Sepolia | ETH | yes |
+| `optimism-sepolia` | OP Sepolia | ETH | not yet |
+| `polygon-amoy` | Polygon Amoy | POL | yes |
+| `bnb-testnet` | BNB Chain Testnet | tBNB | yes |
 
 Amounts are always written in native units as text, such as `"0.01"`, never as floating-point numbers.
 
@@ -87,6 +87,29 @@ chains: {
 | `contracts.<name>.confirm` | A fresh step-up before every call. Default `true`. |
 
 Anything else is refused: another token (`token_not_allowed`), another contract (`contract_not_allowed`) or another function (`function_not_allowed`). Native coin sent along with a call counts against the native limits.
+
+### Smart accounts
+
+On a chain with `account: "safe"`, each new wallet gets a smart account: a [Safe](https://safe.global) that the split key owns. The Safe holds the funds and sends through your ERC-4337 bundler.
+
+```js
+chains: {
+  "base-sepolia": {
+    rpcUrl: process.env.BASE_SEPOLIA_RPC,
+    account: "safe",
+    bundlerUrl: process.env.BASE_SEPOLIA_BUNDLER,  // your bundler, EntryPoint v0.7
+  },
+},
+```
+
+- **Only audited contracts that are already deployed.** The Safe is a Safe v1.4.1 (`SafeL2`) with the Safe4337Module v0.3.0, made by Safe's own proxy factory and run through the EntryPoint v0.7, all at the addresses Safe publishes. KingsAuth deploys no contract of its own and owns none. Before the first Safe on a chain is deployed, your server checks that each of these contracts is there and, where Safe publishes a code hash, that the code is exactly the published code. If not, the send is refused (`account_unavailable`).
+- **The address is known at once.** The Safe's address follows from the key alone, so `wallet.address` is the Safe's address from the moment the wallet is made, before anything is on chain. `wallet.owner` is the key's own address. Fund the Safe's address.
+- **Deployed on the first send.** The first send carries the call that deploys the Safe, in the same operation, and its fee covers both. Nothing is deployed for a wallet that never sends.
+- **The same checks.** Limits, step-up, allow-lists, the client's check and the audit log work as for any wallet. The client checks that the operation comes from this key's own Safe, makes exactly the call asked for and nothing else, deploys only this Safe, and stays within sane gas limits and a short validity window (at most an hour; your server asks for 15 minutes). The split key signs the module's hash of every field of the operation, so a bundler cannot change any of it.
+- **Calls to the Safe itself are refused**, as are sends to the key's own address, so no app call can change the Safe's owners or modules.
+- **Your bundler.** KingsAuth calls `eth_estimateUserOperationGas` and `eth_sendUserOperation` on `bundlerUrl` through your server's `fetch`. A send answers with `userOpHash`; the transaction hash follows in `wallet.transactions()` once the bundler reports it.
+
+The `account` setting applies to wallets made from then on. A wallet made as `"eoa"` stays one.
 
 ## Use it from your screens
 
@@ -154,6 +177,7 @@ Your server builds the transaction: it asks the chain for the nonce, fees and ga
 - **Limits.** Sending more than `perTransactionLimit` (or a token's own), to an address this wallet has never sent to, or calling a contract with `confirm` on, needs a fresh [step-up](routes.md#step-up). The answer is `403 step_up_required` with `reasons`: `above_limit`, `new_recipient`, `contract_call`. Each token has its own daily limit; the native coin's covers native sends and the value of calls. Sending more than `dailyLimit` in any 24 hours is refused (`daily_limit_reached`, with `remaining`). Sends being signed count straight away; sends that failed do not.
 - **The signature is checked before broadcast.** The signed transaction must recover to the wallet's own address (`tx.Sender()`), or nothing is sent.
 - **Broadcast through your RPC.** KingsAuth calls `eth_sendRawTransaction` on your `rpcUrl` and records the hash.
+- **For a smart account**, the signature must recover to the Safe's owner before the operation goes to your bundler, and each gas limit is capped (5,000,000) so an estimate cannot run up the fee.
 
 Every create, send and recovery is in the audit log (`wallet.created`, `wallet.sent`, `wallet.recovered`).
 

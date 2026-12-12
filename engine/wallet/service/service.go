@@ -25,6 +25,7 @@ import (
 	"github.com/kingsauth/kingsauth/engine/hostapi"
 	"github.com/kingsauth/kingsauth/engine/wallet/evm"
 	"github.com/kingsauth/kingsauth/engine/wallet/mpc"
+	"github.com/kingsauth/kingsauth/engine/wallet/safe"
 )
 
 // Version is the wallet module release.
@@ -55,6 +56,13 @@ type Config struct {
 
 type ChainConfig struct {
 	RPCURL string `json:"rpcUrl"`
+	// Account is "eoa" (the default: the split key's own address holds
+	// the funds) or "safe" (the split key owns a Safe smart account).
+	// It applies to wallets created from then on.
+	Account string `json:"account"`
+	// BundlerURL is the developer's ERC-4337 bundler for this chain,
+	// needed with account "safe".
+	BundlerURL string `json:"bundlerUrl"`
 	// Tokens the app allows, by symbol.
 	Tokens map[string]TokenConfig `json:"tokens"`
 	// Contracts the app allows calls to, by name.
@@ -110,6 +118,7 @@ type Service struct {
 	liveMu    sync.Mutex
 	live      map[string]*liveRun
 	lastSweep time.Time
+	checked   map[string]bool // chains whose smart account contracts were checked
 }
 
 const maxRunWait = 10 * time.Second
@@ -139,7 +148,7 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 	if len(cfg.Chains) == 0 {
 		return nil, &ConfigError{"wallets.chains", "Turn on at least one testnet chain, such as \"base-sepolia\", with your RPC address."}
 	}
-	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, assets: map[string]*assets{}, live: map[string]*liveRun{}, runLimit: mpc.RunTimeout, keys: s0}
+	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, assets: map[string]*assets{}, live: map[string]*liveRun{}, checked: map[string]bool{}, runLimit: mpc.RunTimeout, keys: s0}
 	for key, cc := range cfg.Chains {
 		c, ok := evm.ChainByKey(key)
 		if !ok {
@@ -150,6 +159,21 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 		}
 		if !validRPC(cc.RPCURL) {
 			return nil, &ConfigError{"wallets.chains." + key + ".rpcUrl", "Give an https address for this chain's RPC (http is allowed only for localhost)."}
+		}
+		switch cc.Account {
+		case "", "eoa":
+			if cc.BundlerURL != "" {
+				return nil, &ConfigError{"wallets.chains." + key + ".bundlerUrl", "A bundler is only used with account: \"safe\"."}
+			}
+		case "safe":
+			if !c.SmartAccounts {
+				return nil, &ConfigError{"wallets.chains." + key + ".account", "Smart accounts are not offered on this chain yet. See the list in docs/wallets.md."}
+			}
+			if !validRPC(cc.BundlerURL) {
+				return nil, &ConfigError{"wallets.chains." + key + ".bundlerUrl", "Smart accounts send through your ERC-4337 bundler. Give its https address for this chain."}
+			}
+		default:
+			return nil, &ConfigError{"wallets.chains." + key + ".account", "Use \"eoa\" or \"safe\"."}
 		}
 		s.chains[key] = c
 		a, err := parseAssets(key, cc)
@@ -410,11 +434,16 @@ func (s *Service) wallet(ctx context.Context, userID, chain string) (hostapi.Row
 
 func (s *Service) walletJSON(w hostapi.Row) map[string]any {
 	c := s.chains[rowString(w, "chain")]
-	addr := rowString(w, "address")
+	addr := s.holder(w)
+	account := "eoa"
+	if isAccount(w) {
+		account = "safe"
+	}
 	return map[string]any{
 		"id": w["id"], "chain": w["chain"], "address": addr, "backupKind": w["backupKind"],
 		"createdAt": w["createdAt"], "chainId": c.ID, "symbol": c.Symbol,
 		"explorerUrl": c.Explorer + "/address/" + addr,
+		"account":     account, "owner": rowString(w, "address"),
 	}
 }
 
@@ -428,7 +457,11 @@ func (s *Service) chainsJSON() []map[string]any {
 	for _, k := range keys {
 		c := s.chains[k]
 		a := s.assets[k]
-		out = append(out, map[string]any{"key": c.Key, "name": c.Name, "id": c.ID, "symbol": c.Symbol, "testnet": c.Testnet, "tokens": a.tokensJSON(), "contracts": a.contractsJSON()})
+		account := s.cfg.Chains[k].Account
+		if account == "" {
+			account = "eoa"
+		}
+		out = append(out, map[string]any{"key": c.Key, "name": c.Name, "id": c.ID, "symbol": c.Symbol, "testnet": c.Testnet, "account": account, "tokens": a.tokensJSON(), "contracts": a.contractsJSON()})
 	}
 	return out
 }
@@ -541,7 +574,7 @@ func (s *Service) create(ctx context.Context, req Request, pr *Principal) Respon
 		return s.internal(err)
 	}
 	plan := mpc.Plan{Op: mpc.OpKeygen, Base: base}
-	id, resp := s.beginRun(ctx, pr, "create", body.Chain, "", plan, nil, "", func(c context.Context) (*mpc.Run, error) {
+	id, resp := s.beginRun(ctx, pr, "create", body.Chain, "", plan, nil, nil, "", func(c context.Context) (*mpc.Run, error) {
 		return mpc.StartKeygen(c, plan, mpc.App)
 	})
 	if resp != nil {
@@ -591,7 +624,12 @@ func (s *Service) createFinish(ctx context.Context, req Request, pr *Principal) 
 	row := hostapi.Row{
 		"id": id, "userId": pr.UserID, "chain": p.chain, "address": addr,
 		"appShare": sealed, "backupKind": body.Backup.Kind, "backupBlob": nil,
+		"account": "eoa", "accountAddress": nil,
 		"createdAt": now, "updatedAt": now,
+	}
+	if s.cfg.Chains[p.chain].Account == "safe" {
+		owner, _ := evm.ParseAddress(addr)
+		row["account"], row["accountAddress"] = "safe", evm.ChecksumAddress(safe.Address(owner))
 	}
 	if body.Backup.Kind == "prf" {
 		row["backupBlob"] = body.Backup.Blob
@@ -635,15 +673,18 @@ func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Re
 		s.setTxStatus(ctx, p.txID, "failed", "")
 		return s.internal(err)
 	}
-	tx, err := p.tx()
-	if err != nil {
-		s.setTxStatus(ctx, p.txID, "failed", "")
-		return s.internal(err)
-	}
 	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID()})
 	if err != nil || w == nil {
 		s.setTxStatus(ctx, p.txID, "failed", "")
 		return s.storeError(fmt.Errorf("wallet missing: %v", err))
+	}
+	if p.state.UserOp != nil {
+		return s.finishUserOp(ctx, req, pr, p, w, sig)
+	}
+	tx, err := p.tx()
+	if err != nil {
+		s.setTxStatus(ctx, p.txID, "failed", "")
+		return s.internal(err)
 	}
 	// The signature must recover to this wallet before anything is sent.
 	sender, err := tx.Sender(sig)
@@ -717,7 +758,7 @@ func (s *Service) recoverStart(ctx context.Context, req Request, pr *Principal) 
 		return s.internal(err)
 	}
 	plan := mpc.Plan{Op: mpc.OpReshare, Base: base, Signers: []string{"app", "backup"}, Address: rowString(w, "address")}
-	id, resp := s.beginRun(ctx, pr, "recover", body.Chain, rowString(w, "id"), plan, nil, "", func(c context.Context) (*mpc.Run, error) {
+	id, resp := s.beginRun(ctx, pr, "recover", body.Chain, rowString(w, "id"), plan, nil, nil, "", func(c context.Context) (*mpc.Run, error) {
 		return mpc.StartReshare(c, plan, []*mpc.Share{app}, mpc.App)
 	})
 	if resp != nil {

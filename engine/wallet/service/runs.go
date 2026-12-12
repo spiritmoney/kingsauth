@@ -15,6 +15,7 @@ import (
 	"github.com/kingsauth/kingsauth/engine/hostapi"
 	"github.com/kingsauth/kingsauth/engine/wallet/evm"
 	"github.com/kingsauth/kingsauth/engine/wallet/mpc"
+	"github.com/kingsauth/kingsauth/engine/wallet/safe"
 )
 
 // Wallet steps (runs) live in the store, not in one process's memory, so
@@ -59,6 +60,7 @@ type runState struct {
 	Seed     []byte            `json:"seed"`
 	WalletID string            `json:"walletId,omitempty"`
 	Tx       *TxJSON           `json:"tx,omitempty"`
+	UserOp   *safe.JSON        `json:"userOp,omitempty"`
 	In       []json.RawMessage `json:"in"`
 	Out      []string          `json:"out"`
 }
@@ -134,7 +136,7 @@ type starter func(ctx context.Context) (*mpc.Run, error)
 
 // beginRun starts a new run and records it. It answers wallet_busy when
 // the user already has a run on this chain.
-func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, walletID string, plan mpc.Plan, tx *evm.Tx, txID string, start starter) (string, *Response) {
+func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, walletID string, plan mpc.Plan, tx *evm.Tx, op *safe.UserOp, txID string, start starter) (string, *Response) {
 	seed, err := s.host.RandomBytes(32)
 	if err != nil {
 		return "", ptr(s.internal(err))
@@ -153,6 +155,10 @@ func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, wall
 	if tx != nil {
 		j := TxToJSON(tx)
 		p.state.Tx = &j
+	}
+	if op != nil {
+		j := op.ToJSON()
+		p.state.UserOp = &j
 	}
 	sealed, err := s.sealRun(p)
 	if err != nil {

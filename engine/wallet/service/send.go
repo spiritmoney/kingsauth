@@ -120,9 +120,14 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 	if w == nil {
 		return errorResponse(404, "wallet_not_found", "There is no wallet on this chain yet.")
 	}
-	from := rowString(w, "address")
-	if strings.EqualFold(evm.ChecksumAddress(r.recip), from) || strings.EqualFold(evm.ChecksumAddress(r.call.To), from) {
-		return errorResponse(400, "invalid_address", "This is the wallet's own address.")
+	// Nothing goes to the wallet itself: not to its smart account, which
+	// would let a call change the account's owners or modules, and not to
+	// the key's own address.
+	from, owner := s.holder(w), rowString(w, "address")
+	for _, a := range []string{evm.ChecksumAddress(r.recip), evm.ChecksumAddress(r.call.To)} {
+		if strings.EqualFold(a, from) || strings.EqualFold(a, owner) {
+			return errorResponse(400, "invalid_address", "This is the wallet's own address.")
+		}
 	}
 	if busy, err := s.busy(ctx, pr.UserID, body.Chain); err != nil {
 		return s.storeError(err)
@@ -136,6 +141,9 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 	app, err := s.openShare(ctx, w)
 	if err != nil {
 		return s.internal(err)
+	}
+	if isAccount(w) {
+		return s.sendFromAccount(ctx, c, w, pr, r, app)
 	}
 	tx, resp := s.buildTx(ctx, c, from, r.call)
 	if resp != nil {
@@ -152,7 +160,7 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 	if resp != nil {
 		return *resp
 	}
-	runID, resp := s.beginRun(ctx, pr, "send", body.Chain, rowString(w, "id"), plan, tx, txID, func(c context.Context) (*mpc.Run, error) {
+	runID, resp := s.beginRun(ctx, pr, "send", body.Chain, rowString(w, "id"), plan, tx, nil, txID, func(c context.Context) (*mpc.Run, error) {
 		return mpc.StartSign(c, plan, app)
 	})
 	if resp != nil {
@@ -373,8 +381,17 @@ func (s *Service) balance(ctx context.Context, pr *Principal, chain string) Resp
 	return jsonResponse(200, map[string]any{"address": addr, "native": FormatUnits(native), "tokens": tokens})
 }
 
-// holder is the address that holds the wallet's funds.
-func (s *Service) holder(w hostapi.Row) string { return rowString(w, "address") }
+// holder is the address that holds the wallet's funds: the smart account
+// when there is one, otherwise the key's own address.
+func (s *Service) holder(w hostapi.Row) string {
+	if isAccount(w) {
+		return rowString(w, "accountAddress")
+	}
+	return rowString(w, "address")
+}
+
+// isAccount reports whether the wallet sends from a smart account.
+func isAccount(w hostapi.Row) bool { return rowString(w, "account") == "safe" }
 
 // CheckTx is what the client runs before signing a transaction: the
 // transaction must make exactly the call the intent asks for, on the

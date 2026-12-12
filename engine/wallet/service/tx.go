@@ -186,6 +186,30 @@ var gwei = big.NewInt(1_000_000_000)
 
 var errMismatch = errors.New("transaction_mismatch")
 
+// fees are the tip and the most a transaction pays per gas: twice the
+// latest base fee plus the tip, so it still goes through if fees rise.
+func (s *Service) fees(ctx context.Context, chain string) (tip, maxFee *big.Int, err error) {
+	raw, err := s.rpc(ctx, chain, "eth_getBlockByNumber", "latest", false)
+	if err != nil {
+		return nil, nil, err
+	}
+	var block struct {
+		BaseFee string `json:"baseFeePerGas"`
+	}
+	if json.Unmarshal(raw, &block) != nil || block.BaseFee == "" {
+		return nil, nil, errors.New("latest block has no base fee")
+	}
+	baseFee, err := parseQuantity(block.BaseFee)
+	if err != nil {
+		return nil, nil, err
+	}
+	tip, err = s.rpcQuantity(ctx, chain, "eth_maxPriorityFeePerGas")
+	if err != nil {
+		tip = new(big.Int).Set(gwei) // not every node has this method
+	}
+	return tip, new(big.Int).Add(new(big.Int).Mul(baseFee, big.NewInt(2)), tip), nil
+}
+
 // buildTx asks the chain for the nonce, fees and gas of a call and checks
 // the native balance covers its value and fee.
 func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, call Call) (*evm.Tx, *Response) {
@@ -199,23 +223,9 @@ func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, call Ca
 	if err != nil {
 		return fail(err)
 	}
-	raw, err := s.rpc(ctx, c.Key, "eth_getBlockByNumber", "latest", false)
+	tip, maxFee, err := s.fees(ctx, c.Key)
 	if err != nil {
 		return fail(err)
-	}
-	var block struct {
-		BaseFee string `json:"baseFeePerGas"`
-	}
-	if json.Unmarshal(raw, &block) != nil || block.BaseFee == "" {
-		return fail(errors.New("latest block has no base fee"))
-	}
-	baseFee, err := parseQuantity(block.BaseFee)
-	if err != nil {
-		return fail(err)
-	}
-	tip, err := s.rpcQuantity(ctx, c.Key, "eth_maxPriorityFeePerGas")
-	if err != nil {
-		tip = new(big.Int).Set(gwei) // not every node has this method
 	}
 	toHex := evm.ChecksumAddress(to)
 	estReq := map[string]string{"from": from, "to": toHex, "value": quantity(value)}
@@ -230,7 +240,6 @@ func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, call Ca
 		return fail(errors.New("gas estimate is out of range"))
 	}
 	gas := est.Uint64() + est.Uint64()/5
-	maxFee := new(big.Int).Add(new(big.Int).Mul(baseFee, big.NewInt(2)), tip)
 	if !nonce.IsUint64() {
 		return fail(errors.New("nonce is out of range"))
 	}

@@ -346,3 +346,65 @@ test("wallets: tokens and contract calls on the app's lists", async () => {
   assert.deepEqual(txs.filter((t) => t.status === "sent").map((t) => t.kind), ["call", "token"]);
   assert.equal(txs[0].function, "mint(address,uint256)");
 });
+
+test("wallets: a smart account through the developer's bundler", async () => {
+  // The chain answers with the published contract code, so the server's
+  // check of the contracts passes; the account itself is not deployed.
+  const { readFileSync } = await import("node:fs");
+  const codes: Record<string, string> = JSON.parse(readFileSync(new URL("../../../engine/wallet/internal/anviltest/testdata/contracts.json", import.meta.url), "utf8"));
+  const code = new Map(Object.entries(codes).map(([a, c]) => [a.toLowerCase(), c]));
+  const bundlerUrl = "https://bundler.test/base-sepolia";
+  const ops: any[] = [];
+  const hex = (n: bigint | number) => "0x" + n.toString(16);
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const call = JSON.parse(String(init?.body));
+    const answer = (result: unknown) => Response.json({ jsonrpc: "2.0", id: call.id, result });
+    if (String(input) === bundlerUrl) {
+      if (call.method === "eth_estimateUserOperationGas") return answer({ preVerificationGas: "0xc350", verificationGasLimit: "0x7a120", callGasLimit: "0x30d40" });
+      if (call.method === "eth_sendUserOperation") { ops.push(call.params[0]); return answer("0x" + "ab".repeat(32)); }
+      throw new Error(`unexpected bundler call ${call.method}`);
+    }
+    if (String(input) !== rpcUrl) throw new Error(`unexpected outbound call to ${input}`);
+    const results: Record<string, unknown> = {
+      eth_getCode: code.get(String(call.params[0]).toLowerCase()) ?? "0x",
+      eth_call: "0x" + "0".repeat(64), // the EntryPoint's nonce for the account
+      eth_getBlockByNumber: { baseFeePerGas: hex(10n ** 9n) },
+      eth_maxPriorityFeePerGas: hex(10n ** 8n),
+      eth_getBalance: hex(10n ** 18n),
+    };
+    if (!(call.method in results)) throw new Error(`unexpected RPC call ${call.method}`);
+    return answer(results[call.method]);
+  }) as typeof globalThis.fetch;
+  const auth = server(memoryAdapter(), fetch, { chains: { "base-sepolia": { rpcUrl, account: "safe", bundlerUrl } } });
+  const cookie = await signUp(auth, "ada@example.com");
+  const phone = device(auth, cookie);
+  const { wallet } = await phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } });
+  assert.equal(wallet.account, "safe");
+  assert.notEqual(wallet.address.toLowerCase(), wallet.owner.toLowerCase());
+  assert.ok(await phone.wallet.hasDeviceShare(wallet));
+
+  let seen: any;
+  const sent = await phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01", confirm: (tx) => { seen = tx; return true; } });
+  assert.match(sent.userOpHash!, /^0x[0-9a-f]{64}$/);
+  assert.equal(seen.account, "safe");
+  assert.equal(seen.deploys, true);
+  assert.equal(seen.value, "0.01");
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].sender, wallet.address);
+  assert.equal(ops[0].factory, "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67");
+
+  // A server that changes the call, or deploys another account, is caught.
+  for (const change of [
+    (op: any) => { op.callData = op.callData.replace(/00b0/, "00e5"); },
+    (op: any) => { op.factoryData = op.factoryData.slice(0, -2) + "01"; },
+    (op: any) => { op.sender = "0x00000000000000000000000000000000000000e5"; },
+  ]) {
+    const fooled = device(auth, cookie, (path, body) => {
+      if (path.endsWith("/wallet/send") && body.userOp) change(body.userOp);
+      return body;
+    });
+    await assert.rejects(fooled.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" }),
+      (e: KingsAuthError) => e.code === "transaction_mismatch");
+  }
+  assert.equal(ops.length, 1);
+});

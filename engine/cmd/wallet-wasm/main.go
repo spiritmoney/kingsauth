@@ -16,7 +16,10 @@
 //	txSigningHash(txJSON) -> { digest } | { error }
 //	checkTx(intentJSON, chainId, txJSON) -> { digest } | { error }: the
 //	  transaction makes exactly the call the intent asks for
-//	chains() -> [{ key, name, id, symbol, testnet, explorer }]
+//	checkUserOp(intentJSON, chainId, owner, userOpJSON) -> { digest } |
+//	  { error }: the smart account operation comes from the owner's own
+//	  Safe and makes exactly the call the intent asks for
+//	chains() -> [{ key, name, id, symbol, testnet, explorer, smartAccounts }]
 //	parseUnits(amount) -> wei | "" ; formatUnits(wei) -> amount
 //
 // Shares cross the boundary as base64 text. They are secret: the client
@@ -38,6 +41,7 @@ import (
 	"github.com/kingsauth/kingsauth/engine/internal/jsbridge"
 	"github.com/kingsauth/kingsauth/engine/wallet/evm"
 	"github.com/kingsauth/kingsauth/engine/wallet/mpc"
+	"github.com/kingsauth/kingsauth/engine/wallet/safe"
 	"github.com/kingsauth/kingsauth/engine/wallet/service"
 )
 
@@ -54,6 +58,7 @@ func main() {
 		"shareInfo":     js.FuncOf(shareInfo),
 		"txSigningHash": js.FuncOf(txSigningHash),
 		"checkTx":       js.FuncOf(checkTx),
+		"checkUserOp":   js.FuncOf(checkUserOp),
 		"chains":        js.FuncOf(chains),
 		"parseUnits":    js.FuncOf(parseUnits),
 		"formatUnits":   js.FuncOf(formatUnits),
@@ -333,6 +338,25 @@ func checkTx(_ js.Value, args []js.Value) any {
 		return fail(err)
 	}
 	d, err := service.CheckTx(in, uint64(args[1].Float()), tj)
+	if err != nil {
+		return fail(err)
+	}
+	return js.ValueOf(map[string]any{"digest": d})
+}
+
+func checkUserOp(_ js.Value, args []js.Value) any {
+	if len(args) < 4 {
+		return fail(errors.New("checkUserOp(intentJSON, chainId, owner, userOpJSON) needs four arguments"))
+	}
+	var in service.Intent
+	var op safe.JSON
+	if err := json.Unmarshal([]byte(args[0].String()), &in); err != nil {
+		return fail(err)
+	}
+	if err := json.Unmarshal([]byte(args[3].String()), &op); err != nil {
+		return fail(err)
+	}
+	d, err := service.CheckUserOp(in, uint64(args[1].Float()), args[2].String(), op)
 	if err != nil {
 		return fail(err)
 	}

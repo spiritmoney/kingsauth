@@ -46,7 +46,12 @@ export class KingsAuthError extends Error {
 export interface Wallet {
   id: string;
   chain: string;
+  /** Where the funds are: the smart account, or the key's own address. */
   address: string;
+  /** "safe" when a Safe smart account holds the funds, else "eoa". */
+  account: "eoa" | "safe";
+  /** The split key's own address. With "eoa" it is the same as address. */
+  owner: string;
   chainId: number;
   symbol: string;
   backupKind: "prf" | "file";
@@ -81,13 +86,24 @@ export interface TransactionPreview {
   /** The most the network fee can be, in native units. */
   maxFee: string;
   nonce: number;
+  /** "safe" when the send is a smart account operation. */
+  account: "eoa" | "safe";
+  /** For a smart account: this send also deploys the account. */
+  deploys?: boolean;
 }
 
-export interface SendResult { hash: string; explorerUrl: string; transactionId: string }
+/**
+ * A send that went out. A plain wallet gets the transaction hash; a smart
+ * account gets the user operation's hash, and the transaction hash later
+ * in wallet.transactions().
+ */
+export interface SendResult { hash?: string; explorerUrl?: string; userOpHash?: string; transactionId: string }
 
 /** A chain as GET /wallets lists it, with what the app allows on it. */
 export interface ChainInfo {
   key: string; name: string; id: number; symbol: string; testnet: boolean;
+  /** "safe" when new wallets on this chain get a smart account. */
+  account: "eoa" | "safe";
   tokens: { symbol: string; address: string; decimals: number; perTransactionLimit: string; dailyLimit: string }[];
   contracts: { name: string; address: string; functions: string[]; confirm: boolean }[];
 }
@@ -111,12 +127,21 @@ interface Party {
   shareInfo(share: string): { party: string; address: string } | { error: string };
   txSigningHash(tx: string): { digest: string } | { error: string };
   checkTx(intent: string, chainId: number, tx: string): { digest: string } | { error: string };
+  checkUserOp(intent: string, chainId: number, owner: string, userOp: string): { digest: string } | { error: string };
   chains(): { key: string; id: number; symbol: string; testnet: boolean }[];
   parseUnits(v: string): string;
   formatUnits(v: string): string;
 }
 
 interface Plan { op: string; base?: string; digest?: string; signers?: string[]; address?: string }
+
+interface UserOpJSON {
+  sender: string; nonce: string; factory?: string; factoryData?: string; callData: string;
+  callGasLimit: string; verificationGasLimit: string; preVerificationGas: string;
+  maxFeePerGas: string; maxPriorityFeePerGas: string;
+  paymaster?: string; paymasterVerificationGasLimit?: string; paymasterPostOpGasLimit?: string; paymasterData?: string;
+  signature: string;
+}
 
 interface TxJSON {
   chainId: string; nonce: number; maxPriorityFeePerGas: string; maxFeePerGas: string;
@@ -307,21 +332,38 @@ export function createClient(options: ClientOptions = {}) {
   // what this device asked for (in wallet.wasm), shows it, signs, finishes.
   async function signSend(chain: string, body: object, intent: Intent, confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>): Promise<SendResult> {
     const p = await wasm();
-    const start = await request<{ runId: string; plan: Plan; tx: TxJSON }>("POST", "/wallet/send", body);
+    const start = await request<{ runId: string; plan: Plan; tx?: TxJSON; userOp?: UserOpJSON }>("POST", "/wallet/send", body);
     const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
-    const { plan, tx } = start;
+    const { plan, tx, userOp } = start;
     const c = p.chains().find((x) => x.key === chain);
-    const checked = c && tx ? p.checkTx(JSON.stringify(intent), c.id, JSON.stringify(tx)) : { error: "no transaction" };
-    if (plan.op !== "sign" || "error" in checked || checked.digest !== plan.digest) {
+    const checked = !c || plan.op !== "sign" ? { error: "no chain" }
+      : userOp ? p.checkUserOp(JSON.stringify(intent), c.id, plan.address ?? "", JSON.stringify(userOp))
+      : tx ? p.checkTx(JSON.stringify(intent), c.id, JSON.stringify(tx))
+      : { error: "nothing to sign" };
+    if ("error" in checked || checked.digest !== plan.digest) {
       await cancel();
       throw new KingsAuthError("transaction_mismatch", "The server's transaction does not match what you asked to send, so nothing was signed.");
     }
-    const preview: TransactionPreview = {
-      chain, kind: intent.kind, to: intent.kind === "token" ? intent.to : tx.to, value: p.formatUnits(tx.value),
-      token: intent.kind === "token" ? intent.token!.symbol : undefined, amount: intent.amount,
-      function: intent.function, args: intent.args,
-      maxFee: p.formatUnits((BigInt(tx.maxFeePerGas) * BigInt(tx.gas)).toString()), nonce: tx.nonce,
+    const common = {
+      chain, kind: intent.kind, to: intent.to, token: intent.kind === "token" ? intent.token!.symbol : undefined,
+      amount: intent.amount, function: intent.function, args: intent.args,
     };
+    let preview: TransactionPreview;
+    if (userOp) {
+      // The intent was checked against the operation's call, so its
+      // value is what goes out.
+      const gas = BigInt(userOp.callGasLimit) + BigInt(userOp.verificationGasLimit) + BigInt(userOp.preVerificationGas);
+      preview = {
+        ...common, value: intent.kind === "token" ? "0" : (intent.value ?? "0"),
+        maxFee: userOp.paymaster ? "0" : p.formatUnits((gas * BigInt(userOp.maxFeePerGas)).toString()),
+        nonce: Number(BigInt(userOp.nonce)), account: "safe", deploys: !!userOp.factory,
+      };
+    } else {
+      preview = {
+        ...common, to: intent.kind === "token" ? intent.to : tx!.to, value: p.formatUnits(tx!.value),
+        maxFee: p.formatUnits((BigInt(tx!.maxFeePerGas) * BigInt(tx!.gas)).toString()), nonce: tx!.nonce, account: "eoa",
+      };
+    }
     if (confirm && !(await confirm(preview))) {
       await cancel();
       throw new KingsAuthError("cancelled", "The send was cancelled.");
@@ -461,9 +503,9 @@ export function createClient(options: ClientOptions = {}) {
       }
     },
 
-    /** Whether this device holds its piece of a wallet's key. */
-    async hasDeviceShare({ chain, address }: { chain: string; address: string }): Promise<boolean> {
-      return (await store().get(shareKey(chain, address))) !== null;
+    /** Whether this device holds its piece of a wallet's key. Pass the wallet. */
+    async hasDeviceShare({ chain, address, owner }: { chain: string; address: string; owner?: string }): Promise<boolean> {
+      return (await store().get(shareKey(chain, owner ?? address))) !== null;
     },
   };
 

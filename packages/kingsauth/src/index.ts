@@ -128,6 +128,13 @@ export interface WalletChainConfig {
   tokens?: Record<string, { address: string; decimals: number; dailyLimit: string; perTransactionLimit?: string }>;
   /** Contracts wallets may call, by name, and the functions that may be called ("mint(address,uint256)"). */
   contracts?: Record<string, { address: string; functions: string[]; confirm?: boolean }>;
+  /**
+   * "safe" gives new wallets on this chain a Safe smart account owned by
+   * the split key; sends then go through bundlerUrl. Default "eoa".
+   */
+  account?: "eoa" | "safe";
+  /** Your ERC-4337 bundler for this chain (EntryPoint v0.7). Needed with account "safe". */
+  bundlerUrl?: string;
 }
 
 export interface WalletsConfig {

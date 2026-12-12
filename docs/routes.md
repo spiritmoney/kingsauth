@@ -547,10 +547,12 @@ Needs `wallets` in your auth file, and a signed-in user. Most apps use [`kingsau
 ### GET /wallets
 
 ```json
-200 { "wallets": [{ "id": "...", "chain": "base-sepolia", "address": "0x...", "chainId": 84532, "symbol": "ETH", "backupKind": "prf", "createdAt": 1767225600000, "explorerUrl": "https://sepolia.basescan.org/address/0x..." }],
-      "chains": [{ "key": "base-sepolia", "name": "Base Sepolia", "id": 84532, "symbol": "ETH", "testnet": true }],
+200 { "wallets": [{ "id": "...", "chain": "base-sepolia", "address": "0x...", "account": "safe", "owner": "0x...", "chainId": 84532, "symbol": "ETH", "backupKind": "prf", "createdAt": 1767225600000, "explorerUrl": "https://sepolia.basescan.org/address/0x..." }],
+      "chains": [{ "key": "base-sepolia", "name": "Base Sepolia", "id": 84532, "symbol": "ETH", "testnet": true, "account": "safe", "tokens": [], "contracts": [] }],
       "limits": { "perTransaction": "0.1", "daily": "1", "confirmNewRecipients": true } }
 ```
+
+`address` is where the funds are: the [smart account](wallets.md#smart-accounts) when `account` is `"safe"`, otherwise the key's own address. `owner` is always the key's own address.
 
 ### GET /wallet/transactions?chain=...
 
@@ -588,11 +590,13 @@ Applies the limits, builds the transaction through your RPC and starts signing. 
       "intent": { "kind": "native", "to": "0x...", "value": "0.01" } }
 ```
 
-`403 step_up_required` with `"reasons"` (`above_limit`, `new_recipient`, `contract_call`), `403 daily_limit_reached` with `"remaining"`, `400 insufficient_funds` with `"balance"` and `"needed"`, `400 invalid_address`, `400 invalid_amount`, `400 invalid_arguments`, `403 token_not_allowed`, `403 contract_not_allowed`, `403 function_not_allowed`, `404 wallet_not_found`, `502 rpc_failed`.
+For a [smart account](wallets.md#smart-accounts), `tx` is replaced by `userOp` (an EntryPoint v0.7 user operation in the bundler's JSON form; `signature` holds the validity window and a placeholder until it is signed), with `account` (`{ "kind": "safe", "address", "owner", "deployed" }`) and `maxFee`. The plan's digest is the Safe4337Module's hash of the operation.
+
+`403 step_up_required` with `"reasons"` (`above_limit`, `new_recipient`, `contract_call`), `403 daily_limit_reached` with `"remaining"`, `400 insufficient_funds` with `"balance"` and `"needed"`, `400 invalid_address`, `400 invalid_amount`, `400 invalid_arguments`, `403 token_not_allowed`, `403 contract_not_allowed`, `403 function_not_allowed`, `404 wallet_not_found`, `502 rpc_failed`, `502 bundler_failed`, `503 account_unavailable`.
 
 ### POST /wallet/send/finish
 
-`{ "runId": "..." }`. Checks that the signature recovers to the wallet's address, then broadcasts: `200 { "hash": "0x...", "explorerUrl": "...", "transactionId": "..." }`. `502 broadcast_failed` when the chain refuses it; the send is then marked `failed` and stops counting toward the daily limit.
+`{ "runId": "..." }`. Checks that the signature recovers to the wallet's address, then broadcasts: `200 { "hash": "0x...", "explorerUrl": "...", "transactionId": "..." }`. For a smart account it checks that the signature recovers to the owner and hands the operation to your bundler: `200 { "userOpHash": "0x...", "transactionId": "...", "status": "sent" }`. `502 broadcast_failed` when the chain or the bundler refuses it; the send is then marked `failed` and stops counting toward the daily limit.
 
 ### POST /wallet/recover
 
