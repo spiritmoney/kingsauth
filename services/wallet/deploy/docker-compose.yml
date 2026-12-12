@@ -1,0 +1,13 @@
+# Local trial: the service and a throwaway Postgres. Not for production.
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: local }
+  wallet-service:
+    build: { context: .., dockerfile: Dockerfile }
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://postgres:local@db:5432/postgres
+      ADMIN_TOKEN: local-admin
+    ports: ["8080:8080"]
+    depends_on: [db]

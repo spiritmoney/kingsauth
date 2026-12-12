@@ -22,6 +22,7 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
   - `src/cli`: `npx kingsauth init | migrate | generate | doctor | secret | rotate-wallet-key`.
   - `migrations/`: versioned plain SQL (`NNNN_name.sql`). Never edit an applied file; add a new one.
   - `scripts/test-db.sh` throwaway Postgres; `scripts/setup-test.ts` the timed empty-app-to-sign-in test.
+- `services/wallet/` the hosted wallet service (Node, Postgres): developer sign-up, projects and project keys, usage counting, plans and payment through a provider interface (stub adapters only), signed entitlements, kill switches, health page. It never holds keys or funds. Docs in `docs/wallet-service/` (README and runbook).
 - `mpc/` Rust contract for key splitting. Superseded by `engine/wallet/mpc`; kept as a reference until Phase 2.
 - `docs/` user docs (setup, config, routes, errors, cli) and `llms.txt`; copied into the package at build. Keep them in step with the code.
 - `docs/phase-0/` Phase 0 report, threat model, key-splitting library choice.

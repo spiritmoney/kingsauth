@@ -56,6 +56,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account_reset: [{ name: "account_reset_execute_at_idx", fields: ["executeAt"] }],
   wallet_tx: [{ name: "wallet_tx_wallet_created_idx", fields: ["walletId", "createdAt"] }, { name: "wallet_tx_user_id_idx", fields: ["userId"] }],
   wallet_run: [{ name: "wallet_run_expires_at_idx", fields: ["expiresAt"] }],
+  wallet_usage: [{ name: "wallet_usage_at_idx", fields: ["at"] }],
   wallet_session: [{ name: "wallet_session_user_chain_idx", fields: ["userId", "chain"] }, { name: "wallet_session_expires_at_idx", fields: ["expiresAt"] }],
   org_unit: [{ name: "org_unit_org_id_idx", fields: ["orgId"] }],
   org_member: [{ name: "org_member_user_id_idx", fields: ["userId"] }],

@@ -511,6 +511,7 @@ func (s *Service) sweep(ctx context.Context) {
 		return
 	}
 	s.sweepSessions(ctx, now)
+	s.flushUsage(ctx, now)
 	store := s.host.Store()
 	for {
 		rows, err := store.FindMany(ctx, runModel, hostapi.Query{Before: &hostapi.Before{Field: "expiresAt", Millis: now.UnixMilli()}, Limit: 100})

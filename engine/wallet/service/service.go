@@ -137,6 +137,8 @@ type Service struct {
 	lastSweep time.Time
 	checked   map[string]bool // chains whose smart account contracts were checked
 	ent       entState
+
+	lastUsageTry time.Time
 }
 
 const maxRunWait = 10 * time.Second
@@ -203,9 +205,12 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 			return nil, err
 		}
 	}
-	if cfg.Plan == "pro" {
+	if cfg.Plan == "pro" && cfg.ProjectKey == "" {
+		return nil, &ConfigError{"wallets.projectKey", "Pro needs your project key from the wallet service (it starts with kwp_)."}
+	}
+	if cfg.ProjectKey != "" {
 		if _, ok := projectID(cfg.ProjectKey); !ok {
-			return nil, &ConfigError{"wallets.projectKey", "Pro needs your project key from the wallet service (it starts with kwp_)."}
+			return nil, &ConfigError{"wallets.projectKey", "This is not a wallet service project key (it starts with kwp_)."}
 		}
 		if !validRPC(cfg.EntitlementURL) {
 			return nil, &ConfigError{"wallets.entitlementUrl", "Give the https address of the wallet service your project is on."}
@@ -747,6 +752,7 @@ func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Re
 		return errorResponse(502, "broadcast_failed", "The network did not accept the transaction: "+err.Error())
 	}
 	s.setTxStatus(ctx, p.txID, "sent", hashHex)
+	s.noteUsage(ctx, p.txID, "send")
 	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
 		"chain": p.chain, "to": evm.ChecksumAddress(*tx.To), "value": FormatUnits(tx.Value), "data": len(tx.Data) > 0, "hash": hashHex, "ip": req.IP,
 	})

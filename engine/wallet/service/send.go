@@ -174,6 +174,9 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 // the per-transaction limit, for a new recipient and for contract calls
 // that want it.
 func (s *Service) checkLimits(ctx context.Context, w hostapi.Row, r *resolved, pr *Principal) *Response {
+	if s.overQuota(ctx) {
+		return ptr(quotaReached())
+	}
 	since := s.host.Now().Add(-24 * time.Hour)
 	var reasons []string
 	over := func(sent, adding, daily *big.Int, format func(*big.Int) string) *Response {

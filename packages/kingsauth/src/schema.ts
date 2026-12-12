@@ -203,6 +203,14 @@ export const schema: Record<string, Model> = {
       fetchedAt: f("fetched_at", "timestamp"),
     },
   },
+  wallet_usage: {
+    table: "wallet_usage",
+    fields: {
+      id: f("id", "string"),
+      kind: f("kind", "string"),
+      at: f("at", "timestamp"),
+    },
+  },
   wallet_run: {
     table: "wallet_run",
     fields: {

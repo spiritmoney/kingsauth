@@ -11,6 +11,7 @@ KingsAuth is a framework-agnostic authentication and authorization framework, bu
 | [routes.md](routes.md) | Every route under `/api/auth`, with request and response |
 | [errors.md](errors.md) | Every error code, what it means and what to do |
 | [permissions.md](permissions.md) | Organizations, roles, your own rules and API keys, walked through |
+| [wallet-service/README.md](wallet-service/README.md) | The optional hosted service: project keys, plans, counting, paying; [runbook](wallet-service/runbook.md) for operators |
 | [wallets.md](wallets.md) | Testnet wallets with the key split three ways, and `kingsauth/client` |
 | [cli.md](cli.md) | `npx kingsauth init`, `migrate`, `generate`, `doctor`, `secret` |
 | [llms.txt](llms.txt) | A short map of these pages for AI agents |

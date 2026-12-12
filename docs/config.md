@@ -444,7 +444,7 @@ wallets: {
 | `chains.<key>.account` | `"eoa"` | `"safe"` gives new wallets on this chain a Safe smart account owned by the split key ([wallets.md](wallets.md#smart-accounts)). |
 | `chains.<key>.bundlerUrl` | none | Your ERC-4337 bundler for this chain (EntryPoint v0.7). Needed with `account: "safe"`; refused without it. |
 | `plan` | none | `"pro"` asks for the [Pro features](wallets.md#pro-features) below. They work only while your project has a current Pro entitlement from the wallet service, so this needs `projectKey` and `entitlementUrl`. |
-| `projectKey` | none | Your project key from the wallet service (`kwp_...`). Keep it on the server, like the app secret; `doctor` warns if it reaches a client bundle. |
+| `projectKey` | none | Your project key from the [wallet service](wallet-service/README.md) (`kwp_...`). With it, your server counts wallet transactions (1,000 a month are free) and asks for entitlements. Needed for Pro. Keep it on the server, like the app secret; `doctor` warns if it reaches a client bundle. |
 | `entitlementUrl` | none | The address of the wallet service your project is on. |
 | `chains.<key>.paymaster` | none | Pro. `{ url, context?, feeToken?, maxFee? }`: your ERC-7677 paymaster service pays the fees, or with `feeToken` (a listed token) and `maxFee` (its units) fees are paid in that token. Smart accounts only. |
 | `chains.<key>.sessionKeys` | none | Pro. `{ enabled: true, maxSeconds?, gasFloat? }`: session keys, where Safe's AllowanceModule is deployed (Ethereum Sepolia among the testnets). `maxSeconds` default 7 days, at most 30; `gasFloat` default `"0.002"`. |

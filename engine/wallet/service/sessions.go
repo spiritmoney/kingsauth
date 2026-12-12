@@ -535,6 +535,7 @@ func (s *Service) sessionSend(ctx context.Context, req Request, pr *Principal) R
 		return errorResponse(502, "broadcast_failed", "The network did not accept the transaction: "+err.Error())
 	}
 	s.setTxStatus(ctx, txID, "sent", hashHex)
+	s.noteUsage(ctx, txID, "session")
 	s.audit(ctx, pr.UserID, "wallet.session.sent", map[string]any{
 		"chain": chain, "session": row["id"], "to": evm.ChecksumAddress(r.recip), "hash": hashHex, "ip": req.IP,
 	})

@@ -501,6 +501,7 @@ func (s *Service) finishUserOp(ctx context.Context, req Request, pr *Principal, 
 	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
 		"chain": p.chain, "account": rowString(w, "accountAddress"), "userOpHash": opHash, "deployed": op.Factory != nil, "ip": req.IP,
 	})
+	s.noteUsage(ctx, p.txID, "userop")
 	s.markRemovalsSent(ctx, p.state.Removals, p.txID)
 	if id := p.state.SessionID; id != "" {
 		if got, err := s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": id, "status": "pending"}, hostapi.Row{"status": "active", "updatedAt": millis(s.host.Now())}); err != nil {

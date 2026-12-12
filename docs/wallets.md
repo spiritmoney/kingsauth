@@ -141,7 +141,7 @@ wallets: {
 - new session keys are refused (`plan_required`), and live ones are revoked and queued for removal from the account;
 - `GET /wallets` says what is going on: `plan: { configured, active, expiresAt, features }`.
 
-Plain wallet sends never depend on the plan. The key that signs entitlements is the wallet service's; builds of KingsAuth that ship pin it, and a build made without it trusts only a development key (`plan.developmentKey: true`), which is for tests.
+Plain wallet sends never depend on the plan, with one exception: a project on the free plan that has used its 1,000 wallet transactions for the month gets `quota_reached` on new sends until the next month or an upgrade. Counting and plans are in [wallet-service/README.md](wallet-service/README.md); `GET /wallets` shows `plan.blocked` and `plan.reason` when this applies. The key that signs entitlements is the wallet service's; builds of KingsAuth that ship pin it, and a build made without it trusts only a development key (`plan.developmentKey: true`), which is for tests.
 
 **Your paymaster pays the fees.** With `paymaster`, KingsAuth asks your own ERC-7677 paymaster service for its data (`pm_getPaymasterStubData`, then `pm_getPaymasterData` once gas is known) through your server's `fetch`, and puts it in the operation. `context` goes to the paymaster as it is, for example a sponsorship policy. The person needs no native coin for fees; anything they send still needs to be in the account. `confirm` shows `sponsored: true` and a fee of `"0"`. KingsAuth runs no paymaster: bring your own.
 

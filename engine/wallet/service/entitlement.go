@@ -65,10 +65,15 @@ const (
 
 // Entitlement is the signed statement.
 type Entitlement struct {
-	V        int      `json:"v"`
-	KID      string   `json:"kid"`
-	Project  string   `json:"project"`
-	Plan     string   `json:"plan"` // "free" or "pro"
+	V       int    `json:"v"`
+	KID     string `json:"kid"`
+	Project string `json:"project"`
+	Plan    string `json:"plan"` // "free" or "pro"
+	// Blocked and Reason: the project is over its free quota
+	// ("quota"), or the service's kill switch is on ("disabled", which
+	// turns Pro features off and never stops sends).
+	Blocked  bool     `json:"blocked"`
+	Reason   string   `json:"reason"`
 	Features []string `json:"features"`
 	IssuedAt int64    `json:"issuedAt"`  // milliseconds
 	Expires  int64    `json:"expiresAt"` // milliseconds
@@ -171,7 +176,7 @@ func (s *Service) entKeys() map[string]ed25519.PublicKey {
 // entitlement returns the current entitlement, refreshing it when it is
 // old. It is nil without one.
 func (s *Service) entitlement(ctx context.Context) *Entitlement {
-	if s.cfg.Plan != "pro" {
+	if s.cfg.ProjectKey == "" {
 		return nil
 	}
 	st := &s.ent
@@ -246,8 +251,24 @@ func (s *Service) fetchEntitlement(ctx context.Context, st *entState, now time.T
 
 // entitled reports whether a Pro feature may be used now.
 func (s *Service) entitled(ctx context.Context, feature string) bool {
+	if s.cfg.Plan != "pro" {
+		return false
+	}
 	e := s.entitlement(ctx)
 	return e != nil && e.Plan == "pro" && e.has(feature)
+}
+
+// overQuota reports that the wallet service says this project is over its
+// free quota. Sends then wait for the next month or an upgrade. Only a
+// project that has a project key can be over quota, and a service that
+// cannot be reached never blocks anything.
+func (s *Service) overQuota(ctx context.Context) bool {
+	e := s.entitlement(ctx)
+	return e != nil && e.Blocked && e.Reason == "quota"
+}
+
+func quotaReached() Response {
+	return errorResponse(403, "quota_reached", "This project has used its free wallet transactions for the month. Upgrade the project's plan, or wait for the month to end.")
 }
 
 func planRequired() Response {
@@ -259,14 +280,21 @@ func (s *Service) planJSON(ctx context.Context) map[string]any {
 	out := map[string]any{"configured": s.cfg.Plan, "active": false}
 	if s.cfg.Plan != "pro" {
 		out["configured"] = "free"
-		return out
 	}
 	if e := s.entitlement(ctx); e != nil {
-		out["active"] = e.Plan == "pro"
+		out["active"] = s.cfg.Plan == "pro" && e.Plan == "pro"
 		out["expiresAt"] = e.Expires
 		out["features"] = e.Features
+		out["service"] = e.Plan
+		if e.Reason != "" {
+			out["reason"] = e.Reason
+		}
+		out["blocked"] = e.Blocked
 	}
-	if DevelopmentKey() && s.cfg.EntitlementKeys == nil {
+	if s.cfg.ProjectKey != "" {
+		out["metered"] = true
+	}
+	if s.cfg.ProjectKey != "" && DevelopmentKey() && s.cfg.EntitlementKeys == nil {
 		out["developmentKey"] = true
 	}
 	return out
