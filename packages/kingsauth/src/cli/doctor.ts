@@ -1,0 +1,230 @@
+// `kingsauth doctor`: checks that KingsAuth is set up safely. Every check
+// says what is wrong and how to fix it. Exit codes for CI:
+//   0  everything passed (warnings allowed, unless --strict)
+//   1  a check failed (or a warning, with --strict)
+//   2  doctor could not run (bad flags)
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
+import { listMigrations, migrationStatus } from "../migrate.ts";
+import { schema } from "../schema.ts";
+import { databaseURL, envFiles, loadEnv, parseEnv, redactURL, withClient, type Ctx } from "./util.ts";
+
+export type Status = "pass" | "warn" | "fail";
+export interface Check {
+  name: string;
+  status: Status;
+  message: string;
+  fix?: string;
+}
+
+const authCandidates = [
+  "auth.ts", "auth.js", "auth.mjs",
+  "src/auth.ts", "src/auth.js", "src/auth.mjs",
+  "lib/auth.ts", "lib/auth.js", "src/lib/auth.ts", "src/lib/auth.js",
+  "src/lib/server/auth.ts", "src/lib/server/auth.js",
+  "server/utils/auth.ts", "server/utils/auth.js",
+];
+
+// Folders that frameworks send to the browser.
+const clientDirs = [
+  ".next/static", "out", "dist", "build", "public",
+  ".svelte-kit/output/client", ".output/public", ".vercel/output/static", ".netlify/static",
+];
+const publicPrefixes = ["NEXT_PUBLIC_", "VITE_", "PUBLIC_", "NUXT_PUBLIC_", "EXPO_PUBLIC_", "REACT_APP_", "GATSBY_"];
+const scanExt = /\.(m?js|cjs|html|css|map|json|txt|svg)$/;
+
+function checkSecret(env: Record<string, string>): Check {
+  const s = env.KINGSAUTH_SECRET;
+  if (!s) return { name: "secret", status: "fail", message: "KINGSAUTH_SECRET is not set.", fix: "Run `npx kingsauth secret --write`." };
+  if (s.length < 32) {
+    return { name: "secret", status: "fail", message: `KINGSAUTH_SECRET is ${s.length} characters; it needs at least 32.`, fix: "Run `npx kingsauth secret` and use the value it prints." };
+  }
+  if (new Set(s).size < 10) {
+    return { name: "secret", status: "warn", message: "KINGSAUTH_SECRET repeats a few characters; it does not look random.", fix: "Run `npx kingsauth secret` for a random one." };
+  }
+  return { name: "secret", status: "pass", message: `KINGSAUTH_SECRET is set (${s.length} characters).` };
+}
+
+async function checkDatabase(ctx: Ctx, url: string | undefined): Promise<Check[]> {
+  if (!url) {
+    return [{ name: "database", status: "fail", message: "DATABASE_URL is not set.", fix: "Add DATABASE_URL=postgres://... to your env file, or pass --db-url." }];
+  }
+  try {
+    return await withClient(ctx, url, async (client) => {
+      const out: Check[] = [{ name: "database", status: "pass", message: `Connected to ${redactURL(url)}.` }];
+      const s = await migrationStatus(client);
+      const missing: string[] = [];
+      for (const m of Object.values(schema)) {
+        const { rows } = await client.query(
+          `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`, [m.table]);
+        const have = new Set(rows.map((r: any) => r.column_name));
+        for (const fd of Object.values(m.fields)) if (!have.has(fd.column)) missing.push(`${m.table}.${fd.column}`);
+      }
+      if (s.changed.length) {
+        out.push({ name: "migrations", status: "fail", message: `Migration ${s.changed.join(", ")} was edited after it was applied.`, fix: "Restore the original file; add changes as a new migration." });
+      } else if (s.pending.length && missing.length) {
+        out.push({ name: "migrations", status: "fail", message: `${s.pending.length} migration(s) not applied: ${s.pending.map((m) => m.version).join(", ")}.`, fix: "Run `npx kingsauth migrate`." });
+      } else if (missing.length) {
+        out.push({ name: "migrations", status: "fail", message: `Missing columns: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? "..." : ""}.`, fix: "Run `npx kingsauth migrate`, or regenerate your ORM schema with `npx kingsauth generate`." });
+      } else if (s.pending.length) {
+        out.push({ name: "migrations", status: "pass", message: "All KingsAuth tables are in place (managed outside `kingsauth migrate`)." });
+      } else {
+        out.push({ name: "migrations", status: "pass", message: `All ${listMigrations().length} migration(s) applied.` });
+      }
+      return out;
+    });
+  } catch (err) {
+    return [{ name: "database", status: "fail", message: `Could not connect to ${redactURL(url)}: ${(err as Error).message}`, fix: "Check DATABASE_URL and that Postgres is running." }];
+  }
+}
+
+async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<{ file?: string; options?: any; error?: string }> {
+  const file = configPath ?? authCandidates.find((f) => existsSync(join(ctx.cwd, f)));
+  if (!file) return {};
+  // Let the auth file see the env file, as the framework would at runtime,
+  // then put process.env back the way it was.
+  const added = Object.entries(loadEnv(ctx.cwd)).filter(([k]) => process.env[k] === undefined);
+  for (const [k, v] of added) process.env[k] = v;
+  try {
+    const mod = await import(pathToFileURL(join(ctx.cwd, file)).href);
+    const auth = mod.auth ?? mod.default;
+    if (!auth?.options) return { file, error: "it does not export `auth`" };
+    return { file, options: auth.options };
+  } catch (err) {
+    return { file, error: (err as Error).message.split("\n")[0] };
+  } finally {
+    for (const [k] of added) delete process.env[k];
+  }
+}
+
+function originOf(s: string): string | undefined {
+  try {
+    const u = new URL(s);
+    return u.origin === "null" ? undefined : u.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function checkOrigins(loaded: { file?: string; options?: any; error?: string }, env: Record<string, string>): Check[] {
+  const out: Check[] = [];
+  let origins: string[];
+  let baseURL: string | undefined;
+  if (loaded.options) {
+    origins = loaded.options.trustedOrigins ?? [];
+    baseURL = loaded.options.baseURL;
+  } else {
+    out.push({
+      name: "config",
+      status: "warn",
+      message: loaded.file ? `Could not load ${loaded.file}: ${loaded.error}.` : "No auth file found.",
+      fix: loaded.file ? "Checked KINGSAUTH_URL instead. Pass --config <file> to point doctor at your auth file." : "Run `npx kingsauth init`, or pass --config <file>.",
+    });
+    baseURL = env.KINGSAUTH_URL;
+    origins = baseURL ? [baseURL] : [];
+  }
+  if (!origins.length) {
+    out.push({ name: "trustedOrigins", status: "fail", message: "trustedOrigins is empty, so every sign-in from a browser will be refused.", fix: 'Set trustedOrigins: ["https://your-app.example"] in your auth file.' });
+    return out;
+  }
+  const problems: string[] = [];
+  let insecure = false;
+  for (const o of origins) {
+    if (o.includes("*")) problems.push(`${o} uses a wildcard`);
+    else if (!originOf(o)) problems.push(`${o} is not a full origin`);
+    else if (new URL(o).pathname !== "/" ) problems.push(`${o} has a path; use only scheme, host and port`);
+    else if (new URL(o).protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(o).hostname)) insecure = true;
+  }
+  if (problems.length) {
+    out.push({ name: "trustedOrigins", status: "fail", message: problems.join("; ") + ".", fix: "List exact origins such as https://app.example.com." });
+  } else if (baseURL && originOf(baseURL) && !origins.some((o) => originOf(o) === originOf(baseURL!))) {
+    out.push({ name: "trustedOrigins", status: "warn", message: `baseURL ${originOf(baseURL)} is not in trustedOrigins.`, fix: "Add your app's own origin to trustedOrigins." });
+  } else if (insecure) {
+    out.push({ name: "trustedOrigins", status: "warn", message: "An origin other than localhost uses http://.", fix: "Use https:// outside local development." });
+  } else {
+    out.push({ name: "trustedOrigins", status: "pass", message: `${origins.length} trusted origin(s): ${origins.join(", ")}.` });
+  }
+  return out;
+}
+
+function* walk(dir: string, budget = { files: 20000 }): Generator<string> {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) {
+    if (budget.files-- <= 0) return;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) {
+      if (e.name !== "node_modules") yield* walk(p, budget);
+    } else if (e.isFile() && scanExt.test(e.name)) {
+      yield p;
+    }
+  }
+}
+
+function checkClientBundles(ctx: Ctx, env: Record<string, string>): Check {
+  const leaks: string[] = [];
+  // A public prefix makes a value part of the browser bundle.
+  for (const f of envFiles.concat([".env.production", ".env.development"])) {
+    const p = join(ctx.cwd, f);
+    if (!existsSync(p)) continue;
+    for (const [k, v] of Object.entries(parseEnv(readFileSync(p, "utf8")))) {
+      const pub = publicPrefixes.some((pre) => k.startsWith(pre));
+      if (pub && (k.includes("KINGSAUTH_SECRET") || (env.KINGSAUTH_SECRET && v === env.KINGSAUTH_SECRET))) leaks.push(`${f}: ${k}`);
+    }
+  }
+  const secret = env.KINGSAUTH_SECRET;
+  const dirs = clientDirs.map((d) => join(ctx.cwd, d)).filter((d) => existsSync(d));
+  let scanned = 0;
+  if (secret && secret.length >= 8) {
+    for (const d of dirs) {
+      for (const file of walk(d)) {
+        if (statSync(file).size > 10 * 1024 * 1024) continue;
+        scanned++;
+        if (readFileSync(file, "utf8").includes(secret)) leaks.push(relative(ctx.cwd, file));
+      }
+    }
+  }
+  if (leaks.length) {
+    return {
+      name: "client bundles",
+      status: "fail",
+      message: `The secret can reach browsers: ${leaks.slice(0, 5).join(", ")}${leaks.length > 5 ? "..." : ""}.`,
+      fix: "Import your auth file only from server code, never give the secret a public prefix, rotate it with `npx kingsauth secret`, and rebuild.",
+    };
+  }
+  if (!dirs.length) {
+    return { name: "client bundles", status: "pass", message: "No client build found to scan. Run doctor again after building for production." };
+  }
+  return { name: "client bundles", status: "pass", message: `The secret is not in ${scanned} client file(s).` };
+}
+
+export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: string }): Promise<Check[]> {
+  const env = loadEnv(ctx.cwd);
+  const loaded = await loadAuthOptions(ctx, opts.config);
+  return [
+    checkSecret(env),
+    ...(await checkDatabase(ctx, databaseURL(ctx, opts.dbUrl))),
+    ...checkOrigins(loaded, env),
+    checkClientBundles(ctx, env),
+  ];
+}
+
+export async function doctorCommand(ctx: Ctx, opts: { dbUrl?: string; config?: string; json?: boolean; strict?: boolean }) {
+  const checks = await runChecks(ctx, opts);
+  const failed = checks.some((c) => c.status === "fail") || (opts.strict && checks.some((c) => c.status === "warn"));
+  if (opts.json) {
+    ctx.out(JSON.stringify({ ok: !failed, checks }, null, 2));
+  } else {
+    for (const c of checks) {
+      ctx.out(`${c.status.toUpperCase().padEnd(4)}  ${c.name}: ${c.message}`);
+      if (c.fix && c.status !== "pass") ctx.out(`      Fix: ${c.fix}`);
+    }
+    ctx.out(failed ? "\nSome checks failed." : "\nKingsAuth looks good.");
+  }
+  return failed ? 1 : 0;
+}

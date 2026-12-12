@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+// The kingsauth command. Every question it asks can also be answered with a
+// flag, so people and AI agents can both run it; with --yes, or when input
+// is not a terminal, it never waits for an answer.
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { initCommand, frameworks } from "./init.ts";
+import { migrateCommand } from "./migrate.ts";
+import { generateCommand, orms } from "./generate.ts";
+import { doctorCommand } from "./doctor.ts";
+import { secretCommand } from "./secret.ts";
+import { UsageError, type Ctx } from "./util.ts";
+
+const help = `kingsauth: set up and check KingsAuth
+
+Usage: npx kingsauth <command> [flags]
+
+Commands
+  init       Add KingsAuth to this app: auth file, /api/auth/* mount, env values
+  migrate    Create or update KingsAuth's tables in Postgres
+  generate   Print KingsAuth's tables for your ORM
+  doctor     Check the setup; exits 1 when a check fails
+  secret     Print a new app secret
+
+Flags
+  --yes, -y              Never ask; use defaults (also when input is not a terminal)
+  --cwd <dir>            Run in another folder
+  --framework <name>     init: ${frameworks.join(" | ")}
+  --db-url <url>         init, migrate, doctor: Postgres URL (default: DATABASE_URL)
+  --base-url <url>       init: your app's URL (default: http://localhost:<framework port>)
+  --install / --no-install   init: install kingsauth and pg if missing (asks when neither is given)
+  --dry-run              migrate: list what would be applied
+  --print                migrate: print the SQL instead of running it
+  --orm <name>           generate: ${orms.join(" | ")} (default: sql)
+  --out <file>           generate: write to a file instead of printing
+  --config <file>        doctor: path to your auth file
+  --json                 doctor: machine-readable output
+  --strict               doctor: treat warnings as failures
+  --write                secret: add KINGSAUTH_SECRET to .env if it is not set
+  --help, -h             Show this help
+
+Exit codes: 0 success, 1 a check or command failed, 2 wrong usage.
+`;
+
+export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<number> {
+  const out = io.out ?? ((l = "") => process.stdout.write(l + "\n"));
+  const err = io.err ?? ((l = "") => process.stderr.write(l + "\n"));
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        yes: { type: "boolean", short: "y" },
+        cwd: { type: "string" },
+        framework: { type: "string" },
+        "db-url": { type: "string" },
+        "base-url": { type: "string" },
+        install: { type: "boolean" },
+        "no-install": { type: "boolean" },
+        "dry-run": { type: "boolean" },
+        print: { type: "boolean" },
+        orm: { type: "string" },
+        out: { type: "string" },
+        config: { type: "string" },
+        json: { type: "boolean" },
+        strict: { type: "boolean" },
+        write: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+  } catch (e) {
+    err((e as Error).message);
+    err("Run `npx kingsauth --help` for the list of flags.");
+    return 2;
+  }
+  const { values: v, positionals } = parsed;
+  const command = positionals[0];
+  if (v.help || !command) {
+    out(help);
+    return command || v.help ? 0 : 2;
+  }
+  const ctx: Ctx = { cwd: v.cwd ?? io.cwd ?? process.cwd(), yes: !!v.yes || !!io.yes, out, err };
+  try {
+    switch (command) {
+      case "init":
+        return await initCommand(ctx, {
+          framework: v.framework, dbUrl: v["db-url"], baseUrl: v["base-url"],
+          install: v["no-install"] ? false : v.install ?? (ctx.yes ? true : undefined),
+        });
+      case "migrate":
+        return await migrateCommand(ctx, { dbUrl: v["db-url"], dryRun: v["dry-run"], print: v.print });
+      case "generate":
+        return await generateCommand(ctx, { orm: v.orm, out: v.out });
+      case "doctor":
+        return await doctorCommand(ctx, { dbUrl: v["db-url"], config: v.config, json: v.json, strict: v.strict });
+      case "secret":
+        return await secretCommand(ctx, { write: v.write });
+      default:
+        err(`Unknown command "${command}".`);
+        out(help);
+        return 2;
+    }
+  } catch (e) {
+    err(`kingsauth ${command}: ${(e as Error).message}`);
+    return e instanceof UsageError ? 2 : 1;
+  }
+}
+
+function invokedDirectly(): boolean {
+  try {
+    // npm runs bins through a symlink (node_modules/.bin/kingsauth).
+    return !!process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url;
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
+  main(process.argv.slice(2)).then((code) => process.exit(code));
+}

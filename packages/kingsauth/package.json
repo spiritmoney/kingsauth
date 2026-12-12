@@ -49,5 +49,8 @@
     "pg": {
       "optional": true
     }
+  },
+  "bin": {
+    "kingsauth": "./lib/cli/main.js"
   }
 }

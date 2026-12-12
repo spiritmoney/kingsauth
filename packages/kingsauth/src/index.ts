@@ -23,6 +23,8 @@ export interface KingsAuthConfig {
 
 export interface KingsAuth {
   handler(request: Request): Promise<Response>;
+  /** The configuration, without the secret or the database. Read by `npx kingsauth doctor`. */
+  options: { baseURL: string; trustedOrigins: string[]; basePath: string };
   /** Resolves the signed-in user from request headers, for server code. */
   getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
 }
@@ -93,7 +95,13 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return res.json();
   }
 
-  return { handler, getSession };
+  const options = Object.freeze({
+    baseURL: config.baseURL,
+    trustedOrigins: [...(config.trustedOrigins ?? [])],
+    basePath: config.basePath ?? "/api/auth",
+  });
+
+  return { handler, getSession, options };
 }
 
 export { memoryAdapter } from "./memory.ts";
