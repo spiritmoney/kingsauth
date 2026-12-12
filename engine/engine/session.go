@@ -164,6 +164,7 @@ func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row
 		return e.storeError(err)
 	}
 	e.audit(ctx, rowString(user, "id"), "sign_in.success", map[string]any{"method": method, "ip": clientIP(req)})
+	e.touchUser(ctx, user)
 	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
 	resp.Headers["set-cookie"] = e.cookie(token, e.cfg.SessionIdle)
 	return resp
@@ -190,6 +191,7 @@ func (e *Engine) getSession(ctx context.Context, req Request) Response {
 		if _, err := e.host.Store().Update(ctx, "session", hostapi.Where{"id": rowString(session, "id")},
 			hostapi.Row{"lastActiveAt": millis(now)}); err == nil {
 			out.Headers["set-cookie"] = e.cookie(cookieValue(header(req, "cookie"), e.cookieName), e.cfg.SessionIdle)
+			e.touchUser(ctx, user)
 		}
 	}
 	return out

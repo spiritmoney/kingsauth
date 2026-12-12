@@ -34,7 +34,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account: [{ name: "account_user_id_idx", fields: ["userId"] }],
   session: [{ name: "session_user_id_idx", fields: ["userId"] }, { name: "session_expires_at_idx", fields: ["expiresAt"] }],
   verification: [{ name: "verification_identifier_idx", fields: ["identifier"] }, { name: "verification_expires_at_idx", fields: ["expiresAt"] }],
-  user: [{ name: "user_created_at_idx", fields: ["createdAt"] }],
+  user: [{ name: "user_created_at_idx", fields: ["createdAt"] }, { name: "user_last_active_at_idx", fields: ["lastActiveAt"] }],
   audit_event: [{ name: "audit_event_user_id_idx", fields: ["userId", "createdAt"] }, { name: "audit_event_created_at_idx", fields: ["createdAt"] }],
   rate_limit: [{ name: "rate_limit_expires_at_idx", fields: ["expiresAt"] }],
   passkey: [{ name: "passkey_user_id_idx", fields: ["userId"] }],
@@ -42,7 +42,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account_reset: [{ name: "account_reset_execute_at_idx", fields: ["executeAt"] }],
 };
 const defaults: Record<string, Record<string, string>> = {
-  user: { name: "''", emailVerified: "false", createdAt: "now()", updatedAt: "now()" },
+  user: { name: "''", emailVerified: "false", createdAt: "now()", updatedAt: "now()", lastActiveAt: "now()" },
   account: { createdAt: "now()", updatedAt: "now()" },
   session: { createdAt: "now()", lastActiveAt: "now()" },
   verification: { attempts: "0", createdAt: "now()" },

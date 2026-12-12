@@ -72,6 +72,11 @@ export interface KingsAuthConfig {
    * `auth.maintain()` from a scheduled job instead.
    */
   maintenance?: { intervalSeconds?: number } | false;
+  /**
+   * How long user data is kept. Audit log 365 days; accounts unused for
+   * 730 days are deleted, with an email 30 days before. 0 means no limit.
+   */
+  retention?: { auditLogDays?: number; inactiveAccountDays?: number; inactiveWarningDays?: number };
   /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
   fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
@@ -97,6 +102,15 @@ export interface OAuthProviderConfig {
   profile?: { id?: string; email?: string; emailVerified?: string; name?: string; image?: string };
 }
 
+/** What one maintenance run did. */
+export interface MaintainReport {
+  resetsDone: number;
+  expiredRemoved: number;
+  auditRemoved: number;
+  inactiveWarned: number;
+  inactiveDeleted: number;
+}
+
 export interface KingsAuth {
   handler(request: Request): Promise<Response>;
   /** The configuration, without the secret or the database. Read by `npx kingsauth doctor`. */
@@ -104,7 +118,7 @@ export interface KingsAuth {
   /** Resolves the signed-in user from request headers, for server code. */
   getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
   /** Runs work that is due now (see `maintenance`). Safe to call from several servers. */
-  maintain(): Promise<{ resetsDone: number }>;
+  maintain(): Promise<MaintainReport>;
   /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
   setRole(userId: string, role: string | null): Promise<void>;
 }
@@ -146,6 +160,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     increment: async (m: string, id: string, field: string, c: string) =>
       JSON.stringify(await db.increment(m, id, field, JSON.parse(c))),
     deleteExpired: (m: string, before: number) => db.deleteExpired(m, before),
+    deleteBefore: (m: string, field: string, before: number) => db.deleteBefore(m, field, before),
     findMany: async (m: string, q: string) => JSON.stringify(await db.findMany(m, JSON.parse(q))),
     count: (m: string, w: string) => db.count(m, JSON.parse(w) ?? {}),
     httpRequest: async (json: string) => {
@@ -197,6 +212,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,
       admin: config.admin ?? {},
+      retention: config.retention ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
@@ -213,7 +229,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return socketAddresses.get(request) ?? "";
   }
 
-  async function maintain(): Promise<{ resetsDone: number }> {
+  async function maintain(): Promise<MaintainReport> {
     const e = await ready();
     return JSON.parse(await e.maintain());
   }

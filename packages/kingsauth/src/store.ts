@@ -22,6 +22,8 @@ export interface StoreAdapter {
   increment(model: string, id: string, field: string, create: Row): Promise<Row>;
   /** Removes rows whose expiresAt is before `before` (Unix ms). Returns how many. */
   deleteExpired(model: string, before: number): Promise<number>;
+  /** Removes rows whose time field is before `before` (Unix ms). Returns how many. */
+  deleteBefore(model: string, field: string, before: number): Promise<number>;
   /** A page of matching rows, in order. Reads only, so an empty `where` lists everything. */
   findMany(model: string, query: Query): Promise<Row[]>;
   /** How many rows match. An empty `where` counts all. */
@@ -240,8 +242,13 @@ export function sqlStore(name: string, exec: Execute): StoreAdapter {
     },
 
     async deleteExpired(model, before) {
+      return store.deleteBefore(model, "expiresAt", before);
+    },
+
+    async deleteBefore(model, field, before) {
       const m = modelOf(model);
-      const fd = fieldOf(m, "expiresAt");
+      const fd = fieldOf(m, field);
+      if (fd.type !== "timestamp") throw new Error(`kingsauth: ${field} is not a time field`);
       const rows = await exec(
         `WITH r AS (DELETE FROM ${quote(m.table)} WHERE ${quote(fd.column)} < $1::timestamptz RETURNING 1) SELECT count(*)::int AS n FROM r`,
         [toDb(fd, before)],

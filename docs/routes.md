@@ -30,7 +30,7 @@ A user in a response looks like this:
 Checks that KingsAuth is mounted.
 
 ```json
-200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.4.0" }
+200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.6.0" }
 ```
 
 ## Sessions
@@ -388,7 +388,7 @@ Needs `admin.enabled`, and a signed-in user whose `role` is one of `admin.roles`
 Newest first. `email` and `id` find one person. `limit` is 1 to 1000.
 
 ```json
-200 { "users": [{ "id": "...", "email": "ada@example.com", "name": "Ada", "emailVerified": true, "image": null, "role": null, "createdAt": 1767225600000, "updatedAt": 1767225600000, "bannedAt": null, "banReason": null, "banExpiresAt": null }], "total": 1 }
+200 { "users": [{ "id": "...", "email": "ada@example.com", "name": "Ada", "emailVerified": true, "image": null, "role": null, "createdAt": 1767225600000, "updatedAt": 1767225600000, "bannedAt": null, "banReason": null, "banExpiresAt": null, "lastActiveAt": 1767225600000 }], "total": 1 }
 ```
 
 ### POST /admin/users/ban

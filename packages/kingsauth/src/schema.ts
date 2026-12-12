@@ -36,6 +36,8 @@ export const schema: Record<string, Model> = {
       bannedAt: f("banned_at", "timestamp", true),
       banReason: f("ban_reason", "string", true),
       banExpiresAt: f("ban_expires_at", "timestamp", true),
+      lastActiveAt: f("last_active_at", "timestamp"),
+      inactivityWarnedAt: f("inactivity_warned_at", "timestamp", true),
     },
   },
   account: {

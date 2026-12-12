@@ -85,6 +85,7 @@ kingsauth: secret is not set correctly. Set secret to at least 32 random charact
 | `trustedOrigins` | Empty. |
 | `email.mailer` | Email codes, magic links or email verification are on without a mailer. |
 | `passkey` | `rpId` is not your `baseURL`'s host or a parent domain of it, or `userVerification` is not `"required"` or `"preferred"`. |
+| `retention.*` | A number of days is below 0, or `inactiveWarningDays` is below 1 or not fewer than `inactiveAccountDays`. |
 | `email.mailer` (admin) | `admin.enabled` is on without a mailer. People are emailed before an admin resets their account. |
 | `admin.roles` | A role name is empty. |
 | `admin.resetPage`, `admin.passwordResetPage` | Not a path on your site or a trusted origin. |

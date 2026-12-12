@@ -115,7 +115,7 @@ func adminUserJSON(u hostapi.Row) map[string]any {
 	return map[string]any{
 		"id": u["id"], "email": u["email"], "name": u["name"], "emailVerified": u["emailVerified"],
 		"image": u["image"], "role": u["role"], "createdAt": u["createdAt"], "updatedAt": u["updatedAt"],
-		"bannedAt": u["bannedAt"], "banReason": u["banReason"], "banExpiresAt": u["banExpiresAt"],
+		"bannedAt": u["bannedAt"], "banReason": u["banReason"], "banExpiresAt": u["banExpiresAt"], "lastActiveAt": u["lastActiveAt"],
 	}
 }
 

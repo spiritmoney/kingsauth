@@ -57,7 +57,7 @@ async function run(database: StoreAdapter) {
   const notice = sent.findLast((m) => m.kind === "account-reset");
   assert.equal(notice.to, "ruth@example.com");
   assert.ok(reset.body.reset.executeAt >= Date.now() + 24 * 3600 * 1000 - 5000);
-  assert.deepEqual(await auth.maintain(), { resetsDone: 0 });
+  assert.equal((await auth.maintain()).resetsDone, 0);
   const token = new URL(notice.data.url).searchParams.get("token");
   assert.equal((await call("/account-reset/cancel", { token })).status, 200);
   assert.equal((await call("/account-reset/cancel", { token })).body.error.code, "invalid_token");

@@ -140,6 +140,18 @@ function contract(name: string, h: () => StoreAdapter, opts: { sql: boolean }) {
     assert.ok(await s.findOne("rate_limit", { id: b }));
   });
 
+  test(`${name}: deleteBefore removes rows older than a time, by any time field`, async () => {
+    const s = h();
+    const old = "audit_old_" + id(), fresh = "audit_new_" + id();
+    await s.create("audit_event", { id: old, type: "test.retention", createdAt: 1000 });
+    await s.create("audit_event", { id: fresh, type: "test.retention", createdAt: 9e12 });
+    assert.ok(await s.deleteBefore("audit_event", "createdAt", 2000) >= 1);
+    assert.equal(await s.findOne("audit_event", { id: old }), null);
+    assert.ok(await s.findOne("audit_event", { id: fresh }));
+    await assert.rejects(s.deleteBefore("audit_event", "type", 2000));
+    await assert.rejects(s.deleteBefore("audit_event", "nope", 2000));
+  });
+
   test(`${name}: findMany pages in order, filters and counts`, async () => {
     const s = h();
     const tag = "list_" + id();

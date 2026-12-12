@@ -228,13 +228,17 @@ func (h *fakeHost) Count(_ context.Context, m string, w hostapi.Where) (int, err
 	return n, nil
 }
 
-func (h *fakeHost) DeleteExpired(_ context.Context, m string, before time.Time) (int, error) {
+func (h *fakeHost) DeleteExpired(ctx context.Context, m string, before time.Time) (int, error) {
+	return h.DeleteBefore(ctx, m, "expiresAt", before)
+}
+
+func (h *fakeHost) DeleteBefore(_ context.Context, m, field string, before time.Time) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	rows := h.data[m][:0]
 	n := 0
 	for _, r := range h.data[m] {
-		if exp, ok := r["expiresAt"].(float64); ok && exp < float64(before.UnixMilli()) {
+		if exp, ok := r[field].(float64); ok && exp < float64(before.UnixMilli()) {
 			n++
 			continue
 		}

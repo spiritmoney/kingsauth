@@ -229,6 +229,14 @@ func (h *jsHost) DeleteExpired(_ context.Context, model string, before time.Time
 	return v.Int(), nil
 }
 
+func (h *jsHost) DeleteBefore(_ context.Context, model, field string, before time.Time) (int, error) {
+	v, err := h.call("deleteBefore", model, field, float64(before.UnixMilli()))
+	if err != nil {
+		return 0, err
+	}
+	return v.Int(), nil
+}
+
 func (h *jsHost) FindMany(_ context.Context, model string, q hostapi.Query) ([]hostapi.Row, error) {
 	v, err := h.call("findMany", model, toJSON(q))
 	if err != nil {

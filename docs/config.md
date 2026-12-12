@@ -99,6 +99,7 @@ Email kinds and their data:
 | `password-reset` | Reset link | `url` |
 | `existing-account` | Someone tried to sign up with an email that already has an account | none |
 | `security-notice` | Two-step verification was turned on or off, backup codes were replaced, a sign-in account was connected or disconnected, or an account reset was cancelled | `event`: `two_factor_enabled`, `two_factor_disabled`, `backup_codes_replaced`, `account_linked`, `account_unlinked` or `account_reset_cancelled` |
+| `account-inactive` | The account will be deleted for not being used | `deleteAt` (milliseconds), `url` (your site) |
 | `account-reset` | An admin started a reset of the account | `url` (to cancel), `executeAt` (milliseconds) |
 | `account-reset-done` | The reset happened | `url` (to choose a new password, when passwords are on) |
 
@@ -290,9 +291,29 @@ What admins can do:
 
 Reading needs an admin session. Every change also needs a fresh [step-up](routes.md#step-up) and is written to the audit log with the admin's id under `by`. Every route is in [routes.md](routes.md#admin).
 
+## Keeping user data
+
+KingsAuth keeps user data only as long as it needs to. These are the defaults; each can be changed.
+
+| What | Default | Option |
+| --- | --- | --- |
+| A session, unused | 7 days | `session.idleSeconds` |
+| A session, at most | 30 days | `session.absoluteSeconds` |
+| Audit log events | 1 year | `retention.auditLogDays` (365) |
+| An account nobody has used | 2 years, then deleted | `retention.inactiveAccountDays` (730) |
+| Warning before that deletion | 30 days | `retention.inactiveWarningDays` (30) |
+
+```js
+retention: { auditLogDays: 365, inactiveAccountDays: 730, inactiveWarningDays: 30 },
+```
+
+`0` for `auditLogDays` or `inactiveAccountDays` means no limit. An account counts as used whenever its owner signs in or opens your app while signed in. Thirty days before an unused account is deleted, its owner is emailed (`account-inactive`); signing in before then keeps it. An account is never deleted without that warning, even if maintenance did not run for a while. Deleting an account removes its sessions, sign-in accounts, passkeys and two-step settings; its audit events stay until they are old enough to go. At most 500 accounts are warned or deleted in one run, so the first run on an old database does not send a flood of email.
+
+Codes, links and sessions that have expired are removed too. All of this happens during [maintenance](#maintenance).
+
 ## Maintenance
 
-Some work is due at a time rather than asked for by a request, such as carrying out an admin-assisted reset once its wait is over. While your server runs, KingsAuth does this every hour, starting with the first request.
+Some work is due at a time rather than asked for by a request: removing expired and old data, warning and deleting unused accounts, and carrying out an admin-assisted reset once its wait is over. While your server runs, KingsAuth does this every hour, starting with the first request.
 
 | Option | Default | What it does |
 | --- | --- | --- |

@@ -96,9 +96,12 @@ export function memoryAdapter(): StoreAdapter {
       return table(m).filter((x) => matches(x, where)).length;
     },
     async deleteExpired(m, before) {
-      check(m);
+      return this.deleteBefore(m, "expiresAt", before);
+    },
+    async deleteBefore(m, field, before) {
+      if (fieldOf(check(m), field).type !== "timestamp") throw new Error(`kingsauth: ${field} is not a time field`);
       const t = table(m);
-      const keep = t.filter((x) => !(typeof x.expiresAt === "number" && x.expiresAt < before));
+      const keep = t.filter((x) => !(typeof x[field] === "number" && (x[field] as number) < before));
       tables.set(m, keep);
       return t.length - keep.length;
     },

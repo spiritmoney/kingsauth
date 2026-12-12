@@ -46,6 +46,7 @@ type Config struct {
 
 	TwoFactor TwoFactorConfig `json:"twoFactor"`
 	Admin     AdminConfig     `json:"admin"`
+	Retention RetentionConfig `json:"retention"`
 	// StepUpSeconds is how long a sign-in or POST /step-up counts as fresh
 	// for sensitive actions. Defaults to 10 minutes.
 	StepUpSeconds int `json:"stepUpSeconds"`
@@ -161,6 +162,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	}
 	e := &Engine{cfg: cfg, base: base, host: host, secure: secure, cookieName: name}
 	if err := e.checkPasskeyConfig(); err != nil {
+		return nil, err
+	}
+	if err := e.checkRetentionConfig(); err != nil {
 		return nil, err
 	}
 	if err := e.checkAdminConfig(); err != nil {

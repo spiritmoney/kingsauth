@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -60,6 +60,11 @@ type Store interface {
 	// Count reports how many records match. An empty Where counts all.
 	// Added in 0.5.0.
 	Count(ctx context.Context, model string, where Where) (int, error)
+
+	// DeleteBefore removes every record of the model whose time field is
+	// before the given time, and reports how many were removed. Used to
+	// keep data no longer than the retention settings allow. Added in 0.6.0.
+	DeleteBefore(ctx context.Context, model, field string, before time.Time) (int, error)
 }
 
 // MaxPage is the most records FindMany returns at once. Hosts cap Limit to it.
