@@ -10,6 +10,7 @@ import { startGo } from "./go.ts";
 export interface EngineInstance {
   handle(requestJSON: string): Promise<string>;
   authorize(requestJSON: string): Promise<string>;
+  can(queryJSON: string): Promise<string>;
   maintain(): Promise<string>;
 }
 

@@ -431,6 +431,12 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 
 Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke` and `org.invitation.accept`.
 
+## Permissions
+
+### POST /can
+
+`{ "action": "song:delete", "orgId": "...", "unitId": "..." }`; `orgId` and `unitId` are optional. May the signed-in person do this? Without `orgId`, their app-wide role decides; with it, their roles in that organization. Answers `200 { "allowed": true }`. For showing or hiding parts of your screens; your server still checks with `auth.can`. Roles are set in [config.md](config.md#permissions).
+
 ## Organizations
 
 Needs `organizations.enabled` and a signed-in user. Someone with no membership in an organization gets `404 org_not_found` for it, so ids cannot be probed. A member whose role does not allow the action gets `403 forbidden`. Which role allows what is in [config.md](config.md#organizations). Every change is written to the audit log.
@@ -446,7 +452,7 @@ An organization, a unit, a membership and an invitation look like this (`unitId:
 
 ### POST /org/create
 
-`{ "name": "Lagos Zone", "slug": "lagos-zone" }`. `slug` is optional: 2 to 64 lower-case letters, digits and dashes, unique (`409 slug_taken`). The caller becomes a member with the `owner` role. Answers `200 { "organization": { ... }, "member": { ... } }`.
+`{ "name": "Lagos Zone", "slug": "lagos-zone" }`. `slug` is optional: 2 to 64 lower-case letters, digits and dashes, unique (`409 slug_taken`). The caller becomes a member with the `owner` role (or `permissions.creatorRole`). Answers `200 { "organization": { ... }, "member": { ... } }`.
 
 ### GET /org/list
 

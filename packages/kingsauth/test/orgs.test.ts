@@ -64,6 +64,34 @@ async function run(database: StoreAdapter) {
 
 test("organizations, memory store", () => run(memoryAdapter()));
 
+test("auth.can with roles from the auth file", async () => {
+  const sent: any[] = [];
+  const auth = kingsAuth({
+    baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database: memoryAdapter(),
+    emailAndPassword: { enabled: true }, password: { breachCheck: false },
+    email: { mailer: { send: async (m) => { sent.push(m); } } },
+    organizations: { enabled: true }, maintenance: false,
+    permissions: { roles: { pastor: ["*"], singer: ["org:read", "song:read"], editor: ["post:*"] }, creatorRole: "pastor" },
+  });
+  const res = await auth.handler(new Request(origin + "/api/auth/sign-up/email", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: "ed@example.com", password: "a long passphrase" }),
+  }));
+  const user = (await res.json()).user;
+  const cookie = res.headers.getSetCookie()[0].split(";")[0];
+  assert.equal(await auth.can(user, "post:delete"), false);
+  await auth.setRole(user.id, "editor");
+  assert.equal(await auth.can(user, "post:delete"), true);
+  assert.equal(await auth.can(user.id, "song:read"), false);
+  const made = await auth.handler(new Request(origin + "/api/auth/org/create", {
+    method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Choir" }),
+  }));
+  const org = (await made.json()).organization;
+  assert.equal(await auth.can(user, "song:delete", { orgId: org.id }), true);
+  assert.deepEqual(await auth.check("nobody", "song:read", { orgId: org.id }), { allowed: false, reason: "no such user" });
+  await assert.rejects(auth.can(user, "song:*"));
+});
+
 test("organizations, Postgres", { skip: skipWithoutPostgres }, async () => {
   const db = await freshDatabase();
   const pool = new pg.Pool({ connectionString: db.url });

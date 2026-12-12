@@ -4,7 +4,7 @@
 //
 // It installs one global, __kingsauthEngine, with:
 //
-//	create(configJSON, host) -> { handle, authorize, maintain }
+//	create(configJSON, host) -> { handle, authorize, can, maintain }
 //
 // handle(requestJSON) and authorize(requestJSON) return Promises of JSON.
 //
@@ -73,6 +73,22 @@ func create(_ js.Value, args []js.Value) any {
 				} else {
 					b, err = json.Marshal(map[string]any{"principal": p})
 				}
+				return string(b), err
+			})
+		}),
+		// can(queryJSON) -> Promise<{allowed, reason}>, for auth.can.
+		"can": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			qJSON := a[0].String()
+			return jsbridge.NewPromise(func() (any, error) {
+				var q engine.CanQuery
+				if err := json.Unmarshal([]byte(qJSON), &q); err != nil {
+					return nil, err
+				}
+				d, err := e.Can(context.Background(), q)
+				if err != nil {
+					return nil, err
+				}
+				b, err := json.Marshal(d)
 				return string(b), err
 			})
 		}),

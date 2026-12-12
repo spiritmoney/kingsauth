@@ -325,10 +325,57 @@ How it fits together:
 
 - Whoever creates an organization becomes its first member, as `owner`. An organization always keeps at least one owner.
 - A membership is for the whole organization or for one unit. A role held on a unit also counts in every unit below it, so the admin of a zone can look after its groups and cells but not the zone next door.
-- Roles are lists of permissions. There are three: `owner` may do everything, `admin` may manage units, members and invitations, and `member` may see the organization and its members.
+- Roles are lists of permissions (see [Permissions](#permissions)). Unless you define your own, there are three: `owner` may do everything, `admin` may manage units, members and invitations, and `member` may see the organization and its members.
 - Nobody can give a role with more rights than their own, or change someone whose role has more rights than theirs.
 - An invitation works once, for the invited address only, and only after that address is verified. A new invitation to the same address and place replaces the old one.
 - Deleting an organization needs a fresh [step-up](routes.md#step-up). Every change is written to the audit log.
+
+## Permissions
+
+You decide what people may do in your app. Name your roles and give each a list of permissions, written as `resource:action`:
+
+```js
+permissions: {
+  roles: {
+    pastor: ["*"],                                               // everything
+    leader: ["org:read", "unit:*", "member:*", "invitation:*", "song:*"],
+    singer: ["org:read", "song:read"],
+    auditor: ["report:read"],
+  },
+  creatorRole: "pastor",
+},
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `roles` | `owner`, `admin`, `member` | Each role and its permissions. `resource:*` covers every action on a resource, and `*` covers everything. Names use lower-case letters, digits, `-`, `_` and `.`. |
+| `creatorRole` | `owner` | The role given to whoever creates an organization. With organizations on, it must hold every organization permission below, so `["*"]` is simplest. |
+
+The same roles work in two places:
+
+- **App-wide.** A user's `role` (set with `auth.setRole`) gives them that role's permissions everywhere outside organizations.
+- **In an organization.** A membership's role counts for the whole organization, or for one unit and every unit under it. App-wide roles do not reach into organizations.
+
+Check on your server with `auth.can`:
+
+```js
+const user = (await auth.getSession(request.headers)).user;
+if (!(await auth.can(user, "song:delete", { orgId, unitId }))) {
+  return new Response("Not allowed", { status: 403 });
+}
+```
+
+Leave out `orgId` to check the app-wide role. `auth.check` gives the same answer with the reason, such as `"not allowed by role in the organization"`. A banned user may do nothing. Your screens can ask `POST /can` to show or hide buttons, but only your server's check counts.
+
+KingsAuth's own organization routes check these permissions:
+
+| Permission | Lets someone |
+| --- | --- |
+| `org:read` | See the organization and its units |
+| `org:update`, `org:delete` | Rename it, change its slug, delete it |
+| `unit:create`, `unit:update`, `unit:delete` | Add, rename or move, and remove units |
+| `member:read`, `member:update`, `member:remove` | See members, change their roles, remove them |
+| `invitation:create`, `invitation:read`, `invitation:revoke` | Invite people, see invitations, cancel them |
 
 ## Wallets
 

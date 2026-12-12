@@ -52,6 +52,7 @@ type Config struct {
 	StepUpSeconds int `json:"stepUpSeconds"`
 
 	Organizations OrganizationsConfig `json:"organizations"`
+	Permissions   PermissionsConfig   `json:"permissions"`
 }
 
 type EmailVerificationConfig struct {
@@ -182,6 +183,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if err := e.checkOrganizationsConfig(); err != nil {
 		return nil, err
 	}
+	if err := e.checkPermissionsConfig(); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -223,6 +227,8 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		return e.signInEmail(ctx, req)
 	case method == "POST" && route == "/sign-out":
 		return e.signOut(ctx, req)
+	case method == "POST" && route == "/can":
+		return e.canRoute(ctx, req)
 	}
 	if e.cfg.Passkey.Enabled {
 		if r, ok := e.passkeyRoute(ctx, req, method, route); ok {

@@ -85,6 +85,15 @@ export interface KingsAuthConfig {
    */
   organizations?: { enabled: boolean; maxDepth?: number; invitationSeconds?: number; invitationPage?: string };
   /**
+   * Your roles and what each may do, as "resource:action" ("post:read"),
+   * "resource:*" or "*". The same roles apply to a user's app-wide role
+   * (auth.setRole) and to their roles in organizations. Without roles:
+   * owner ["*"], admin (units, members, invitations) and member
+   * (org:read, member:read). creatorRole (default "owner") is given to
+   * whoever creates an organization.
+   */
+  permissions?: { roles?: Record<string, string[]>; creatorRole?: string };
+  /**
    * Wallets: one per person, per chain, in this app, with the key split
    * three ways (the person's device, this app, a backup). Testnets only
    * for now. Loads wallet.wasm, separately from the main engine.
@@ -159,10 +168,31 @@ export interface KingsAuth {
   /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
   setRole(userId: string, role: string | null): Promise<void>;
   /**
+   * May this user do action ("post:delete")? Without orgId in resource, their
+   * app-wide role decides; with it, their roles in that organization (and
+   * unitId, when given). Server-side only.
+   */
+  can(user: string | { id: string }, action: string, resource?: Resource): Promise<boolean>;
+  /** Like can, with the reason. */
+  check(user: string | { id: string }, action: string, resource?: Resource): Promise<Decision>;
+  /**
    * Seals every wallet's app piece with the current KINGSAUTH_WALLET_KEY.
    * Run by `npx kingsauth rotate-wallet-key`. Server-side only.
    */
   rotateWalletKey(): Promise<RotateReport>;
+}
+
+/** What auth.can is asked about. Fields besides orgId and unitId go to your policy function. */
+export interface Resource {
+  orgId?: string;
+  unitId?: string;
+  [field: string]: unknown;
+}
+
+/** auth.check's answer. */
+export interface Decision {
+  allowed: boolean;
+  reason: string;
 }
 
 /** What a wallet key rotation did. failed counts pieces that open with no key given. */
@@ -280,6 +310,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       admin: config.admin ?? {},
       retention: config.retention ?? {},
       organizations: config.organizations ?? {},
+      permissions: config.permissions ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
@@ -381,7 +412,15 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return JSON.parse(await (await walletReady()).rotate());
   }
 
-  const auth: KingsAuth = { handler, getSession, maintain, setRole, rotateWalletKey, options };
+  async function check(user: string | { id: string }, action: string, resource: Resource = {}): Promise<Decision> {
+    const e = await ready();
+    const { orgId, unitId, ...rest } = resource;
+    const userId = typeof user === "string" ? user : user?.id;
+    return JSON.parse(await e.can(JSON.stringify({ userId: userId ?? "", action, orgId, unitId, resource: rest })));
+  }
+  const can = async (user: string | { id: string }, action: string, resource?: Resource) => (await check(user, action, resource)).allowed;
+
+  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, rotateWalletKey, options };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and
   // from JSON; nothing is sent anywhere.

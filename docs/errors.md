@@ -63,7 +63,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `invitation_not_found` | 404 | The invitation was accepted, revoked or replaced. | Nothing to do, or invite again. |
 | `invalid_slug` | 400 | The slug is not 2 to 64 lower-case letters, digits and dashes. | Ask for another. |
 | `slug_taken` | 409 | Another organization uses this slug. | Ask for another. |
-| `invalid_role` | 400 | The role is not defined. | Use `owner`, `admin` or `member`. |
+| `invalid_role` | 400 | The role is not defined. | Use a role from `permissions.roles`, or `owner`, `admin` or `member` when you have not defined your own. |
 | `role_too_high` | 403 | The role holds a permission the caller does not hold there. | Ask someone with a stronger role. |
 | `last_owner` | 400 | The change would leave the organization with no owner. | Give the owner role to someone else first. |
 | `unit_too_deep` | 400 | Units would nest deeper than `organizations.maxDepth`. | Put the unit higher up, or raise `maxDepth`. |
