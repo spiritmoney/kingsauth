@@ -34,7 +34,8 @@
     "build:engine": "./scripts/build-engine.sh",
     "prepack": "npm run build",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc -p . --noEmit"
+    "typecheck": "tsc -p . --noEmit",
+    "setup-test": "node scripts/setup-test.ts"
   },
   "devDependencies": {
     "@prisma/adapter-pg": "^7.10.1",

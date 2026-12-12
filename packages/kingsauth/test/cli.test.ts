@@ -161,6 +161,25 @@ describe("init", () => {
     assert.match(r.text, /npm install kingsauth pg/);
   });
 
+  test("an app fresh from npm init -y counts as blank", async () => {
+    // What `npm init -y` writes: a main file that does not exist yet.
+    const fresh = { name: "fresh", version: "1.0.0", main: "index.js", type: "commonjs", scripts: { test: "exit 1" } };
+    const dir = app({ "package.json": JSON.stringify(fresh) });
+    const r = await run(dir, "init", "--yes", "--framework", "node", "--no-install");
+    assert.equal(r.code, 0, r.text);
+    const p = JSON.parse(read(dir, "package.json"));
+    assert.equal(p.type, "module");
+    assert.equal(p.scripts.start, "node server.js");
+    assert.equal(spawnSync(process.execPath, ["--check", join(dir, "auth.js")]).status, 0);
+
+    // An app with code of its own is left as it is.
+    const own = app({ "package.json": JSON.stringify(fresh), "index.js": "require('http')" });
+    const r2 = await run(own, "init", "--yes", "--framework", "node", "--no-install");
+    assert.equal(r2.code, 0, r2.text);
+    assert.equal(JSON.parse(read(own, "package.json")).type, "commonjs");
+    assert.equal(JSON.parse(read(own, "package.json")).scripts.start, undefined);
+  });
+
   test("unknown frameworks get the two lines to add by hand", async () => {
     const dir = app({ "package.json": pkg({ koa: "2" }) });
     const r = await run(dir, "init", "--yes");

@@ -1,7 +1,7 @@
 // `kingsauth init`: adds KingsAuth to an app. Detects the framework from
 // package.json, writes the auth file and the /api/auth/* mount, fills in
 // the env file and installs what is missing. Never overwrites a file.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, sep } from "node:path";
 import {
@@ -276,8 +276,12 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
 
   // A blank Node app becomes an ES module app, so the server we write can use import.
   const src = existsSync(join(ctx.cwd, "src")) ? "src/" : "";
-  const blankNode = framework === "node" && !pkg.type && !pkg.main &&
-    ![".ts", ".js", ".mjs"].some((e) => existsSync(join(ctx.cwd, `${src}server${e}`)));
+  // `npm init -y` writes main: "index.js" (and newer npm, type: "commonjs")
+  // without creating any file, so "blank" means there is no code yet.
+  const hasCode = [ctx.cwd, join(ctx.cwd, "src")].some((d) =>
+    existsSync(d) && readdirSync(d).some((f) => /\.(c|m)?(j|t)s$/.test(f)));
+  const blankNode = framework === "node" && !hasCode && (!pkg.type || pkg.type === "commonjs") &&
+    (!pkg.main || !existsSync(join(ctx.cwd, pkg.main)));
   if (blankNode) pkg.type = "module";
   const plan = makePlan(ctx.cwd, pkg, framework);
   const written: string[] = [];
