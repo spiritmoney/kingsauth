@@ -429,7 +429,84 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent` and `wallet.recovered`.
+Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke` and `org.invitation.accept`.
+
+## Organizations
+
+Needs `organizations.enabled` and a signed-in user. Someone with no membership in an organization gets `404 org_not_found` for it, so ids cannot be probed. A member whose role does not allow the action gets `403 forbidden`. Which role allows what is in [config.md](config.md#organizations). Every change is written to the audit log.
+
+An organization, a unit, a membership and an invitation look like this (`unitId: null` means the whole organization):
+
+```json
+{ "id": "...", "name": "Lagos Zone", "slug": "lagos-zone", "createdBy": "...", "createdAt": 1767225600000, "updatedAt": 1767225600000 }
+{ "id": "...", "orgId": "...", "parentId": null, "name": "Group 1", "createdAt": 1767225600000, "updatedAt": 1767225600000 }
+{ "id": "...", "orgId": "...", "userId": "...", "unitId": null, "role": "owner", "createdAt": 1767225600000 }
+{ "id": "...", "orgId": "...", "unitId": "...", "email": "ada@example.com", "role": "member", "invitedBy": "...", "expiresAt": 1767830400000, "createdAt": 1767225600000 }
+```
+
+### POST /org/create
+
+`{ "name": "Lagos Zone", "slug": "lagos-zone" }`. `slug` is optional: 2 to 64 lower-case letters, digits and dashes, unique (`409 slug_taken`). The caller becomes a member with the `owner` role. Answers `200 { "organization": { ... }, "member": { ... } }`.
+
+### GET /org/list
+
+The organizations the caller belongs to, each with the caller's `memberships`.
+
+### GET /org/get
+
+`?orgId=...`. Answers `200 { "organization": { ... }, "units": [ ... ], "memberships": [ ... ], "permissions": ["*"] }`. `permissions` is what the caller may do across the whole organization. Needs `org:read`.
+
+### POST /org/update
+
+`{ "orgId": "...", "name": "...", "slug": "..." }`; both fields are optional. Needs `org:update` for the whole organization.
+
+### POST /org/delete
+
+`{ "orgId": "..." }`. Needs `org:delete` for the whole organization and a fresh [step-up](#step-up). Removes its units, memberships and invitations too.
+
+### POST /org/unit/create
+
+`{ "orgId": "...", "parentId": "...", "name": "Group 1" }`. Leave out `parentId` for a unit at the top. Needs `unit:create` where the unit goes. `400 unit_too_deep` past `organizations.maxDepth`.
+
+### POST /org/unit/update
+
+`{ "orgId": "...", "unitId": "...", "name": "...", "parentId": "..." }`. Renames or moves a unit; `parentId: ""` moves it to the top. Moving needs `unit:update` at both places. `400 invalid_parent` when the new place is the unit itself or below it.
+
+### POST /org/unit/delete
+
+`{ "orgId": "...", "unitId": "..." }`. Needs `unit:delete`. Only a unit with no units under it (`409 unit_not_empty`); its memberships and invitations go with it.
+
+### GET /org/members
+
+`?orgId=...&unitId=...&limit=100&offset=0`. Without `unitId`, everyone in the organization and its units, which needs `member:read` for the whole organization. Each member has `user: { id, email, name, image }`.
+
+### POST /org/member/update
+
+`{ "orgId": "...", "memberId": "...", "role": "admin" }`. Needs `member:update` there. The caller must hold every permission of both the old role and the new one (`403 role_too_high`). `400 last_owner` would leave the organization with no owner.
+
+### POST /org/member/remove
+
+`{ "orgId": "...", "memberId": "..." }`. Needs `member:remove` and a role at least as strong, except for your own membership: anyone may leave. `400 last_owner` for the last owner.
+
+### POST /org/invite
+
+`{ "orgId": "...", "unitId": "...", "email": "ada@example.com", "role": "member" }`. Leave out `unitId` to invite to the whole organization. Needs `invitation:create` there, and the caller must hold every permission of the role (`403 role_too_high`; `400 invalid_role` for a role that is not defined). Emails a link to `organizations.invitationPage`. Answers `200 { "invitation": { ... } }`. Counts against the `send-email` rate limit.
+
+### GET /org/invitations
+
+`?orgId=...`. Invitations not yet accepted or expired, where the caller has `invitation:read`. The link itself is never shown again.
+
+### POST /org/invitation/revoke
+
+`{ "orgId": "...", "invitationId": "..." }`. Needs `invitation:revoke`.
+
+### GET /org/invitation
+
+`?token=...`. Needs no session: what the invitation is for, so your page can show it first. Answers `200 { "invitation": { "id", "email", "role", "expiresAt", "organization": { "id", "name", "slug" }, "unit": { "id", "name" } } }`, or `400 invalid_token`.
+
+### POST /org/invitation/accept
+
+`{ "token": "..." }`. The signed-in person's email must be the invited one (`403 invitation_email_mismatch`) and verified (`403 email_not_verified`). Works once. Answers `200 { "member": { ... } }`, or `409 already_member` when they already have a membership at that place.
 
 ## Wallets
 

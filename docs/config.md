@@ -115,6 +115,7 @@ Email kinds and their data:
 | `account-inactive` | The account will be deleted for not being used | `deleteAt` (milliseconds), `url` (your site) |
 | `account-reset` | An admin started a reset of the account | `url` (to cancel), `executeAt` (milliseconds) |
 | `account-reset-done` | The reset happened | `url` (to choose a new password, when passwords are on) |
+| `org-invitation` | Someone was invited to an organization | `url`, `organization`, `unit` (empty for the whole organization), `role`, `inviter` (their name, or empty) |
 
 Templates replace any of `subject`, `text` and `html`:
 
@@ -304,6 +305,30 @@ What admins can do:
 - Reset an account for someone who lost their second step or their passkeys and has proved who they are to you some other way. Nothing happens for 24 hours. The person is emailed straight away and can cancel from that email or while signed in. When the wait is over, their two-step verification and passkeys are removed, every device is signed out, and they are emailed a link to choose a new password (or to sign in their usual way, when passwords are off).
 
 Reading needs an admin session. Every change also needs a fresh [step-up](routes.md#step-up) and is written to the audit log with the admin's id under `by`. Every route is in [routes.md](routes.md#admin).
+
+## Organizations
+
+Organizations group people: a church and its zones, a company and its teams, a school and its classes. Units nest inside each other, people join by email invitation, and each membership carries a role. There are no screens; you build them on the [organization routes](routes.md#organizations).
+
+```js
+organizations: { enabled: true },
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns on the organization routes. Needs `email.mailer`, since invitations are emailed. |
+| `maxDepth` | 8 | How deep units may nest, at most 32. |
+| `invitationSeconds` | 604800 | How long an invitation works (7 days). |
+| `invitationPage` | `/accept-invitation` | Your page for accepting. The emailed link is `invitationPage?token=...`; your page can show what it is for with `GET /org/invitation?token=...` and accepts with `POST /org/invitation/accept`. |
+
+How it fits together:
+
+- Whoever creates an organization becomes its first member, as `owner`. An organization always keeps at least one owner.
+- A membership is for the whole organization or for one unit. A role held on a unit also counts in every unit below it, so the admin of a zone can look after its groups and cells but not the zone next door.
+- Roles are lists of permissions. There are three: `owner` may do everything, `admin` may manage units, members and invitations, and `member` may see the organization and its members.
+- Nobody can give a role with more rights than their own, or change someone whose role has more rights than theirs.
+- An invitation works once, for the invited address only, and only after that address is verified. A new invitation to the same address and place replaces the old one.
+- Deleting an organization needs a fresh [step-up](routes.md#step-up). Every change is written to the audit log.
 
 ## Wallets
 

@@ -10,7 +10,7 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html?: string;
-  /** Which email this is: verify-email, verify-email-otp, sign-in-otp, magic-link, password-reset, existing-account. */
+  /** Which email this is: verify-email, verify-email-otp, sign-in-otp, magic-link, password-reset, existing-account, org-invitation. */
   kind: string;
   /** Its values, such as { url } or { otp }. */
   data?: Record<string, string>;

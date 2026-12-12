@@ -184,6 +184,54 @@ export const schema: Record<string, Model> = {
       createdAt: f("created_at", "timestamp"),
     },
   },
+  organization: {
+    table: "organization",
+    fields: {
+      id: f("id", "string"),
+      name: f("name", "string"),
+      slug: f("slug", "string", true),
+      createdBy: f("created_by", "string"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  org_unit: {
+    table: "org_unit",
+    fields: {
+      id: f("id", "string"),
+      orgId: f("org_id", "string"),
+      parentId: f("parent_id", "string", true),
+      name: f("name", "string"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  org_member: {
+    table: "org_member",
+    fields: {
+      id: f("id", "string"),
+      orgId: f("org_id", "string"),
+      userId: f("user_id", "string"),
+      unitId: f("unit_id", "string"),
+      role: f("role", "string"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  org_invitation: {
+    table: "org_invitation",
+    fields: {
+      id: f("id", "string"),
+      orgId: f("org_id", "string"),
+      unitId: f("unit_id", "string"),
+      email: f("email", "string"),
+      role: f("role", "string"),
+      tokenHash: f("token_hash", "string"),
+      invitedBy: f("invited_by", "string"),
+      expiresAt: f("expires_at", "timestamp"),
+      createdAt: f("created_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

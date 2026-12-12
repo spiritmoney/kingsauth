@@ -1,0 +1,81 @@
+// Organizations and permissions through the real package, with the memory
+// store and with Postgres: units, invitations, roles.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import { kingsAuth, memoryAdapter, type StoreAdapter } from "../src/index.ts";
+import { pgAdapter } from "../src/adapters/index.ts";
+import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
+
+const origin = "http://localhost:3000";
+
+async function run(database: StoreAdapter) {
+  const sent: any[] = [];
+  const auth = kingsAuth({
+    baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database,
+    emailAndPassword: { enabled: true }, password: { breachCheck: false },
+    email: { mailer: { send: async (m) => { sent.push(m); } } },
+    emailVerification: { sendOnSignUp: true },
+    organizations: { enabled: true }, maintenance: false,
+  });
+  const call = async (path: string, body?: object, cookie = "") => {
+    const res = await auth.handler(new Request(origin + "/api/auth" + path, body === undefined
+      ? { headers: { cookie } }
+      : { method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    const set = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("kingsauth.session="));
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null, cookie: set };
+  };
+  const signUp = async (email: string) => {
+    const r = await call("/sign-up/email", { email, password: "a long passphrase" });
+    const link = sent.findLast((m) => m.kind === "verify-email" && m.to === email);
+    await auth.handler(new Request(link.data.url));
+    return { cookie: r.cookie!, id: r.body.user.id as string };
+  };
+  const ok = (r: { status: number; body: any }) => {
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body;
+  };
+
+  const owner = await signUp("owner@example.com");
+  const org = ok(await call("/org/create", { name: "Lagos Zone", slug: "lagos-zone" }, owner.cookie)).organization;
+  const group = ok(await call("/org/unit/create", { orgId: org.id, name: "Group 1" }, owner.cookie)).unit;
+  const cell = ok(await call("/org/unit/create", { orgId: org.id, parentId: group.id, name: "Cell A" }, owner.cookie)).unit;
+
+  ok(await call("/org/invite", { orgId: org.id, unitId: group.id, email: "ada@example.com", role: "admin" }, owner.cookie));
+  const token = new URL(sent.findLast((m) => m.kind === "org-invitation").data.url).searchParams.get("token");
+  const preview = ok(await call("/org/invitation?token=" + token));
+  assert.equal(preview.invitation.unit.name, "Group 1");
+  const ada = await signUp("ada@example.com");
+  const joined = ok(await call("/org/invitation/accept", { token }, ada.cookie)).member;
+  assert.equal(joined.unitId, group.id);
+
+  // Ada looks after Group 1 and the cells under it, and nothing else.
+  ok(await call("/org/unit/update", { orgId: org.id, unitId: cell.id, name: "Cell One" }, ada.cookie));
+  assert.equal((await call("/org/update", { orgId: org.id, name: "Mine" }, ada.cookie)).body.error.code, "forbidden");
+  const members = ok(await call(`/org/members?orgId=${org.id}&unitId=${group.id}`, undefined, ada.cookie)).members;
+  assert.deepEqual(members.map((m: any) => m.user.email), ["ada@example.com"]);
+
+  const list = ok(await call("/org/list", undefined, ada.cookie)).organizations;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].memberships[0].role, "admin");
+  return { auth, call, owner, ada, org, group, cell, ok, signUp, sent };
+}
+
+test("organizations, memory store", () => run(memoryAdapter()));
+
+test("organizations, Postgres", { skip: skipWithoutPostgres }, async () => {
+  const db = await freshDatabase();
+  const pool = new pg.Pool({ connectionString: db.url });
+  try {
+    await run(pgAdapter(pool));
+    const { rows } = await pool.query(`SELECT unit_id, role FROM "org_member" ORDER BY role DESC`);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].unit_id, "");
+    const inv = await pool.query(`SELECT count(*)::int AS n FROM "org_invitation"`);
+    assert.equal(inv.rows[0].n, 0);
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
+});

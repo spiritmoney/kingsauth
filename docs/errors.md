@@ -44,7 +44,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `already_linked` | 409 | The provider account is already connected to this account. | Nothing to do. |
 | `provider_already_linked` | 409 | Another account from this provider is already connected. | Disconnect it first with `/unlink`. |
 | `last_sign_in_method` | 400 | Disconnecting would leave no way to sign in. | Add a password, a passkey or another provider first. |
-| `forbidden` | 403 | An admin route was called by someone whose role is not in `admin.roles`. | Sign in as an admin, or give the role with `auth.setRole`. |
+| `forbidden` | 403 | An admin route was called by someone whose role is not in `admin.roles`, or a member's role in an organization does not allow the action. | Sign in as an admin, or give the role with `auth.setRole`. In an organization, ask someone with the right role. |
 | `user_banned` | 403 | The account is banned. | Tell the person their account is suspended and how to reach you. |
 | `cannot_ban_admin` | 400 | The user has an admin role. | Remove the role first with `auth.setRole(userId, null)`. |
 | `reset_pending` | 409 | An admin-assisted reset is already waiting for this account. | Wait for it, or cancel it first. |
@@ -52,6 +52,26 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
 | `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
+
+## Organization errors
+
+| Code | Status | What happened | What to do |
+| --- | --- | --- | --- |
+| `org_not_found` | 404 | No organization with this id, or the caller is not a member of it. | Check the id. |
+| `unit_not_found` | 404 | No unit with this id in this organization. | Check the id. |
+| `member_not_found` | 404 | No membership with this id in this organization. | Check the id. |
+| `invitation_not_found` | 404 | The invitation was accepted, revoked or replaced. | Nothing to do, or invite again. |
+| `invalid_slug` | 400 | The slug is not 2 to 64 lower-case letters, digits and dashes. | Ask for another. |
+| `slug_taken` | 409 | Another organization uses this slug. | Ask for another. |
+| `invalid_role` | 400 | The role is not defined. | Use `owner`, `admin` or `member`. |
+| `role_too_high` | 403 | The role holds a permission the caller does not hold there. | Ask someone with a stronger role. |
+| `last_owner` | 400 | The change would leave the organization with no owner. | Give the owner role to someone else first. |
+| `unit_too_deep` | 400 | Units would nest deeper than `organizations.maxDepth`. | Put the unit higher up, or raise `maxDepth`. |
+| `unit_limit` | 400 | The organization already has 1000 units. | Remove units you no longer need. |
+| `unit_not_empty` | 409 | The unit has units under it. | Move or delete them first. |
+| `invalid_parent` | 400 | A unit cannot move under itself or one of its own units. | Pick another place. |
+| `invitation_email_mismatch` | 403 | The signed-in person's email is not the invited one. | Sign in with the invited address. |
+| `already_member` | 409 | The person already has a membership at that place. | Change their role instead. |
 
 ## Wallet errors
 

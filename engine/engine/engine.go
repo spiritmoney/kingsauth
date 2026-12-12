@@ -50,6 +50,8 @@ type Config struct {
 	// StepUpSeconds is how long a sign-in or POST /step-up counts as fresh
 	// for sensitive actions. Defaults to 10 minutes.
 	StepUpSeconds int `json:"stepUpSeconds"`
+
+	Organizations OrganizationsConfig `json:"organizations"`
 }
 
 type EmailVerificationConfig struct {
@@ -98,6 +100,10 @@ type Engine struct {
 	secure     bool
 	cookieName string
 	dummy      dummy
+	// roles maps each role to its permissions; creatorRole is given to
+	// whoever creates an organization.
+	roles       map[string][]string
+	creatorRole string
 }
 
 const (
@@ -160,7 +166,7 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if secure {
 		name = "__Host-kingsauth.session"
 	}
-	e := &Engine{cfg: cfg, base: base, host: host, secure: secure, cookieName: name}
+	e := &Engine{cfg: cfg, base: base, host: host, secure: secure, cookieName: name, roles: defaultRoles, creatorRole: defaultCreatorRole}
 	if err := e.checkPasskeyConfig(); err != nil {
 		return nil, err
 	}
@@ -171,6 +177,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 		return nil, err
 	}
 	if err := e.checkTwoFactorConfig(); err != nil {
+		return nil, err
+	}
+	if err := e.checkOrganizationsConfig(); err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -231,6 +240,11 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	}
 	if e.cfg.Admin.Enabled {
 		if r, ok := e.adminRoute(ctx, req, method, route, u.Query()); ok {
+			return r
+		}
+	}
+	if e.cfg.Organizations.Enabled {
+		if r, ok := e.orgRoute(ctx, req, method, route, u.Query()); ok {
 			return r
 		}
 	}

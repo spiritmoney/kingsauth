@@ -79,6 +79,12 @@ export interface KingsAuthConfig {
    */
   retention?: { auditLogDays?: number; inactiveAccountDays?: number; inactiveWarningDays?: number };
   /**
+   * Organizations with nested units, members and email invitations (no
+   * screens). Needs a mailer. invitationPage is where your screen to
+   * accept an invitation lives (default "/accept-invitation").
+   */
+  organizations?: { enabled: boolean; maxDepth?: number; invitationSeconds?: number; invitationPage?: string };
+  /**
    * Wallets: one per person, per chain, in this app, with the key split
    * three ways (the person's device, this app, a backup). Testnets only
    * for now. Loads wallet.wasm, separately from the main engine.
@@ -273,6 +279,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       stepUpSeconds: config.stepUpSeconds,
       admin: config.admin ?? {},
       retention: config.retention ?? {},
+      organizations: config.organizations ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;

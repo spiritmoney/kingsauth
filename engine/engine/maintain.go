@@ -84,7 +84,11 @@ func (e *Engine) Maintain(ctx context.Context) (MaintainReport, error) {
 			return rep, err
 		}
 	}
-	for _, m := range []string{"rate_limit", "verification", "session"} {
+	expiring := []string{"rate_limit", "verification", "session"}
+	if e.cfg.Organizations.Enabled {
+		expiring = append(expiring, "org_invitation")
+	}
+	for _, m := range expiring {
 		n, err := store.DeleteExpired(ctx, m, now)
 		rep.ExpiredRemoved += n
 		if err != nil {
