@@ -32,6 +32,23 @@ var (
 	MultiSendCallOnly = addr("0x9641d764fc13c8B624c04430C7356C1C7C8102e2")
 )
 
+// Reserved reports whether an address is one of the contracts that run
+// smart accounts. Apps may not list them as contracts to call: a call from
+// an account to its own module or to the AllowanceModule could change who
+// controls it.
+func Reserved(a [20]byte) bool {
+	switch a {
+	case SafeL2, ProxyFactory, ModuleSetup, Module, EntryPoint, MultiSendCallOnly:
+		return true
+	}
+	for _, m := range AllowanceModules {
+		if a == m {
+			return true
+		}
+	}
+	return false
+}
+
 // CodeHashes are the runtime code hashes Safe publishes for the contracts
 // without constructor values baked in. The service checks them on chain
 // before the first deployment.

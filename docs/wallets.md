@@ -155,6 +155,24 @@ await client.wallet.session.list({ chain: "ethereum-sepolia" });
 - **Where.** Safe publishes the AllowanceModule on Ethereum Sepolia among the supported testnets, so session keys work there; KingsAuth refuses to start with `sessionKeys` on any other chain. When Safe deploys it on more chains, they join the list.
 - **When the gas runs out**, a session send answers `session_out_of_gas`: start a new session key.
 
+### Contracts and upgrades
+
+KingsAuth deploys no contracts and owns none. Every contract a wallet uses was written, audited and deployed by others, and KingsAuth holds their addresses fixed in its code:
+
+| Contract | Version | What it does |
+| --- | --- | --- |
+| Safe (`SafeL2`) and its proxy factory | 1.4.1 | The smart account itself. |
+| Safe4337Module and SafeModuleSetup | 0.3.0 | Lets the account run user operations; turns the module on when the account is made. |
+| MultiSendCallOnly | 1.4.1 | Runs a batch of plain calls (a token fee approval with a send, a session key's setup). |
+| EntryPoint | 0.7 | Runs user operations for every bundler. |
+| AllowanceModule | 0.1.0 | Holds session key limits (Pro). |
+
+Each Safe belongs to the person's split key alone. KingsAuth has no key, role or module of its own in it, and no way to change it.
+
+**No upgrade happens by itself.** A Safe points at a fixed singleton and has only the modules its owner turned on. KingsAuth will never change either without the person: a newer version would be offered as an operation their own device checks and signs, and they may always decline and keep their account as it is. Apps cannot do it behind their back either: sends to the account itself are refused, and none of the contracts above may be listed in `contracts` (KingsAuth refuses to start if one is).
+
+**If KingsAuth ever owns a contract**, it will be governed by a KingsAuth multisig (several keys held by different people) behind a timelock of at least seven days, and it will be listed here before anyone is asked to use it. Every change would wait in the timelock in public, so anyone can see it coming and move their funds or decline it before it takes effect. People will be able to opt out of upgrades: an upgrade would only reach an account whose owner signs it.
+
 ## Use it from your screens
 
 `kingsauth/client` works in the browser and in Node. It calls your KingsAuth routes with the person's session cookie and runs the device and backup pieces itself.

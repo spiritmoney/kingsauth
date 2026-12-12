@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kingsauth/kingsauth/engine/wallet/evm"
+	"github.com/kingsauth/kingsauth/engine/wallet/safe"
 )
 
 // What a wallet may send: the chain's native coin, tokens on the app's
@@ -110,6 +111,9 @@ func parseAssets(chain string, cc ChainConfig) (*assets, error) {
 		addr, err := evm.ParseAddress(ct.Address)
 		if err != nil || addr == ([20]byte{}) {
 			return nil, &ConfigError{f + ".address", "Give the contract's address on this chain."}
+		}
+		if safe.Reserved(addr) {
+			return nil, &ConfigError{f + ".address", "This is one of the contracts that run smart accounts. Apps may not call it: a call could change who controls an account."}
 		}
 		if len(ct.Functions) == 0 || len(ct.Functions) > 50 {
 			return nil, &ConfigError{f + ".functions", "List 1 to 50 functions that may be called, such as \"mint(address,uint256)\"."}

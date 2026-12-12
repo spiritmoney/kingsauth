@@ -440,7 +440,7 @@ wallets: {
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `chains` | none | The chains to turn on, by key, each with your own `rpcUrl`, and the `tokens` and `contracts` wallets may use there ([wallets.md](wallets.md#tokens-and-contracts)). Testnets only. |
+| `chains` | none | The chains to turn on, by key, each with your own `rpcUrl`, and the `tokens` and `contracts` wallets may use there ([wallets.md](wallets.md#tokens-and-contracts)). Testnets only. The contracts that run smart accounts may not be listed ([wallets.md](wallets.md#contracts-and-upgrades)). |
 | `chains.<key>.account` | `"eoa"` | `"safe"` gives new wallets on this chain a Safe smart account owned by the split key ([wallets.md](wallets.md#smart-accounts)). |
 | `chains.<key>.bundlerUrl` | none | Your ERC-4337 bundler for this chain (EntryPoint v0.7). Needed with `account: "safe"`; refused without it. |
 | `plan` | none | `"pro"` turns on the [Pro features](wallets.md#pro-features) below. |

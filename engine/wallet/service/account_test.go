@@ -195,3 +195,13 @@ func TestBundlerChecksAndReceipts(t *testing.T) {
 		t.Fatalf("wrong-chain bundler: %d %v", status, out)
 	}
 }
+
+func TestReservedContracts(t *testing.T) {
+	for _, a := range []string{"0xCFbFaC74C26F8647cBDb8c5caf80BB5b32E43134", "0x75cf11467937ce3F2f357CE24ffc3DBF8fD5c226", "0x0000000071727De22E5E9d8BAf0edAc6f37da032"} {
+		cfg := Config{WalletKey: walletKey, Chains: map[string]ChainConfig{"base-sepolia": {RPCURL: "https://rpc.example.com",
+			Contracts: map[string]ContractConfig{"x": {Address: a, Functions: []string{"addDelegate(address)"}}}}}}
+		if _, err := New(cfg, &testHost{}); err == nil {
+			t.Errorf("%s was accepted as a contract to call", a)
+		}
+	}
+}
