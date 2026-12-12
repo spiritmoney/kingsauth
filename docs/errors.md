@@ -25,7 +25,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `email_not_verified` | 403 | Email verification is required and this address is not verified. A new link was sent. | Ask the person to check their inbox. |
 | `origin_not_trusted` | 403 | A `POST` came without an `Origin` header, or from an origin not in `trustedOrigins`. | Add your site's origin to `trustedOrigins`. Scripts must send an `Origin` header. |
 | `invalid_otp` | 400 | The code is wrong or has expired. | Let the person try again, or send a new code. |
-| `too_many_attempts` | 429 | Five wrong codes. The code no longer works. | Send a new code. |
+| `too_many_attempts` | 429 | Five wrong codes. The code, or the sign-in waiting for a second step, no longer works. | Send a new code, or sign in again. |
 | `invalid_token` | 400 | A link or reset token was used, has expired, or is not right. | Ask for a new link. |
 | `state_mismatch` | 400 | An OAuth sign-in did not start in this browser, has expired, or was already used. | Start the sign-in again from your site. |
 | `rate_limited` | 429 | Too many requests from this address or for this account. The `retry-after` header says how many seconds to wait. | Wait, then try again. To change the limits, see `rateLimit` in [config.md](config.md#rate-limits). |
@@ -34,6 +34,12 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `unknown_passkey` | 400 | The passkey is not registered here, or was removed. | Sign in another way, then add the passkey again. |
 | `passkey_exists` | 409 | This passkey is already registered. | Nothing to do; it can already sign in. |
 | `passkey_limit` | 400 | The account has 25 passkeys, the most allowed. | Remove one first. |
+| `invalid_two_factor_code` | 400 | The authenticator code or backup code is wrong, was already used, or is too old. | Let the person try again with the newest code. If every code fails, the device clock is often off. |
+| `two_factor_expired` | 400 | No sign-in is waiting for a second step in this browser, it is older than 5 minutes, or it was used. | Sign in again from the start. |
+| `two_factor_enabled` | 409 | Two-step verification is already on. | To move to a new app, turn it off first, then set it up again. |
+| `two_factor_not_set_up` | 400 | Two-step verification has not been set up for this account. | Call `/two-factor/totp/setup` first. |
+| `step_up_required` | 403 | This action needs the person to confirm it is them, and the last confirmation is older than `stepUpSeconds` (10 minutes). | Ask for a password, a code or a passkey with the [step-up routes](routes.md#step-up), then try again. |
+| `no_password` | 400 | Step-up with a password on an account that has none. | Use a code or a passkey. |
 | `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
 | `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
@@ -67,5 +73,6 @@ kingsauth: secret is not set correctly. Set secret to at least 32 random charact
 | `trustedOrigins` | Empty. |
 | `email.mailer` | Email codes, magic links or email verification are on without a mailer. |
 | `passkey` | `rpId` is not your `baseURL`'s host or a parent domain of it, or `userVerification` is not `"required"` or `"preferred"`. |
+| `twoFactor.page` | Not a path on your site or a trusted origin. |
 | `oauthProviders` | An `id` is not lowercase letters, digits and dashes, is repeated, a `clientId` is missing, an endpoint is not `https`, or `tokenAuth` is not supported. |
 | `database` | Missing. KingsAuth does not run without a database. |

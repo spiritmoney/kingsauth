@@ -259,12 +259,7 @@ func (e *Engine) finishOAuth(ctx context.Context, req Request, p *OAuthProvider,
 		}
 		e.audit(ctx, rowString(user, "id"), "user.created", map[string]any{"method": "oauth:" + p.ID})
 	}
-	resp := e.startSession(ctx, req, user, 302, "oauth:"+p.ID)
-	if resp.Status != 302 {
-		return resp
-	}
-	resp.Headers["location"] = data["callbackURL"]
-	resp.Body = ""
+	resp := e.signIn(ctx, req, user, "oauth:"+p.ID, data["callbackURL"])
 	resp.Cookies = append(resp.Cookies, clear)
 	return resp
 }

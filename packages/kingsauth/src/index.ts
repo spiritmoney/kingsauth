@@ -52,6 +52,14 @@ export interface KingsAuthConfig {
    * passkeys. userVerification is "required" unless you say "preferred".
    */
   passkey?: { enabled: boolean; rpId?: string; rpName?: string; userVerification?: "required" | "preferred" };
+  /**
+   * Two-step verification: an authenticator app code, a backup code or a
+   * passkey after the first step. page is where redirect sign-ins (magic
+   * links, OAuth) send people for the second step.
+   */
+  twoFactor?: { enabled: boolean; issuer?: string; page?: string };
+  /** How long a sign-in or POST /step-up counts as fresh for sensitive actions. Default 600. */
+  stepUpSeconds?: number;
   /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
   fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
@@ -170,6 +178,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
       oauthProviders: config.oauthProviders ?? [],
       passkey: config.passkey ?? {},
+      twoFactor: config.twoFactor ?? {},
+      stepUpSeconds: config.stepUpSeconds,
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;

@@ -142,7 +142,7 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 				hostapi.Row{"passwordHash": fresh, "updatedAt": millis(e.host.Now())})
 		}
 	}
-	return e.startSession(ctx, req, user, 200, "email")
+	return e.signIn(ctx, req, user, "email", "")
 }
 
 func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row, status int, method string) Response {
@@ -155,7 +155,7 @@ func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row
 	if _, err := e.host.Store().Create(ctx, "session", hostapi.Row{
 		"id": id, "userId": rowString(user, "id"), "tokenHash": e.tokenHash(token),
 		"userAgent": header(req, "user-agent"), "ipAddress": clientIP(req),
-		"createdAt": millis(now), "lastActiveAt": millis(now),
+		"createdAt": millis(now), "lastActiveAt": millis(now), "stepUpAt": millis(now),
 		"expiresAt": millis(now.Add(time.Duration(e.cfg.SessionAbsolute) * time.Second)),
 	}); err != nil {
 		return e.storeError(err)
@@ -175,8 +175,11 @@ func (e *Engine) getSession(ctx context.Context, req Request) Response {
 		return jsonResponse(200, map[string]any{"session": nil, "user": nil})
 	}
 	out := jsonResponse(200, map[string]any{
-		"session": map[string]any{"id": rowString(session, "id"), "expiresAt": session["expiresAt"]},
-		"user":    publicUser(user),
+		"session": map[string]any{
+			"id": rowString(session, "id"), "expiresAt": session["expiresAt"],
+			"stepUpAt": session["stepUpAt"], "stepUpFresh": e.stepUpFresh(session),
+		},
+		"user": publicUser(user),
 	})
 	// Sliding refresh, at most once a day.
 	now := e.host.Now()

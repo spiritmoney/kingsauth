@@ -390,7 +390,7 @@ func (e *Engine) signInEmailOTP(ctx context.Context, req Request) Response {
 		_ = e.markVerified(ctx, rowString(user, "id"))
 		user["emailVerified"] = true
 	}
-	return e.startSession(ctx, req, user, 200, "email-otp")
+	return e.signIn(ctx, req, user, "email-otp", "")
 }
 
 func (e *Engine) verifyEmailOTP(ctx context.Context, req Request) Response {
@@ -494,13 +494,7 @@ func (e *Engine) verifyMagicLink(ctx context.Context, req Request, q url.Values)
 	} else if user["emailVerified"] != true {
 		_ = e.markVerified(ctx, rowString(user, "id"))
 	}
-	resp := e.startSession(ctx, req, user, 302, "magic-link")
-	if resp.Status != 302 {
-		return resp
-	}
-	resp.Headers["location"] = callback
-	resp.Body = ""
-	return resp
+	return e.signIn(ctx, req, user, "magic-link", callback)
 }
 
 // ----- Password reset -----

@@ -43,6 +43,11 @@ type Config struct {
 	OAuthProviders []OAuthProvider `json:"oauthProviders"`
 
 	Passkey PasskeyConfig `json:"passkey"`
+
+	TwoFactor TwoFactorConfig `json:"twoFactor"`
+	// StepUpSeconds is how long a sign-in or POST /step-up counts as fresh
+	// for sensitive actions. Defaults to 10 minutes.
+	StepUpSeconds int `json:"stepUpSeconds"`
 }
 
 type EmailVerificationConfig struct {
@@ -157,6 +162,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if err := e.checkPasskeyConfig(); err != nil {
 		return nil, err
 	}
+	if err := e.checkTwoFactorConfig(); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -203,6 +211,9 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		if r, ok := e.passkeyRoute(ctx, req, method, route); ok {
 			return r
 		}
+	}
+	if r, ok := e.twoFactorRoute(ctx, req, method, route); ok {
+		return r
 	}
 	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {
 		if p := e.provider(id); p != nil {

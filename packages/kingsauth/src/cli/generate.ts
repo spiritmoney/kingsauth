@@ -16,6 +16,8 @@ const relations: Record<string, { field: string; to: string }[]> = {
   account: [{ field: "userId", to: "user" }],
   session: [{ field: "userId", to: "user" }],
   passkey: [{ field: "userId", to: "user" }],
+  two_factor: [{ field: "userId", to: "user" }],
+  backup_code: [{ field: "userId", to: "user" }],
 };
 const uniques: Record<string, string[][]> = {
   user: [["email"]],
@@ -23,6 +25,8 @@ const uniques: Record<string, string[][]> = {
   session: [["tokenHash"]],
   verification: [["value"]],
   passkey: [["credentialId"]],
+  two_factor: [["userId"]],
+  backup_code: [["codeHash"]],
 };
 const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account: [{ name: "account_user_id_idx", fields: ["userId"] }],
@@ -31,6 +35,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   audit_event: [{ name: "audit_event_user_id_idx", fields: ["userId", "createdAt"] }],
   rate_limit: [{ name: "rate_limit_expires_at_idx", fields: ["expiresAt"] }],
   passkey: [{ name: "passkey_user_id_idx", fields: ["userId"] }],
+  backup_code: [{ name: "backup_code_user_id_idx", fields: ["userId"] }],
 };
 const defaults: Record<string, Record<string, string>> = {
   user: { name: "''", emailVerified: "false", createdAt: "now()", updatedAt: "now()" },
@@ -40,6 +45,8 @@ const defaults: Record<string, Record<string, string>> = {
   audit_event: { createdAt: "now()" },
   rate_limit: { count: "0" },
   passkey: { counter: "0", name: "''", backedUp: "false", createdAt: "now()" },
+  two_factor: { totpEnabled: "false", totpLastStep: "0", createdAt: "now()", updatedAt: "now()" },
+  backup_code: { createdAt: "now()" },
 };
 
 const pascal = (s: string) => s.replace(/(^|_)([a-z])/g, (_, __, c: string) => c.toUpperCase());
@@ -72,7 +79,12 @@ function prisma(): string {
     }
     // Back-relations on the parent.
     for (const [child, rs] of Object.entries(relations)) {
-      for (const r of rs) if (r.to === name) lines.push(`  ${camel(child)}s Auth${pascal(child)}[]`);
+      for (const r of rs) {
+        if (r.to !== name) continue;
+        // A unique foreign key is one-to-one: Prisma wants a single, optional field.
+        if (isSingleUnique(child, r.field)) lines.push(`  ${camel(child)} Auth${pascal(child)}?`);
+        else lines.push(`  ${camel(child)}s Auth${pascal(child)}[]`);
+      }
     }
     lines.push("");
     for (const u of uniques[name] ?? []) if (u.length > 1) lines.push(`  @@unique([${u.join(", ")}], map: "${m.table}_${u.map((f) => m.fields[f].column).join("_")}_key")`);

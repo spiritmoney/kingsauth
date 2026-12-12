@@ -57,6 +57,7 @@ export const schema: Record<string, Model> = {
       createdAt: f("created_at", "timestamp"),
       lastActiveAt: f("last_active_at", "timestamp"),
       expiresAt: f("expires_at", "timestamp"),
+      stepUpAt: f("step_up_at", "timestamp", true),
     },
   },
   verification: {
@@ -97,6 +98,27 @@ export const schema: Record<string, Model> = {
       backedUp: f("backed_up", "boolean"),
       createdAt: f("created_at", "timestamp"),
       lastUsedAt: f("last_used_at", "timestamp", true),
+    },
+  },
+  two_factor: {
+    table: "two_factor",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      totpSecret: f("totp_secret", "string"),
+      totpEnabled: f("totp_enabled", "boolean"),
+      totpLastStep: f("totp_last_step", "bigint"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  backup_code: {
+    table: "backup_code",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      codeHash: f("code_hash", "string"),
+      createdAt: f("created_at", "timestamp"),
     },
   },
   rate_limit: {

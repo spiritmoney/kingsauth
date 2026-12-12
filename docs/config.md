@@ -41,6 +41,7 @@ export const auth = kingsAuth({
 | `magicLink.disableSignUp` | `false` | Links only sign in people who already have an account. |
 | `oauthProviders` | `[]` | Sign-in with OAuth 2.0 providers. See [OAuth providers](#oauth-providers). |
 | `passkey.enabled` | `false` | Sign-in with passkeys: a fingerprint, face or device PIN instead of a password. See [Passkeys](#passkeys). |
+| `twoFactor.enabled` | `false` | Lets people add a second step to signing in. See [Two-step verification](#two-step-verification). |
 
 Email codes, magic links and email verification need a mailer. KingsAuth refuses to start if one of them is on without `email.mailer`.
 
@@ -96,6 +97,7 @@ Email kinds and their data:
 | `magic-link` | Sign-in link | `url` |
 | `password-reset` | Reset link | `url` |
 | `existing-account` | Someone tried to sign up with an email that already has an account | none |
+| `security-notice` | Two-step verification was turned on or off, or new backup codes were made | `event`: `two_factor_enabled`, `two_factor_disabled` or `backup_codes_replaced` |
 
 Templates replace any of `subject`, `text` and `html`:
 
@@ -217,6 +219,44 @@ await post("/api/auth/passkey/authenticate/verify", { credential: credential.toJ
 ```
 
 Adding one works the same way with `register/options`, `navigator.credentials.create` and `parseCreationOptionsFromJSON`. Every route is in [routes.md](routes.md#passkeys).
+
+## Two-step verification
+
+With two-step verification, signing in takes two things: the usual password, email code, link or OAuth account, and then a code from an authenticator app on the person's phone, a backup code, or a passkey. Each person chooses to turn it on for their own account.
+
+```js
+twoFactor: { enabled: true },
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns on the two-step routes. |
+| `issuer` | `email.appName` | The name authenticator apps show next to the code. |
+| `page` | `/two-factor` | Where sign-ins that end in a redirect (magic links, OAuth) send the person for their second step. |
+| `stepUpSeconds` | 600 | Top-level option. How long a sign-in or [step-up](routes.md#step-up) counts as fresh for sensitive actions. |
+
+How it works:
+
+- Authenticator app codes follow the standard used by every common app: 6 digits, a new one every 30 seconds. KingsAuth accepts the code before and after the current one, for clocks that drift a little, and never accepts the same code, or an older one, twice.
+- Turning it on gives ten backup codes, shown once. Each works once. KingsAuth keeps only keyed hashes of them.
+- A person with a passkey can use it as the second step.
+- After a password, code or link, the person has 5 minutes and 5 tries for the second step.
+- The person is emailed (`security-notice`) whenever two-step verification is turned on or off or backup codes are replaced.
+
+The authenticator app's secret is stored encrypted with a key made from your `secret`. If you change your `secret`, saved app secrets can no longer be read: people with two-step verification sign in with a backup code or passkey, then set up their app again. Plan a change of `secret` with this in mind.
+
+Your sign-in screen checks for the second step:
+
+```js
+const res = await post("/api/auth/sign-in/email", { email, password });
+const body = await res.json();
+if (body.twoFactorRequired) {
+  // show a code box, then:
+  await post("/api/auth/two-factor/verify", { code });
+}
+```
+
+Every route is in [routes.md](routes.md#two-step-verification).
 
 ## Sessions and paths
 

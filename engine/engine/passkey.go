@@ -129,7 +129,7 @@ func publicPasskey(p hostapi.Row) map[string]any {
 
 // POST /passkey/register/options: the signed-in user asks to add a passkey.
 func (e *Engine) passkeyRegisterOptions(ctx context.Context, req Request) Response {
-	_, user, r := e.requireSession(ctx, req)
+	_, user, r := e.requireStepUp(ctx, req)
 	if r != nil {
 		return *r
 	}
@@ -298,7 +298,9 @@ func (e *Engine) passkeyAuthenticateOptions(ctx context.Context, req Request) Re
 
 // verifyPasskeyAssertion checks a sign-in assertion against a challenge
 // of the given purpose and returns the passkey and its user.
-func (e *Engine) verifyPasskeyAssertion(ctx context.Context, req Request, cred credentialJSON, purpose string) (hostapi.Row, hostapi.Row, *Response) {
+// wantUser, when set, is the only user whose passkey is accepted (for a
+// second step or a step-up); the challenge must have been issued to them.
+func (e *Engine) verifyPasskeyAssertion(ctx context.Context, req Request, cred credentialJSON, purpose, wantUser string) (hostapi.Row, hostapi.Row, *Response) {
 	fail := func(err error) (hostapi.Row, hostapi.Row, *Response) {
 		e.host.Log("warn", "passkey sign-in refused", map[string]any{"reason": err.Error()})
 		r := invalidPasskey("")
@@ -321,7 +323,7 @@ func (e *Engine) verifyPasskeyAssertion(ctx context.Context, req Request, cred c
 	if data, err := e.redeemToken(ctx, purpose, cd.Challenge); err != nil {
 		r := e.storeError(err)
 		return nil, nil, &r
-	} else if data == nil {
+	} else if data == nil || data["userId"] != wantUser {
 		r := invalidPasskey("This passkey request has expired or was already used. Try again.")
 		return nil, nil, &r
 	}
@@ -341,6 +343,9 @@ func (e *Engine) verifyPasskeyAssertion(ctx context.Context, req Request, cred c
 	if pk == nil {
 		r := errorResponse(400, "unknown_passkey", "This passkey is not registered here. Sign in another way, then add it.")
 		return nil, nil, &r
+	}
+	if wantUser != "" && rowString(pk, "userId") != wantUser {
+		return fail(fmt.Errorf("%w: passkey belongs to another user", errPasskey))
 	}
 	if cred.Response.UserHandle != "" {
 		if h, err := b64url(cred.Response.UserHandle); err != nil || string(h) != rowString(pk, "userId") {
@@ -395,11 +400,35 @@ func (e *Engine) passkeyAuthenticateVerify(ctx context.Context, req Request) Res
 	if r := e.limit(ctx, req, "sign-in", ""); r != nil {
 		return *r
 	}
-	_, user, r := e.verifyPasskeyAssertion(ctx, req, body.Credential, "passkey-auth")
+	_, user, r := e.verifyPasskeyAssertion(ctx, req, body.Credential, "passkey-auth", "")
 	if r != nil {
 		return *r
 	}
 	return e.startSession(ctx, req, user, 200, "passkey")
+}
+
+// passkeyRequestOptions starts a passkey check for one known user (a second
+// step or a step-up), listing only their passkeys.
+func (e *Engine) passkeyRequestOptions(ctx context.Context, purpose, identifier, userID string) Response {
+	passkeys, err := e.userPasskeys(ctx, userID)
+	if err != nil {
+		return e.storeError(err)
+	}
+	if len(passkeys) == 0 {
+		return errorResponse(400, "unknown_passkey", "This account has no passkeys.")
+	}
+	challenge, err := e.issueToken(ctx, purpose, identifier, passkeyChallengeTTL, map[string]string{"userId": userID})
+	if err != nil {
+		return e.storeError(err)
+	}
+	allow := []map[string]any{}
+	for _, p := range passkeys {
+		allow = append(allow, map[string]any{"type": "public-key", "id": p["credentialId"], "transports": publicPasskey(p)["transports"]})
+	}
+	return jsonResponse(200, map[string]any{"options": map[string]any{
+		"challenge": challenge, "rpId": e.cfg.Passkey.RPID, "timeout": passkeyChallengeTTL.Milliseconds(),
+		"userVerification": e.cfg.Passkey.UserVerification, "allowCredentials": allow,
+	}})
 }
 
 // ----- Managing passkeys -----
@@ -466,6 +495,9 @@ func (e *Engine) renamePasskey(ctx context.Context, req Request) Response {
 func (e *Engine) deletePasskey(ctx context.Context, req Request) Response {
 	var body struct {
 		ID string `json:"id"`
+	}
+	if _, _, r := e.requireStepUp(ctx, req); r != nil {
+		return *r
 	}
 	pk, user, r := e.ownPasskey(ctx, req, &body, func() string { return body.ID })
 	if r != nil {

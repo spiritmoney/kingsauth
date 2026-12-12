@@ -40,9 +40,11 @@ Checks that KingsAuth is mounted.
 Returns the signed-in user, or nulls when nobody is signed in. Reading the session keeps it alive (refreshed at most once a day). `expiresAt` is in milliseconds since the Unix epoch: `new Date(session.expiresAt)` turns it into a date.
 
 ```json
-200 { "session": { "id": "...", "expiresAt": 1767225600000 }, "user": { ... } }
+200 { "session": { "id": "...", "expiresAt": 1767225600000, "stepUpAt": 1767225000000, "stepUpFresh": true }, "user": { ... } }
 200 { "session": null, "user": null }
 ```
+
+`stepUpFresh` is true when the person confirmed it was them (by signing in, or with [step-up](#step-up)) within the last 10 minutes, or your `stepUpSeconds`.
 
 ### POST /sign-out
 
@@ -182,13 +184,13 @@ Needs `passkey.enabled`. The `options` these routes return are in the JSON form 
 
 ### POST /passkey/register/options
 
-Signed in. Starts adding a passkey to the signed-in account. Empty body.
+Signed in, with a fresh [step-up](#step-up). Starts adding a passkey to the signed-in account. Empty body.
 
 ```json
 200 { "options": { "challenge": "...", "rp": { "id": "app.example.com", "name": "My App" }, "user": { "id": "...", "name": "ada@example.com", "displayName": "Ada" }, "pubKeyCredParams": [ ... ], "excludeCredentials": [ ... ], ... } }
 ```
 
-The challenge lasts 5 minutes and works once. `401 unauthorized` when nobody is signed in, `400 passkey_limit` when the account already has 25 passkeys.
+The challenge lasts 5 minutes and works once. `401 unauthorized` when nobody is signed in, `403 step_up_required` when the sign-in is older than 10 minutes, `400 passkey_limit` when the account already has 25 passkeys.
 
 ### POST /passkey/register/verify
 
@@ -242,7 +244,110 @@ Signed in. `{ "id": "...", "name": "Work laptop" }`. Answers `200 { "passkey": {
 
 ### POST /passkey/delete
 
-Signed in. `{ "id": "..." }`. Answers `200 { "status": "deleted" }`, or `404 not_found` for a passkey that is not this account's.
+Signed in, with a fresh [step-up](#step-up). `{ "id": "..." }`. Answers `200 { "status": "deleted" }`, or `404 not_found` for a passkey that is not this account's.
+
+## Two-step verification
+
+Needs `twoFactor.enabled`. Once a person turns it on, signing in with a password, an email code, a magic link or OAuth asks for a second step before any session starts. Signing in with a passkey does not: the passkey is already something the person has and something they are or know.
+
+When a second step is needed, the first step answers without a session cookie:
+
+```json
+200 { "twoFactorRequired": true, "methods": ["totp", "backup_code", "passkey"] }
+```
+
+and sets a short-lived `kingsauth.two_factor` cookie (5 minutes, 5 tries). Sign-ins that end in a redirect (magic links, OAuth) go to your `twoFactor.page` instead, with `callbackURL` kept in the query string. Your page then calls one of the routes below. `passkey` is listed only when the person has a passkey.
+
+### POST /two-factor/verify
+
+The second step, with a code from the authenticator app or a backup code:
+
+```json
+{ "code": "123456" }
+{ "backupCode": "k3m9x-q7w2c" }
+```
+
+| Answer | When |
+| --- | --- |
+| `200 { "user": { ... }, "callbackURL": "/dashboard" }` and a session cookie | Signed in. `callbackURL` is there when the sign-in started with one. |
+| `400 invalid_two_factor_code` | The code is wrong, was already used, or is too old. |
+| `400 two_factor_expired` | No sign-in is waiting in this browser, it is older than 5 minutes, or it was used. |
+| `429 too_many_attempts` | Five wrong codes. The person signs in again from the start. |
+
+### POST /two-factor/passkey/options
+
+Starts the second step with a passkey. Empty body; needs the `kingsauth.two_factor` cookie. Answers `200 { "options": { ... } }` listing only this person's passkeys.
+
+### POST /two-factor/passkey/verify
+
+`{ "credential": credential.toJSON() }`. Answers like `/two-factor/verify`, or `400 invalid_passkey` when the passkey is not this person's or does not check out.
+
+### GET /two-factor
+
+Signed in. Where the account stands:
+
+```json
+200 { "enabled": true, "backupCodesLeft": 9, "passkeys": 2 }
+```
+
+### POST /two-factor/totp/setup
+
+Signed in, with a fresh [step-up](#step-up). Makes a new secret for an authenticator app. Empty body.
+
+```json
+200 { "secret": "JBSWY3DPEHPK3PXP...", "uri": "otpauth://totp/My%20App:ada@example.com?algorithm=SHA1&digits=6&issuer=My+App&period=30&secret=..." }
+```
+
+Show `uri` as a QR code, and `secret` for people who type it in. Nothing changes until the first code comes back. `409 two_factor_enabled` when it is already on.
+
+### POST /two-factor/totp/enable
+
+Signed in, with a fresh step-up. `{ "code": "123456" }`, the first code from the app. Turns two-step verification on and returns ten backup codes, shown once:
+
+```json
+200 { "status": "enabled", "backupCodes": ["k3m9x-q7w2c", "..."] }
+```
+
+`400 invalid_two_factor_code` when the code is wrong (often the device clock), `400 two_factor_not_set_up` without `/two-factor/totp/setup` first. The person is emailed that it was turned on.
+
+### POST /two-factor/backup-codes
+
+Signed in, with a fresh step-up. Empty body. Replaces all backup codes with ten new ones: `200 { "backupCodes": [ ... ] }`. The person is emailed.
+
+### POST /two-factor/disable
+
+Signed in, with a fresh step-up. Empty body. Turns two-step verification off and deletes the secret and backup codes: `200 { "status": "disabled" }`. The person is emailed.
+
+## Step-up
+
+Some actions ask the person to show it is still them, even though they are signed in: adding or removing a passkey, and changing two-step verification. Signing in counts as a step-up for the first 10 minutes (`stepUpSeconds`). After that these routes answer `403 step_up_required`, and your screen asks for a password, a code or a passkey with the routes below. `GET /session` says whether the session is fresh (`stepUpFresh`), so your own sensitive actions can check it too.
+
+### POST /step-up
+
+Signed in. One of:
+
+```json
+{ "password": "..." }
+{ "code": "123456" }
+{ "backupCode": "k3m9x-q7w2c" }
+```
+
+| Answer | When |
+| --- | --- |
+| `200 { "status": "verified", "stepUpExpiresAt": 1767225600000 }` | Confirmed. |
+| `401 invalid_credentials` | Wrong password. |
+| `400 no_password` | The account has no password (it signs in another way). |
+| `400 invalid_two_factor_code` | The code is wrong or was already used. |
+
+Wrong tries count towards the same rate limits as signing in.
+
+### POST /step-up/passkey/options
+
+Signed in. Empty body. Answers `200 { "options": { ... } }` with this person's passkeys.
+
+### POST /step-up/passkey/verify
+
+Signed in. `{ "credential": credential.toJSON() }`. Answers like `/step-up`, or `400 invalid_passkey`.
 
 ## OAuth
 
