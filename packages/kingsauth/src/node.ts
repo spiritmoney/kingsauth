@@ -1,6 +1,7 @@
 // Adapts the standard handler to Node's http module, for servers and
 // frameworks built on it.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { rememberClientIP } from "./index.ts";
 
 export function toNodeHandler(handler: (request: Request) => Promise<Response>) {
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -15,11 +16,13 @@ export function toNodeHandler(handler: (request: Request) => Promise<Response>) 
     if (req.method !== "GET" && req.method !== "HEAD") {
       for await (const c of req) chunks.push(c as Buffer);
     }
-    const response = await handler(new Request(url, {
+    const request = new Request(url, {
       method: req.method,
       headers,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
-    }));
+    });
+    rememberClientIP(request, req.socket.remoteAddress);
+    const response = await handler(request);
     res.statusCode = response.status;
     response.headers.forEach((v, k) => res.setHeader(k, v));
     res.end(Buffer.from(await response.arrayBuffer()));

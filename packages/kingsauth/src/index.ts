@@ -29,6 +29,18 @@ export interface KingsAuthConfig {
   emailVerification?: { sendOnSignUp?: boolean; required?: boolean };
   emailOTP?: { enabled: boolean; disableSignUp?: boolean };
   magicLink?: { enabled: boolean; disableSignUp?: boolean };
+  /** At least 8 characters always; minLength can raise it. Breach check is on unless turned off. */
+  password?: { minLength?: number; breachCheck?: boolean };
+  /** Limits per IP address and per account, kept in your database. On unless turned off. */
+  rateLimit?: { enabled?: boolean; rules?: Record<string, { window: number; max: number; accountWindow?: number; accountMax?: number }> };
+  /**
+   * Where the caller's IP address comes from. With toNodeHandler it is the
+   * socket address. Behind a proxy or on a hosting platform, name the
+   * header your proxy sets, such as ["x-forwarded-for"] or ["cf-connecting-ip"].
+   */
+  ipAddress?: { headers?: string[] };
+  /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
+  fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
   basePath?: string;
   logger?: (level: string, message: string, fields: Row) => void;
@@ -40,6 +52,14 @@ export interface KingsAuth {
   options: { baseURL: string; trustedOrigins: string[]; basePath: string };
   /** Resolves the signed-in user from request headers, for server code. */
   getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
+}
+
+// Socket addresses that toNodeHandler saw, keyed by the Request it built.
+const socketAddresses = new WeakMap<Request, string>();
+
+/** For adapters that know the caller's socket address. */
+export function rememberClientIP(request: Request, ip: string | undefined) {
+  if (ip) socketAddresses.set(request, ip.replace(/^::ffff:/, ""));
 }
 
 export function kingsAuth(config: KingsAuthConfig): KingsAuth {
@@ -71,6 +91,16 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     increment: async (m: string, id: string, field: string, c: string) =>
       JSON.stringify(await db.increment(m, id, field, JSON.parse(c))),
     deleteExpired: (m: string, before: number) => db.deleteExpired(m, before),
+    httpRequest: async (json: string) => {
+      const r = JSON.parse(json) as { method: string; url: string; headers?: Record<string, string>; body?: string };
+      const res = await (config.fetch ?? fetch)(r.url, {
+        method: r.method, headers: r.headers, body: r.body || undefined,
+        redirect: "manual", signal: AbortSignal.timeout(5000),
+      });
+      const headers: Record<string, string> = {};
+      res.headers.forEach((v, k) => { headers[k] = v; });
+      return JSON.stringify({ status: res.status, headers, body: await res.text() });
+    },
     sendMail: async (json: string) => {
       const mail = config.email;
       if (!mail) throw new Error("no mailer configured");
@@ -100,17 +130,34 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       emailVerification: config.emailVerification ?? {},
       emailOTP: config.emailOTP ?? {},
       magicLink: config.magicLink ?? {},
+      password: {
+        minLength: config.password?.minLength,
+        disableBreachCheck: config.password?.breachCheck === false,
+      },
+      rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
   }));
+
+  function clientIP(request: Request): string {
+    for (const name of config.ipAddress?.headers ?? []) {
+      const v = request.headers.get(name);
+      if (!v) continue;
+      // x-forwarded-for lists every hop; the last one was added by your own proxy.
+      const parts = v.split(",").map((p) => p.trim()).filter(Boolean);
+      return parts[parts.length - 1] ?? "";
+    }
+    return socketAddresses.get(request) ?? "";
+  }
 
   async function handler(request: Request): Promise<Response> {
     const e = await ready();
     const headers: Record<string, string> = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
     const body = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
-    const out = JSON.parse(await e.handle(JSON.stringify({ method: request.method, url: request.url, headers, body })));
+    const ip = clientIP(request);
+    const out = JSON.parse(await e.handle(JSON.stringify({ method: request.method, url: request.url, headers, body, ip })));
     return new Response(out.body, { status: out.status, headers: out.headers });
   }
 

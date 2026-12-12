@@ -22,6 +22,18 @@ type fakeHost struct {
 	now  time.Time
 	mail []hostapi.Message
 	logs []string
+	http func(hostapi.HTTPRequest) (hostapi.HTTPResponse, error)
+	reqs []hostapi.HTTPRequest
+}
+
+type fakeHTTP struct{ h *fakeHost }
+
+func (f fakeHTTP) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPResponse, error) {
+	f.h.mu.Lock()
+	f.h.reqs = append(f.h.reqs, r)
+	do := f.h.http
+	f.h.mu.Unlock()
+	return do(r)
 }
 
 func (h *fakeHost) Send(_ context.Context, m hostapi.Message) error {
@@ -45,8 +57,13 @@ func newFakeHost() *fakeHost {
 	return &fakeHost{data: map[string][]hostapi.Row{}, now: time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)}
 }
 
-func (h *fakeHost) Store() hostapi.Store         { return h }
-func (h *fakeHost) HTTP() hostapi.HTTPClient     { return nil }
+func (h *fakeHost) Store() hostapi.Store { return h }
+func (h *fakeHost) HTTP() hostapi.HTTPClient {
+	if h.http == nil {
+		return nil
+	}
+	return fakeHTTP{h}
+}
 func (h *fakeHost) Mail() hostapi.Mailer         { return h }
 func (h *fakeHost) Passwords() hostapi.Passwords { return fakePasswords{} }
 func (h *fakeHost) Now() time.Time               { return h.now }

@@ -136,7 +136,7 @@ describe("email methods through the engine", () => {
   const sent: EmailMessage[] = [];
   const auth = kingsAuth({
     baseURL: origin, secret: "m".repeat(32), trustedOrigins: [origin], database: memoryAdapter(),
-    emailAndPassword: { enabled: true },
+    emailAndPassword: { enabled: true }, password: { breachCheck: false },
     email: {
       appName: "Test App",
       mailer: { name: "capture", send: async (m) => { sent.push(m); } },

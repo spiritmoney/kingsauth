@@ -36,6 +36,9 @@ type Config struct {
 	EmailVerification EmailVerificationConfig `json:"emailVerification"`
 	EmailOTP          EmailOTPConfig          `json:"emailOTP"`
 	MagicLink         MagicLinkConfig         `json:"magicLink"`
+
+	RateLimit RateLimitConfig `json:"rateLimit"`
+	Password  PasswordConfig  `json:"password"`
 }
 
 type EmailVerificationConfig struct {
@@ -62,6 +65,9 @@ type Request struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers"`
 	Body    string            `json:"body"`
+	// IP is the caller's address as the host determined it (empty when
+	// unknown). Used for rate limits and recorded on sessions.
+	IP string `json:"ip,omitempty"`
 }
 
 type Response struct {

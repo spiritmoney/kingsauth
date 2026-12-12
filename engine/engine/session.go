@@ -96,6 +96,9 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 	}
 	fail := errorResponse(401, "invalid_credentials", "The email or password is not right.")
 	email, ok := normalizeEmail(body.Email)
+	if r := e.limit(ctx, req, "sign-in", email); r != nil {
+		return *r
+	}
 	store := e.host.Store()
 	var user, account hostapi.Row
 	var err error
@@ -123,7 +126,8 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 		return e.storeError(err)
 	}
 	if user == nil || account == nil || !result.Match {
-		e.audit(ctx, "", "sign_in.failure", map[string]any{"method": "email"})
+		e.failed(ctx, "sign-in", email)
+		e.audit(ctx, "", "sign_in.failure", map[string]any{"method": "email", "ip": clientIP(req)})
 		return fail
 	}
 	if e.cfg.EmailVerification.Required && user["emailVerified"] != true {
@@ -150,13 +154,13 @@ func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row
 	id, _ := e.newID()
 	if _, err := e.host.Store().Create(ctx, "session", hostapi.Row{
 		"id": id, "userId": rowString(user, "id"), "tokenHash": e.tokenHash(token),
-		"userAgent": header(req, "user-agent"),
+		"userAgent": header(req, "user-agent"), "ipAddress": clientIP(req),
 		"createdAt": millis(now), "lastActiveAt": millis(now),
 		"expiresAt": millis(now.Add(time.Duration(e.cfg.SessionAbsolute) * time.Second)),
 	}); err != nil {
 		return e.storeError(err)
 	}
-	e.audit(ctx, rowString(user, "id"), "sign_in.success", map[string]any{"method": method})
+	e.audit(ctx, rowString(user, "id"), "sign_in.success", map[string]any{"method": method, "ip": clientIP(req)})
 	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
 	resp.Headers["set-cookie"] = e.cookie(token, e.cfg.SessionIdle)
 	return resp

@@ -127,8 +127,18 @@ func rowFrom(v js.Value) (hostapi.Row, error) {
 }
 
 func (h *jsHost) Store() hostapi.Store     { return h }
-func (h *jsHost) HTTP() hostapi.HTTPClient { return nil } // arrives with KingsChat in Phase 1
-func (h *jsHost) Mail() hostapi.Mailer     { return h }
+func (h *jsHost) HTTP() hostapi.HTTPClient { return h }
+
+func (h *jsHost) Do(_ context.Context, req hostapi.HTTPRequest) (hostapi.HTTPResponse, error) {
+	v, err := h.call("httpRequest", toJSON(req))
+	if err != nil {
+		return hostapi.HTTPResponse{}, err
+	}
+	var resp hostapi.HTTPResponse
+	err = json.Unmarshal([]byte(v.String()), &resp)
+	return resp, err
+}
+func (h *jsHost) Mail() hostapi.Mailer { return h }
 
 func (h *jsHost) Send(_ context.Context, msg hostapi.Message) error {
 	_, err := h.call("sendMail", toJSON(msg))

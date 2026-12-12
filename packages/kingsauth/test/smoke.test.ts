@@ -14,7 +14,7 @@ const auth = kingsAuth({
   secret: "x".repeat(32),
   trustedOrigins: [origin],
   database: memoryAdapter(),
-  emailAndPassword: { enabled: true },
+  emailAndPassword: { enabled: true }, password: { breachCheck: false },
 });
 
 const post = (path: string, body: object, cookie = "") =>
@@ -70,7 +70,7 @@ test("sign up and sign in on Postgres", { skip: skipWithoutPostgres }, async () 
   try {
     const pgAuth = kingsAuth({
       baseURL: origin, secret: "y".repeat(32), trustedOrigins: [origin],
-      database: pgAdapter(pool), emailAndPassword: { enabled: true },
+      database: pgAdapter(pool), emailAndPassword: { enabled: true }, password: { breachCheck: false },
     });
     const send = (path: string, body: object) => pgAuth.handler(new Request(origin + path, {
       method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),

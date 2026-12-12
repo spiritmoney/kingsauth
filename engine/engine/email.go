@@ -367,6 +367,7 @@ func (e *Engine) signInEmailOTP(ctx context.Context, req Request) Response {
 		return *r
 	}
 	if r := e.checkOTP(ctx, "sign-in", email, strings.TrimSpace(body.OTP)); r != nil {
+		e.failed(ctx, "sign-in", email)
 		return *r
 	}
 	user, err := e.findUserByEmail(ctx, email)
@@ -398,7 +399,11 @@ func (e *Engine) verifyEmailOTP(ctx context.Context, req Request) Response {
 	if !ok {
 		return errorResponse(400, "invalid_email", "Enter a valid email address.")
 	}
+	if r := e.limit(ctx, req, "sign-in", email); r != nil {
+		return *r
+	}
 	if r := e.checkOTP(ctx, "email-verification", email, strings.TrimSpace(body.OTP)); r != nil {
+		e.failed(ctx, "sign-in", email)
 		return *r
 	}
 	user, err := e.findUserByEmail(ctx, email)
