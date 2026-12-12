@@ -9,9 +9,17 @@ import { pgAdapter } from "../src/adapters/index.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
 
 const origin = "http://localhost:3000";
+// The default limits, with day-long windows: limits use fixed windows on the
+// real clock, and a one-minute window could roll over mid-test.
+const day = 86_400;
+const rules = {
+  "sign-in": { window: day, max: 10, accountWindow: day, accountMax: 10 },
+  "sign-up": { window: day, max: 5 },
+  "send-email": { window: day, max: 5, accountWindow: day, accountMax: 5 },
+};
 const base = (extra: Partial<KingsAuthConfig> = {}): KingsAuthConfig => ({
   baseURL: origin, secret: "p".repeat(32), trustedOrigins: [origin], database: memoryAdapter(),
-  emailAndPassword: { enabled: true }, password: { breachCheck: false }, ...extra,
+  emailAndPassword: { enabled: true }, password: { breachCheck: false }, rateLimit: { rules }, ...extra,
 });
 const send = (auth: { handler(r: Request): Promise<Response> }, path: string, body: object, headers: Record<string, string> = {}) =>
   auth.handler(new Request(origin + path, { method: "POST", headers: { origin, "content-type": "application/json", ...headers }, body: JSON.stringify(body) }));

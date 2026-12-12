@@ -30,13 +30,42 @@ This is the first threat model for KingsAuth. It covers sessions, sign-in with K
 | Cross-site requests | Every state-changing request must come from a trusted origin; cookie is `SameSite=Lax` | Built and tested |
 | Sessions that never end | Ends after 7 days idle or 30 days in total; expired sessions are deleted when seen | Built and tested |
 | Finding out who has an account | Sign-in for an unknown email checks a hash just like a real one and returns the same error; sign-up for a taken email returns the same reply as a new one | Built and tested |
-| Password guessing | Slow, memory-hard hashing on the host; rate limits and the breach check arrive in Phase 1 | Partly built |
+| Password guessing | Slow, memory-hard hashing on the host; at least 8 characters; passwords from known breaches refused (only a 5-character hash prefix leaves the server; if the service is down the password is allowed and a warning logged); rate limits per IP address and per account, kept in the database | Built and tested |
 | Malformed input crashing the engine | Every route returns a JSON error; the request handler was fuzzed with 450,000 inputs without a panic | Built and tested |
 | Session fixation | A new token is issued at every sign-in; tokens from the client are never adopted | Built |
 
+## Email codes and links
+
+Added in Phase 1.
+
+| Threat | How KingsAuth handles it | Status |
+| --- | --- | --- |
+| Stolen database used to redeem codes or links | Only keyed hashes of codes and tokens are stored; a code's hash is bound to its purpose and address | Built and tested |
+| Guessing a 6-digit code | 5 tries, then the code is deleted; codes last 10 minutes; sign-in rate limits apply | Built and tested |
+| Reusing a link | Magic links (15 minutes), reset links (1 hour) and verification links (24 hours) are deleted in the same step that checks them, so each works once even under concurrent requests | Built and tested |
+| Using one kind of token for another | Every token is tied to its purpose; a reset token cannot verify an email or sign in | Built and tested |
+| Open redirects | `callbackURL` and `redirectTo` must be a path on the site or a URL on a trusted origin | Built and tested |
+| Email bombing | Per-IP and per-address limits on everything that sends mail | Built and tested |
+| Finding out who has an account | Routes that send mail answer the same for every address | Built and tested |
+| A reset link in the wrong hands after use | A password reset signs out every session of that user | Built and tested |
+
+## Sign-in with OAuth providers
+
+The generic OAuth 2.0 core is built in Phase 1. KingsChat will use it as configuration once its endpoints are available.
+
+| Threat | Rule | Status |
+| --- | --- | --- |
+| Forged callback, or a sign-in started by someone else (login CSRF) | A `state` value tied to the browser with an `HttpOnly` cookie, stored only as a keyed hash, single use, 10 minutes; PKCE (S256) on every sign-in | Built and tested |
+| Stolen authorization code | PKCE: the code is useless without the verifier, which never leaves the server | Built and tested |
+| Taking over an account through email | Never link to an existing account by email alone; the provider's email counts as verified only when the provider says so | Built and tested |
+| Stolen provider tokens | Provider tokens are used once to read the profile and never stored | Built |
+| Token swapped from another app | Check the token's audience is this app before trusting an ID token | Applies when ID tokens are used; the core reads the user info endpoint over TLS instead |
+| Provider being down | The sign-in ends at the app's error page with a clear code; no weaker fallback | Built and tested |
+| Leaked client secrets | Kept only on the server; `doctor` checks client bundles for the KingsAuth secret | Open: extend the bundle check to OAuth client secrets |
+
 ## Sign-in with KingsChat
 
-Built in Phase 1. The design must meet these rules before it ships.
+The design must meet these rules before it ships.
 
 | Threat | Rule |
 | --- | --- |

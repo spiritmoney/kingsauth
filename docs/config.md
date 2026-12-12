@@ -1,0 +1,232 @@
+# Configuration
+
+Your auth file creates one KingsAuth instance with `kingsAuth({ ... })`. This page lists every option. KingsAuth checks the configuration when it starts and refuses to run half-configured: a missing or weak setting stops it with a message naming the setting and the fix.
+
+```js
+import { kingsAuth } from "kingsauth";
+import { pgAdapter } from "kingsauth/adapters";
+import { consoleMailer } from "kingsauth/plugins";
+import pg from "pg";
+
+export const auth = kingsAuth({
+  baseURL: process.env.KINGSAUTH_URL,
+  secret: process.env.KINGSAUTH_SECRET,
+  trustedOrigins: [process.env.KINGSAUTH_URL],
+  database: pgAdapter(new pg.Pool({ connectionString: process.env.DATABASE_URL })),
+  emailAndPassword: { enabled: true },
+  email: { mailer: consoleMailer() },
+  emailVerification: { sendOnSignUp: true },
+});
+```
+
+## Required
+
+| Option | Type | What it does |
+| --- | --- | --- |
+| `baseURL` | string | The public address of your app, such as `https://app.example.com`. Links in emails and OAuth redirect addresses are built from it. With `https`, the session cookie is `__Host-kingsauth.session` and marked `Secure`. |
+| `secret` | string | At least 32 random characters. Run `npx kingsauth secret` to make one. It signs nothing you can see: it keys the hashes of session tokens, codes and links, so keep it stable and private. Changing it signs everyone out. |
+| `trustedOrigins` | string[] | Exact origins allowed to send `POST` requests, such as `["https://app.example.com"]`. Requests from any other origin get `403 origin_not_trusted`. Redirect targets (`callbackURL`, `redirectTo`) must be a path on your site or a URL on one of these origins. |
+| `database` | StoreAdapter | Where user data lives. See [Database](#database). |
+
+## Sign-in methods
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `emailAndPassword.enabled` | `false` | Turns on `sign-up/email`, `sign-in/email`, and, with a mailer, password reset. |
+| `emailVerification.sendOnSignUp` | `false` | Emails a verification link after sign-up with a password. |
+| `emailVerification.required` | `false` | No session until the email is verified. Sign-up answers `verification_sent`, and password sign-in answers `403 email_not_verified` and sends a fresh link. |
+| `emailOTP.enabled` | `false` | Sign-in and email verification with a 6-digit code. A code lasts 10 minutes and allows 5 tries. |
+| `emailOTP.disableSignUp` | `false` | Codes only sign in people who already have an account. |
+| `magicLink.enabled` | `false` | Sign-in with a link sent by email. A link lasts 15 minutes and works once. |
+| `magicLink.disableSignUp` | `false` | Links only sign in people who already have an account. |
+| `oauthProviders` | `[]` | Sign-in with OAuth 2.0 providers. See [OAuth providers](#oauth-providers). |
+
+Email codes, magic links and email verification need a mailer. KingsAuth refuses to start if one of them is on without `email.mailer`.
+
+## Email
+
+KingsAuth never sends email itself. You bring the mailer, and KingsAuth hands it each message.
+
+| Option | What it does |
+| --- | --- |
+| `email.mailer` | An object with `name` and `async send(message)`. Three are included in `kingsauth/plugins`. |
+| `email.appName` | The name used in emails. Defaults to the host of `baseURL`. |
+| `email.templates` | Your own wording or design, by email kind. |
+
+The included mailers:
+
+```js
+import { consoleMailer, resendMailer, smtpMailer } from "kingsauth/plugins";
+
+consoleMailer();                                         // prints emails; for development
+resendMailer({ apiKey: process.env.RESEND_API_KEY, from: "My App <hello@example.com>" });
+smtpMailer({
+  host: "smtp.example.com", port: 587,                    // STARTTLS on 587, or secure: true on 465
+  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  from: "My App <hello@example.com>",
+});
+```
+
+`smtpMailer` refuses to send without TLS unless you set `requireTLS: false`, which is only for a local test server. It also takes `tls` (extra TLS options, such as `ca`) and `timeoutMs`.
+
+To write your own mailer, implement this:
+
+```ts
+interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  kind: string;                    // see the table below
+  data?: Record<string, string>;   // { url } or { otp }
+}
+interface Mailer { name: string; send(message: EmailMessage): Promise<void> }
+```
+
+If `send` throws, KingsAuth logs the error and answers the request as usual, so the response never reveals whether an email went out.
+
+Email kinds and their data:
+
+| `kind` | When | `data` |
+| --- | --- | --- |
+| `verify-email` | Verification link | `url` |
+| `verify-email-otp` | Verification code | `otp` |
+| `sign-in-otp` | Sign-in code | `otp` |
+| `magic-link` | Sign-in link | `url` |
+| `password-reset` | Reset link | `url` |
+| `existing-account` | Someone tried to sign up with an email that already has an account | none |
+
+Templates replace any of `subject`, `text` and `html`:
+
+```js
+email: {
+  mailer,
+  templates: {
+    "sign-in-otp": (data) => ({ subject: `Your code is ${data.otp}`, text: `Your code is ${data.otp}. It works for 10 minutes.` }),
+  },
+},
+```
+
+## Passwords
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `password.minLength` | `8` | Raise the minimum length. It never goes below 8. The maximum is 256. |
+| `password.breachCheck` | `true` | Refuses passwords that appear in known data breaches. Only the first 5 characters of the password's SHA-1 hash leave your server, with padding so the answer size reveals nothing. If the breach service cannot be reached, the password is allowed and a warning is logged. |
+
+Passwords are hashed on your server with argon2id (scrypt where argon2 is not available).
+
+## Rate limits
+
+On by default and stored in your database, so they hold across server restarts and many instances.
+
+| Option | What it does |
+| --- | --- |
+| `rateLimit.enabled` | Set to `false` to turn every limit off. |
+| `rateLimit.rules` | Replace the rule for an action. |
+
+| Action | Per IP address | Per account (email) |
+| --- | --- | --- |
+| `sign-in` | 10 a minute | 10 failed tries in 15 minutes |
+| `sign-up` | 5 a minute | none |
+| `send-email` | 5 a minute | 5 in 15 minutes |
+| `oauth` | 20 a minute | none |
+
+`sign-in` covers password and code sign-in; its account limit counts only failed tries. `send-email` covers codes, links, password resets and verification emails. A rule looks like this (seconds; a `max` of 0 turns that half off):
+
+```js
+rateLimit: { rules: { "sign-in": { window: 60, max: 20, accountWindow: 900, accountMax: 10 } } },
+```
+
+IPv6 addresses are grouped by /64. IP addresses and emails are stored only as keyed hashes.
+
+## IP addresses
+
+| Option | What it does |
+| --- | --- |
+| `ipAddress.headers` | Headers to read the visitor's address from, in order, such as `["x-forwarded-for"]` or `["cf-connecting-ip"]`. For `x-forwarded-for`, the last address is used: the one your own proxy added. |
+
+With `toNodeHandler`, KingsAuth uses the socket address when no header is set. Only name a header your proxy always sets, since visitors can send any header they like.
+
+## OAuth providers
+
+Any provider that supports the OAuth 2.0 authorization code flow can be added as configuration. KingsAuth always uses PKCE and a state value tied to the browser with a cookie.
+
+```js
+oauthProviders: [{
+  id: "example",                                   // lowercase letters, digits, dashes
+  name: "Example",
+  clientId: process.env.EXAMPLE_CLIENT_ID,
+  clientSecret: process.env.EXAMPLE_CLIENT_SECRET,
+  authorizationURL: "https://accounts.example.com/oauth/authorize",
+  tokenURL: "https://accounts.example.com/oauth/token",
+  userInfoURL: "https://accounts.example.com/oauth/userinfo",
+  scopes: ["openid", "email", "profile"],
+}],
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `id` | required | Used in the routes: `/sign-in/oauth/{id}` and `/callback/{id}`. |
+| `name` | | A display name, for your own screens. |
+| `clientId` | required | From the provider. |
+| `clientSecret` | | From the provider. |
+| `authorizationURL`, `tokenURL`, `userInfoURL` | required | The provider's endpoints. Must be `https`, except `http://localhost` and `http://127.0.0.1` for testing. |
+| `scopes` | none | Sent space-separated. |
+| `tokenAuth` | `client_secret_post` | Or `client_secret_basic`, if the provider wants the secret in an `Authorization` header. |
+| `authorizationParams` | | Extra query parameters for the authorization URL, such as `{ prompt: "consent" }`. |
+| `profile` | `{ id: "sub", email: "email", emailVerified: "email_verified", name: "name", image: "picture" }` | Where each field sits in the user info response. Dotted paths reach nested fields, such as `"data.email"`. |
+
+Register this redirect address with the provider: `{baseURL}/api/auth/callback/{id}`.
+
+How accounts are matched:
+
+- A returning person is found by the provider's account id, never by email.
+- A new person needs an email from the provider (`email_missing` otherwise).
+- If the email already belongs to an account, KingsAuth does not join them, since the provider might not have checked that the person owns that address. The sign-in ends with `account_exists`, and the person signs in the way they did before.
+- The provider's access token is used once to read the profile and is not stored.
+
+KingsChat sign-in will be added the same way, as configuration, once its endpoints are published for KingsAuth.
+
+## Sessions and paths
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `session.idleSeconds` | 7 days | A session ends after this long without use. Reading the session refreshes it, at most once a day. |
+| `session.absoluteSeconds` | 30 days | A session ends this long after sign-in, used or not. |
+| `basePath` | `/api/auth` | Where KingsAuth's routes live. |
+
+Session tokens are random, sent only in an `HttpOnly`, `SameSite=Lax` cookie, and stored only as HMAC-SHA256 hashes keyed with your secret.
+
+## Database
+
+`database` takes a StoreAdapter. Pick the one that matches how your app talks to Postgres; all of them pass the same test suite and use parameterized queries only.
+
+```js
+import { pgAdapter, prismaAdapter, drizzleAdapter, typeormAdapter } from "kingsauth/adapters";
+
+pgAdapter(new pg.Pool({ connectionString: process.env.DATABASE_URL }));  // node-postgres
+prismaAdapter(prisma);          // a PrismaClient
+drizzleAdapter(db);             // a Drizzle database on node-postgres or postgres.js
+typeormAdapter(dataSource);     // an initialized TypeORM DataSource
+```
+
+Create the tables with `npx kingsauth migrate`, or print them for your schema tool with `npx kingsauth generate --orm prisma|drizzle|typeorm|sql`.
+
+`memoryAdapter()` from `kingsauth` keeps everything in memory for tests. It refuses to run when `NODE_ENV` is `production`.
+
+## Other options
+
+| Option | What it does |
+| --- | --- |
+| `fetch` | The `fetch` used for outbound calls (breach check, OAuth). Defaults to the global `fetch`. Handy in tests. |
+| `logger` | `(level, message, fields) => void`. Defaults to the console. KingsAuth never logs passwords, codes or tokens. |
+
+## What the instance gives you
+
+| Member | What it does |
+| --- | --- |
+| `auth.handler(request)` | Takes a web `Request`, returns a `Response`. Mount it at `/api/auth/*`. |
+| `auth.getSession(headers)` | Returns `{ user, session }` for the request's cookie, or nulls. For your server code. |
+| `auth.options` | `{ baseURL, trustedOrigins, basePath }`, without the secret. Read by `npx kingsauth doctor`. |
+| `toNodeHandler(auth.handler)` | From `kingsauth`: the same handler for Node's `http` module. |

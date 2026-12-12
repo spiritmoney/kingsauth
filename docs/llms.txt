@@ -1,0 +1,27 @@
+# KingsAuth
+
+> KingsAuth is a framework-agnostic authentication and authorization framework, built first for Loveworld Kingdom developers and then for everyone. It runs on your app's server in any framework, keeps user data in your own Postgres database, and ships no UI components: you build the screens and call its JSON routes under /api/auth.
+
+Facts an agent needs:
+
+- Install and set up without prompts: `npx kingsauth init --yes [--framework next|sveltekit|nuxt|astro|hono|express|node|other] [--db-url URL] [--base-url URL]`, then `npx kingsauth migrate`, then `npx kingsauth doctor --json`. Exit codes: 0 ok, 1 failed, 2 wrong usage.
+- Needs Node 22.6+, Postgres, and env values KINGSAUTH_SECRET (32+ random characters; `npx kingsauth secret`), KINGSAUTH_URL, DATABASE_URL.
+- The auth file exports `auth = kingsAuth({ baseURL, secret, trustedOrigins, database: pgAdapter(pool), emailAndPassword: { enabled: true } })`. Mount `auth.handler` (web Request in, Response out) at /api/auth/*. For Node's http module use `toNodeHandler(auth.handler)`.
+- Every POST needs JSON and an `Origin` header listed in trustedOrigins, or it gets 403 origin_not_trusted.
+- Sign up: POST /api/auth/sign-up/email {"email","password","name"} -> 200 {"user"} plus a session cookie. Sign in: POST /api/auth/sign-in/email {"email","password"}. Session: GET /api/auth/session -> {"session","user"} or nulls. Sign out: POST /api/auth/sign-out.
+- Errors are {"error":{"code","message"}} with stable codes; redirects carry ?error=<code>.
+- On the server: `const { user } = await auth.getSession(request.headers)`.
+- KingsAuth never sends email itself: pass `email: { mailer }` (consoleMailer, resendMailer, smtpMailer from "kingsauth/plugins", or your own `{ name, send(message) }`).
+- Passwords: at least 8 characters, checked against known breaches (fails open with a warning). Rate limits are on by default and stored in the database.
+
+## Docs
+
+- [Setup](setup.md): from an empty app to working sign-in, with every command
+- [Configuration](config.md): every option of kingsAuth({ ... }), mailers, OAuth providers, adapters
+- [Routes](routes.md): every route with request body, responses and redirects
+- [Error codes](errors.md): every error code, its status, and what to do
+- [Command line](cli.md): init, migrate, generate, doctor, secret and all their flags
+
+## Optional
+
+- [Overview](README.md): what KingsAuth is and the short version of setup

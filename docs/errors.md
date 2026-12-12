@@ -1,0 +1,65 @@
+# Error codes
+
+Every error from a route has this shape:
+
+```json
+{ "error": { "code": "weak_password", "message": "Use a password of at least 8 characters." } }
+```
+
+The `code` never changes, so your code and AI agents can rely on it. The `message` is plain and kind, written to be shown to people as it is, and may be reworded over time.
+
+Redirects (email links and OAuth) carry the code as `?error=<code>` on your `callbackURL` or `errorCallbackURL` instead.
+
+## Route errors
+
+| Code | Status | What happened | What to do |
+| --- | --- | --- | --- |
+| `bad_request` | 400 | The body is not JSON, or a field is missing. | Send JSON with the fields listed in [routes.md](routes.md). |
+| `invalid_email` | 400 | The email address is not valid. | Ask for the address again. |
+| `invalid_name` | 400 | The name is longer than 200 characters. | Shorten it. |
+| `invalid_type` | 400 | `type` for an email code is not `sign-in` or `email-verification`. | Use one of those two. |
+| `invalid_callback_url` | 400 | A redirect target is not on your site or a trusted origin. | Use a path such as `/dashboard`, or add the origin to `trustedOrigins`. |
+| `weak_password` | 400 | The password is shorter than the minimum (8, or your `password.minLength`), or longer than 256. | Ask for a longer password. |
+| `breached_password` | 400 | The password appears in a known data breach. | Ask for a different password. |
+| `invalid_credentials` | 401 | Wrong email or password. KingsAuth does not say which. | Let the person try again, or offer a password reset. |
+| `email_not_verified` | 403 | Email verification is required and this address is not verified. A new link was sent. | Ask the person to check their inbox. |
+| `origin_not_trusted` | 403 | A `POST` came without an `Origin` header, or from an origin not in `trustedOrigins`. | Add your site's origin to `trustedOrigins`. Scripts must send an `Origin` header. |
+| `invalid_otp` | 400 | The code is wrong or has expired. | Let the person try again, or send a new code. |
+| `too_many_attempts` | 429 | Five wrong codes. The code no longer works. | Send a new code. |
+| `invalid_token` | 400 | A link or reset token was used, has expired, or is not right. | Ask for a new link. |
+| `state_mismatch` | 400 | An OAuth sign-in did not start in this browser, has expired, or was already used. | Start the sign-in again from your site. |
+| `rate_limited` | 429 | Too many requests from this address or for this account. The `retry-after` header says how many seconds to wait. | Wait, then try again. To change the limits, see `rateLimit` in [config.md](config.md#rate-limits). |
+| `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
+| `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
+| `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
+
+## Redirect errors
+
+These arrive as `?error=<code>` on your page.
+
+| Code | Where | What happened | What to show |
+| --- | --- | --- | --- |
+| `invalid_token` | Email links | The link was used, has expired, or is not right. | Offer to send a new link. |
+| `access_denied` | OAuth | The person said no at the provider. Other codes from the provider are passed on as they are, or as `oauth_error`. | Offer to try again or use another way to sign in. |
+| `oauth_error` | OAuth | The provider sent back something KingsAuth could not use. | Offer to try again. |
+| `oauth_token_failed` | OAuth | The provider refused to exchange the code. Often a wrong client secret or redirect address. | Check the provider settings; the server log has details. |
+| `oauth_profile_failed` | OAuth | The provider's user info could not be read, or had no account id. | Check `userInfoURL` and the `profile` field paths. |
+| `email_missing` | OAuth | The provider did not share an email address. | Ask for the email scope, or offer another way to sign in. |
+| `account_exists` | OAuth | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before. |
+
+## Start-up errors
+
+KingsAuth refuses to start when the configuration is incomplete, with a message such as:
+
+```
+kingsauth: secret is not set correctly. Set secret to at least 32 random characters. Run `npx kingsauth secret` to make one.
+```
+
+| Setting | Why |
+| --- | --- |
+| `baseURL` | Missing, or not a full URL. |
+| `secret` | Shorter than 32 characters. |
+| `trustedOrigins` | Empty. |
+| `email.mailer` | Email codes, magic links or email verification are on without a mailer. |
+| `oauthProviders` | An `id` is not lowercase letters, digits and dashes, is repeated, a `clientId` is missing, an endpoint is not `https`, or `tokenAuth` is not supported. |
+| `database` | Missing. KingsAuth does not run without a database. |

@@ -22,6 +22,7 @@
   "files": [
     "lib",
     "dist",
+    "docs",
     "migrations",
     "README.md"
   ],
@@ -29,7 +30,7 @@
     "node": ">=22.6"
   },
   "scripts": {
-    "build": "tsc -p . && ./scripts/build-engine.sh",
+    "build": "tsc -p . && ./scripts/build-engine.sh && ./scripts/copy-docs.sh",
     "build:engine": "./scripts/build-engine.sh",
     "prepack": "npm run build",
     "test": "node --test test/*.test.ts",

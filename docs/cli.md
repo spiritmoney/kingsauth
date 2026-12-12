@@ -1,0 +1,107 @@
+# The kingsauth command
+
+```sh
+npx kingsauth <command> [flags]
+```
+
+Every question the command asks can also be answered with a flag. With `--yes`, or when input is not a terminal, it never waits for an answer, so people, scripts and AI agents can all run it.
+
+Exit codes: `0` success, `1` a check or command failed, `2` wrong usage (an unknown flag or value).
+
+## init
+
+Adds KingsAuth to the app in the current folder.
+
+```sh
+npx kingsauth init --yes
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--yes`, `-y` | Never ask. Uses the detected framework, installs packages. |
+| `--framework <name>` | `next`, `sveltekit`, `nuxt`, `astro`, `hono`, `express`, `node` or `other`. Detected from `package.json` when left out. |
+| `--db-url <url>` | Writes `DATABASE_URL` to `.env`. Defaults to `DATABASE_URL` already in your environment. |
+| `--base-url <url>` | Writes `KINGSAUTH_URL`. Defaults to `http://localhost:<your framework's port>`. |
+| `--install`, `--no-install` | Install `kingsauth` and `pg` if they are missing, or not. |
+| `--cwd <dir>` | Run in another folder. |
+
+What it writes:
+
+| Framework | Auth file | Mount |
+| --- | --- | --- |
+| Next.js | `lib/auth.js` (or `src/lib/auth.js`) | `app/api/auth/[...all]/route.js` |
+| SvelteKit | `src/lib/server/auth.js` | `src/routes/api/auth/[...all]/+server.js` |
+| Nuxt | `server/utils/auth.js` | `server/api/auth/[...all].js` |
+| Astro | `src/lib/auth.js` | `src/pages/api/auth/[...all].js` |
+| Hono | `auth.mjs` | one line after `new Hono()` in your entry file |
+| Express | `auth.mjs` | one line after `express()` in your entry file, before body parsers |
+| Node | `auth.mjs` | a new `server` file when the app has none |
+| other | `auth.mjs` | prints the two lines to add by hand |
+
+For Hono, Express and Node, the auth file is `auth.js` in an ES module app. When `init` cannot find a single entry file to change, it prints the two lines to add instead. Files use `.ts` when the app uses TypeScript. `init` never overwrites a file that exists, and never changes an env value you already set. It adds `.env` to `.gitignore`.
+
+## migrate
+
+Creates or updates KingsAuth's tables.
+
+```sh
+npx kingsauth migrate
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--db-url <url>` | Postgres address. Defaults to `DATABASE_URL` from the environment or `.env`. |
+| `--dry-run` | Lists the migrations that would be applied, and changes nothing. |
+| `--print` | Prints the SQL instead of running it, for your own migration tool. |
+
+Migrations are plain SQL files, numbered (`0001_init.sql`, ...). Each runs in its own transaction and is recorded with a checksum in `kingsauth_migrations`. Two servers starting at once are safe: a database lock lets one migrate at a time. A file edited after it was applied is refused.
+
+## generate
+
+Prints KingsAuth's tables for your schema tool, when you would rather manage migrations yourself.
+
+```sh
+npx kingsauth generate --orm prisma --out prisma/kingsauth.prisma
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--orm <name>` | `prisma`, `drizzle`, `typeorm` or `sql` (the default). |
+| `--out <file>` | Write to a file instead of printing. |
+
+The output matches the SQL migrations exactly, so `migrate` and your tool agree.
+
+## doctor
+
+Checks the setup.
+
+```sh
+npx kingsauth doctor
+```
+
+| Check | Passes when |
+| --- | --- |
+| secret | `KINGSAUTH_SECRET` is set, at least 32 characters, and looks random. |
+| database | KingsAuth can connect to `DATABASE_URL`. |
+| migrations | Every migration is applied and unedited, and every column KingsAuth needs exists. |
+| config | Your auth file loads. |
+| trustedOrigins | It is not empty, lists exact origins, includes `baseURL`, and uses `https` outside localhost. |
+| client bundles | The secret does not appear in your built client files, and no env name meant for the browser (such as `NEXT_PUBLIC_` or `VITE_`) holds it. |
+
+| Flag | What it does |
+| --- | --- |
+| `--db-url <url>` | Postgres address. |
+| `--config <file>` | Your auth file, when it is not where `init` puts it. |
+| `--json` | Machine-readable output: `{ ok, checks: [{ name, status, message, fix }] }`. |
+| `--strict` | Treat warnings as failures. |
+
+Exits with `1` when a check fails (or warns, with `--strict`), so it fits in CI after your production build.
+
+## secret
+
+```sh
+npx kingsauth secret          # prints a new secret
+npx kingsauth secret --write  # adds KINGSAUTH_SECRET to .env if it is not set
+```
+
+Changing the secret signs everyone out.

@@ -176,6 +176,10 @@ func TestPasswordMinimum(t *testing.T) {
 	if r := post(low, "/api/auth/sign-up/email", `{"email":"ada@example.com","password":"short"}`, ""); r.Status != 400 {
 		t.Fatal("minLength below 8 must not lower the minimum")
 	}
+	long := strings.Repeat("a", 257)
+	if r := post(low, "/api/auth/sign-up/email", `{"email":"ada@example.com","password":"`+long+`"}`, ""); r.Status != 400 || !strings.Contains(r.Body, "at most 256") {
+		t.Fatalf("long password: %d %s", r.Status, r.Body)
+	}
 }
 
 func TestSessionsRecordTheAddress(t *testing.T) {

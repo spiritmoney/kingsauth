@@ -162,13 +162,19 @@ type PasswordConfig struct {
 	BreachCheckURL     string `json:"breachCheckURL"`
 }
 
+// maxPasswordLength bounds hashing work per request.
+const maxPasswordLength = 256
+
 const defaultBreachCheckURL = "https://api.pwnedpasswords.com/range/"
 
 // checkPassword enforces the password rules before a password is stored.
 func (e *Engine) checkPassword(ctx context.Context, password string) *Response {
 	min := max(e.cfg.Password.MinLength, minPasswordLength)
-	if n := utf8.RuneCountInString(password); n < min || n > 256 {
+	if n := utf8.RuneCountInString(password); n < min {
 		r := errorResponse(400, "weak_password", fmt.Sprintf("Use a password of at least %d characters.", min))
+		return &r
+	} else if n > maxPasswordLength {
+		r := errorResponse(400, "weak_password", fmt.Sprintf("Use a password of at most %d characters.", maxPasswordLength))
 		return &r
 	}
 	if !e.cfg.Password.DisableBreachCheck && e.breached(ctx, password) {
