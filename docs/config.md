@@ -319,6 +319,7 @@ wallets: {
 | --- | --- | --- |
 | `chains` | none | The chains to turn on, by key, each with your own `rpcUrl`. Testnets only. |
 | `walletKey` | `process.env.KINGSAUTH_WALLET_KEY` | Seals your server's piece of each key. At least 32 characters, different from `secret`. Required. Back it up: without it, your server's pieces cannot be opened. |
+| `walletKeyPrevious` | `process.env.KINGSAUTH_WALLET_KEY_PREVIOUS` | Only while changing the wallet key: the old key (or several, comma separated). It opens pieces sealed before the change; new seals use `walletKey`. See [wallets.md](wallets.md#changing-the-wallet-key). |
 | `perTransactionLimit` | `"0.1"` | Sending more than this, in native units, needs a fresh step-up. |
 | `dailyLimit` | `"1"` | The most one wallet sends in any 24 hours, in native units. |
 | `confirmNewRecipients` | `true` | A fresh step-up before the first send to an address. |

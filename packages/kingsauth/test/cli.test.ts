@@ -56,6 +56,25 @@ describe("secret", () => {
   });
 });
 
+describe("rotate-wallet-key", () => {
+  test("runs the rotation through the auth file and reports it", async () => {
+    const index = join(root, "src", "index.ts");
+    const dir = app({
+      "package.json": pkg(),
+      "auth.mjs": `import { kingsAuth, memoryAdapter } from ${JSON.stringify(index)};
+export const auth = kingsAuth({ baseURL: "http://localhost:3000", secret: "s".repeat(32), trustedOrigins: ["http://localhost:3000"],
+  database: memoryAdapter(), maintenance: false,
+  wallets: { chains: { "base-sepolia": { rpcUrl: "https://rpc.example.com" } }, walletKey: "n".repeat(40), walletKeyPrevious: "o".repeat(40) } });
+`,
+    });
+    const r = await run(dir, "rotate-wallet-key", "--json");
+    assert.equal(r.code, 0, r.text);
+    assert.deepEqual(JSON.parse(r.text.split("\n").pop()!), { wallets: 0, resealed: 0, current: 0, failed: 0 });
+    const none = await run(app({ "package.json": pkg() }), "rotate-wallet-key");
+    assert.equal(none.code, 2);
+  });
+});
+
 describe("init", () => {
   test("detects frameworks from package.json", () => {
     assert.equal(detectFramework({ dependencies: { next: "15" } }), "next");

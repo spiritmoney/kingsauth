@@ -132,6 +132,17 @@ The browser downloads `wallet.wasm` once, when it first creates, sends or recove
 
 A wallet step (create, send or recover) is a short conversation between the client and your server, for up to three minutes. Each step is kept in your database (the `wallet_run` table, sealed with `KINGSAUTH_WALLET_KEY`), so any server process or serverless function can continue it: no sticky sessions are needed. A process that picks up a step it did not start rebuilds it from the database first, which adds a little time to that request. Each step is answered once: if two servers answer the same step at the same moment, one answer is kept and the other is thrown away before it is sent.
 
+## Changing the wallet key
+
+`KINGSAUTH_WALLET_KEY` seals your server's piece of every wallet. To change it (for example after it may have been seen by someone it should not have been) without losing any wallet:
+
+1. Make a new key with `npx kingsauth secret`.
+2. On every server, set `KINGSAUTH_WALLET_KEY_PREVIOUS` to the old key and `KINGSAUTH_WALLET_KEY` to the new one, and deploy. Everything keeps working: pieces sealed with the old key still open, and each is sealed again with the new key the next time it is used.
+3. Run `npx kingsauth rotate-wallet-key` once. It seals every remaining piece with the new key and says how many it changed. It is safe to run again, and alongside live traffic.
+4. When it reports that every wallet is on the new key, remove `KINGSAUTH_WALLET_KEY_PREVIOUS` and deploy again.
+
+If it reports pieces that open with neither key, keep the old key until you have looked at them: their wallet ids are in your server's log. Several old keys can be given, separated by commas, or as `walletKeyPrevious: [...]` in your auth file.
+
 ## Deleting
 
 Deleting an account (including the [inactive-account clean-up](config.md#keeping-user-data)) deletes its wallets and their history. The funds stay on the chain, but nobody can sign for them afterwards. Ask people to move what they hold first; on testnets this matters little.

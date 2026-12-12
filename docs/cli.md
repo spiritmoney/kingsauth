@@ -105,3 +105,12 @@ npx kingsauth secret --write  # adds KINGSAUTH_SECRET to .env if it is not set
 ```
 
 Changing the secret signs everyone out.
+
+## rotate-wallet-key
+
+```sh
+npx kingsauth rotate-wallet-key           # reads your auth file
+npx kingsauth rotate-wallet-key --json    # {"wallets":2,"resealed":2,"current":0,"failed":0}
+```
+
+Seals your server's piece of every wallet with the current `KINGSAUTH_WALLET_KEY`. Run it after setting the new key in `KINGSAUTH_WALLET_KEY` and the old one in `KINGSAUTH_WALLET_KEY_PREVIOUS`; when it reports no failures, remove `KINGSAUTH_WALLET_KEY_PREVIOUS`. The steps are in [wallets.md](wallets.md#changing-the-wallet-key). Exits 1 when some pieces open with neither key.

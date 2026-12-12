@@ -100,6 +100,13 @@ export interface WalletsConfig {
    * same as the app secret. KingsAuth will not start without it.
    */
   walletKey?: string;
+  /**
+   * While rotating the wallet key: the old key(s). They only open; new
+   * seals use walletKey. Defaults to process.env.KINGSAUTH_WALLET_KEY_PREVIOUS
+   * (several may be separated by commas). Run `npx kingsauth rotate-wallet-key`,
+   * then remove it.
+   */
+  walletKeyPrevious?: string | string[];
   /** Sending more than this (native units, such as "0.1") needs a fresh step-up. Default "0.1". */
   perTransactionLimit?: string;
   /** The most one wallet sends in any 24 hours, in native units. Default "1". */
@@ -145,6 +152,19 @@ export interface KingsAuth {
   maintain(): Promise<MaintainReport>;
   /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
   setRole(userId: string, role: string | null): Promise<void>;
+  /**
+   * Seals every wallet's app piece with the current KINGSAUTH_WALLET_KEY.
+   * Run by `npx kingsauth rotate-wallet-key`. Server-side only.
+   */
+  rotateWalletKey(): Promise<RotateReport>;
+}
+
+/** What a wallet key rotation did. failed counts pieces that open with no key given. */
+export interface RotateReport {
+  wallets: number;
+  resealed: number;
+  current: number;
+  failed: number;
 }
 
 // Socket addresses that toNodeHandler saw, keyed by the Request it built.
@@ -173,6 +193,9 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       throw new Error("kingsauth: KINGSAUTH_WALLET_KEY must be different from KINGSAUTH_SECRET.");
     }
   }
+  const previous = config.wallets ? config.wallets.walletKeyPrevious ?? process.env.KINGSAUTH_WALLET_KEY_PREVIOUS : undefined;
+  const walletKeysPrevious = (Array.isArray(previous) ? previous : (previous ?? "").split(","))
+    .map((k) => k.trim()).filter(Boolean);
   const log = config.logger ?? ((level, message, fields) => {
     if (level === "error" || level === "warn") console[level](`[kingsauth] ${message}`, fields);
   });
@@ -261,6 +284,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     const made = mod.create(JSON.stringify({
       basePath: config.basePath ?? "/api/auth",
       walletKey,
+      walletKeysPrevious,
       chains: w.chains,
       perTransactionLimit: w.perTransactionLimit,
       dailyLimit: w.dailyLimit,
@@ -345,7 +369,12 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     basePath: config.basePath ?? "/api/auth",
   });
 
-  const auth: KingsAuth = { handler, getSession, maintain, setRole, options };
+  async function rotateWalletKey(): Promise<RotateReport> {
+    if (!config.wallets) throw new Error("kingsauth: wallets are not turned on in this auth file.");
+    return JSON.parse(await (await walletReady()).rotate());
+  }
+
+  const auth: KingsAuth = { handler, getSession, maintain, setRole, rotateWalletKey, options };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and
   // from JSON; nothing is sent anywhere.

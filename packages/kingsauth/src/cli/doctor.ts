@@ -18,7 +18,7 @@ export interface Check {
   fix?: string;
 }
 
-const authCandidates = [
+export const authCandidates = [
   "auth.ts", "auth.js", "auth.mjs",
   "src/auth.ts", "src/auth.js", "src/auth.mjs",
   "lib/auth.ts", "lib/auth.js", "src/lib/auth.ts", "src/lib/auth.js",
@@ -183,6 +183,7 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
   };
   add("KINGSAUTH_SECRET", env.KINGSAUTH_SECRET, false);
   add("KINGSAUTH_WALLET_KEY", env.KINGSAUTH_WALLET_KEY, false);
+  for (const old of (env.KINGSAUTH_WALLET_KEY_PREVIOUS ?? "").split(",")) add("KINGSAUTH_WALLET_KEY", old.trim(), false);
   for (const s of loaded.secrets ?? []) add(s.name, s.value, true);
   for (const [k, v] of Object.entries(env)) if (clientSecretName.test(k)) add(k, v, true);
 

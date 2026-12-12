@@ -255,3 +255,30 @@ test("wallets: steps continue on another server", { skip: skipWithoutPostgres },
     await db.drop();
   }
 });
+
+// Rotating KINGSAUTH_WALLET_KEY: the new key with the old one as previous
+// keeps every wallet working, rotateWalletKey() seals them all again, and
+// then the old key can go.
+test("wallets: rotating the wallet key", async () => {
+  const { chain, fetch } = fakeChain();
+  const db = memoryAdapter();
+  const before = server(db, fetch);
+  const cookie = await signUp(before, "ada@example.com");
+  let current = before;
+  const phone = device({ handler: (r: Request) => current.handler(r) } as ReturnType<typeof kingsAuth>, cookie);
+  const made = await phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } });
+
+  const newKey = "n".repeat(40);
+  const during = server(db, fetch, { walletKey: newKey, walletKeyPrevious: walletKey });
+  assert.deepEqual(await during.rotateWalletKey(), { wallets: 1, resealed: 1, current: 0, failed: 0 });
+  assert.deepEqual(await during.rotateWalletKey(), { wallets: 1, resealed: 0, current: 1, failed: 0 });
+
+  current = server(db, fetch, { walletKey: newKey });
+  assert.match((await phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" })).hash, /^0x[0-9a-f]{64}$/);
+  assert.equal(chain.sent.length, 1);
+  assert.equal((await phone.wallet.list()).wallets[0].address, made.wallet.address);
+
+  // The old key alone no longer opens anything.
+  const stale = server(db, fetch, { walletKey });
+  assert.deepEqual(await stale.rotateWalletKey(), { wallets: 1, resealed: 0, current: 0, failed: 1 });
+});

@@ -100,6 +100,7 @@ The design must meet these rules before it ships.
 | Lost device | App and backup reshare into three fresh shares for the same address; the lost device share no longer works with them | Built and tested |
 | Weak backup | The backup share is sealed on the device with a key from the person's passkey (WebAuthn PRF, HKDF, AES-GCM) or in a file with a passphrase of 12 or more characters (PBKDF2 600,000 rounds, AES-GCM). The server never sees the passphrase or PRF output | Built and tested |
 | A copy of the database | App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret, and bound to their wallet, user, chain and address; KingsAuth refuses to start with wallets and no wallet key | Built and tested |
+| A wallet key that may have leaked | Keys are versioned: each sealed value names the key that sealed it. The developer sets a new key with the old one as `KINGSAUTH_WALLET_KEY_PREVIOUS`; pieces are sealed again on use, and `npx kingsauth rotate-wallet-key` does the rest. A copy of the database taken before the rotation still opens with the old key, so a rotation protects against later copies, not earlier ones | Built and tested |
 | The server tricking the device into signing something else | The client rebuilds the signing hash from the transaction and checks chain, recipient, amount and that it is a plain transfer before its share signs | Built and tested |
 | Draining a wallet through a stolen session | Sends above a per-transaction limit or to a new recipient need step-up; a daily limit per wallet; the device share is still needed | Built and tested |
 | The device holding two shares during creation and recovery | The backup is sealed straight away and never reaches the server unsealed; running the backup party elsewhere is an open question for the audit | Open |
@@ -123,6 +124,5 @@ The design must meet these rules before it ships.
 
 - Whether to bind sessions to a device key now that passkeys ship.
 - Where the backup party should run during wallet creation and recovery (see the audit scope).
-- How to rotate `KINGSAUTH_WALLET_KEY` without losing app shares.
 
-Settled since the first revision: rate limits are kept in the app's database (Phase 1), and app shares are sealed with a separate wallet key the developer supplies (Phase 2).
+Settled since the first revision: rate limits are kept in the app's database (Phase 1), app shares are sealed with a separate wallet key the developer supplies (Phase 2), and that key can be rotated without losing app shares (Phase 3).

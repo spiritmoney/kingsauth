@@ -6,7 +6,7 @@
 //
 // It installs one global, __kingsauthWallet, with:
 //
-//	create(configJSON, host) -> { handle(requestJSON) -> Promise<responseJSON> } | { error }
+//	create(configJSON, host) -> { handle(requestJSON) -> Promise<responseJSON>, rotate() -> Promise<reportJSON> } | { error }
 //	startRun(planJSON, localJSON) -> { id } | { error }
 //	deliver(id, messagesJSON) -> "" | error message
 //	wait(id, ms) -> Promise<{ messages, done, error? }>
@@ -88,6 +88,18 @@ func create(_ js.Value, args []js.Value) any {
 					return nil, err
 				}
 				b, err := json.Marshal(s.Handle(context.Background(), req))
+				return string(b), err
+			})
+		}),
+		// rotate() -> Promise<RotateReport JSON>: seal every app share with
+		// the current wallet key (npx kingsauth rotate-wallet-key).
+		"rotate": js.FuncOf(func(_ js.Value, _ []js.Value) any {
+			return jsbridge.NewPromise(func() (any, error) {
+				rep, err := s.Rotate(context.Background())
+				if err != nil {
+					return nil, err
+				}
+				b, err := json.Marshal(rep)
 				return string(b), err
 			})
 		}),

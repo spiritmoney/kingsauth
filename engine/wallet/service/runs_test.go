@@ -62,7 +62,7 @@ func TestRunStateIsSealed(t *testing.T) {
 	}
 	row := h.data[runModel][0]
 	state := rowString(row, "state")
-	if !strings.HasPrefix(state, sealPrefix) || strings.Contains(state, "seed") || strings.Contains(state, out["plan"].(map[string]any)["base"].(string)) {
+	if !strings.HasPrefix(state, sealPrefixV2) || strings.Contains(state, "seed") || strings.Contains(state, out["plan"].(map[string]any)["base"].(string)) {
 		t.Fatalf("state is not sealed: %.80s", state)
 	}
 	if got := rowTime(row, "expiresAt").Sub(h.Now()); got != 3*time.Minute {

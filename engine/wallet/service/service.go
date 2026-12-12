@@ -36,6 +36,10 @@ type Config struct {
 	// WalletKey encrypts app shares at rest. It is separate from the app
 	// secret (KINGSAUTH_WALLET_KEY) and at least 32 characters.
 	WalletKey string `json:"walletKey"`
+	// WalletKeysPrevious are older wallet keys, kept while rotating
+	// (KINGSAUTH_WALLET_KEY_PREVIOUS). They only open; new seals use
+	// WalletKey.
+	WalletKeysPrevious []string `json:"walletKeysPrevious"`
 	// Chains turns chains on, by key, each with the developer's RPC address.
 	Chains map[string]ChainConfig `json:"chains"`
 	// PerTransactionLimit, in native units (such as "0.1"): sending more
@@ -90,6 +94,7 @@ type Response struct {
 type Service struct {
 	cfg      Config
 	host     hostapi.Host
+	keys     []keyEntry // current first, then previous
 	chains   map[string]evm.Chain
 	perTx    *big.Int
 	daily    *big.Int
@@ -116,10 +121,20 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 	if len(cfg.WalletKey) < 32 {
 		return nil, &ConfigError{"wallets.walletKey", "Set KINGSAUTH_WALLET_KEY to a random value of at least 32 characters, separate from KINGSAUTH_SECRET. Run `npx kingsauth secret` to make one."}
 	}
+	s0 := []keyEntry{{keyID(cfg.WalletKey), cfg.WalletKey}}
+	for _, k := range cfg.WalletKeysPrevious {
+		if len(k) < 32 {
+			return nil, &ConfigError{"wallets.walletKeyPrevious", "KINGSAUTH_WALLET_KEY_PREVIOUS must be the old wallet key, at least 32 characters."}
+		}
+		if k == cfg.WalletKey {
+			return nil, &ConfigError{"wallets.walletKeyPrevious", "KINGSAUTH_WALLET_KEY_PREVIOUS is the same as KINGSAUTH_WALLET_KEY. Put the new key in KINGSAUTH_WALLET_KEY."}
+		}
+		s0 = append(s0, keyEntry{keyID(k), k})
+	}
 	if len(cfg.Chains) == 0 {
 		return nil, &ConfigError{"wallets.chains", "Turn on at least one testnet chain, such as \"base-sepolia\", with your RPC address."}
 	}
-	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, live: map[string]*liveRun{}, runLimit: mpc.RunTimeout}
+	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, live: map[string]*liveRun{}, runLimit: mpc.RunTimeout, keys: s0}
 	for key, cc := range cfg.Chains {
 		c, ok := evm.ChainByKey(key)
 		if !ok {

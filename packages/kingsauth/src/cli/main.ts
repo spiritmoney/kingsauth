@@ -10,6 +10,7 @@ import { migrateCommand } from "./migrate.ts";
 import { generateCommand, orms } from "./generate.ts";
 import { doctorCommand } from "./doctor.ts";
 import { secretCommand } from "./secret.ts";
+import { rotateCommand } from "./rotate.ts";
 import { UsageError, type Ctx } from "./util.ts";
 
 const help = `kingsauth: set up and check KingsAuth
@@ -22,6 +23,7 @@ Commands
   generate   Print KingsAuth's tables for your ORM
   doctor     Check the setup; exits 1 when a check fails
   secret     Print a new app secret
+  rotate-wallet-key   Seal every wallet piece with the current KINGSAUTH_WALLET_KEY
 
 Flags
   --yes, -y              Never ask; use defaults (also when input is not a terminal)
@@ -34,8 +36,8 @@ Flags
   --print                migrate: print the SQL instead of running it
   --orm <name>           generate: ${orms.join(" | ")} (default: sql)
   --out <file>           generate: write to a file instead of printing
-  --config <file>        doctor: path to your auth file
-  --json                 doctor: machine-readable output
+  --config <file>        doctor, rotate-wallet-key: path to your auth file
+  --json                 doctor, rotate-wallet-key: machine-readable output
   --strict               doctor: treat warnings as failures
   --write                secret: add KINGSAUTH_SECRET to .env if it is not set
   --help, -h             Show this help
@@ -97,6 +99,8 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
         return await doctorCommand(ctx, { dbUrl: v["db-url"], config: v.config, json: v.json, strict: v.strict });
       case "secret":
         return await secretCommand(ctx, { write: v.write });
+      case "rotate-wallet-key":
+        return await rotateCommand(ctx, { config: v.config, json: v.json });
       default:
         err(`Unknown command "${command}".`);
         out(help);

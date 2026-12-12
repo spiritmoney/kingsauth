@@ -118,7 +118,7 @@ func (s *Service) sealRun(p *pending) (string, error) {
 
 func (s *Service) openRun(row hostapi.Row) (runState, error) {
 	var st runState
-	plain, err := s.open(purposeRun, rowString(row, "state"),
+	plain, _, err := s.open(purposeRun, rowString(row, "state"),
 		runAAD(rowString(row, "id"), rowString(row, "userId"), rowString(row, "sessionId"), rowString(row, "kind"), rowString(row, "chain")))
 	if err != nil {
 		return st, err
@@ -437,8 +437,26 @@ const (
 	purposeRun   = "kingsauth wallet run v1"
 )
 
+// Sealed values are "v2:" + key id + ":" + base64(nonce || AES-256-GCM).
+// The key id (8 hex characters of a keyed hash) says which wallet key
+// sealed it, so a value opens with KINGSAUTH_WALLET_KEY or with
+// KINGSAUTH_WALLET_KEY_PREVIOUS during a rotation. Values from before key
+// ids ("v1:") are tried with each key in turn.
+
+const sealPrefixV2 = "v2:"
+
+type keyEntry struct {
+	id  string
+	key string
+}
+
+func keyID(key string) string {
+	return hex.EncodeToString(deriveKey(key, "kingsauth wallet key id")[:4])
+}
+
 func (s *Service) seal(purpose string, plain, aad []byte) (string, error) {
-	gcm, err := newGCM(deriveKey(s.cfg.WalletKey, purpose))
+	k := s.keys[0]
+	gcm, err := newGCM(deriveKey(k.key, purpose))
 	if err != nil {
 		return "", err
 	}
@@ -446,28 +464,48 @@ func (s *Service) seal(purpose string, plain, aad []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sealPrefix + base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plain, aad)), nil
+	return sealPrefixV2 + k.id + ":" + base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plain, aad)), nil
 }
 
-func (s *Service) open(purpose, sealed string, aad []byte) ([]byte, error) {
-	raw, ok := strings.CutPrefix(sealed, sealPrefix)
-	if !ok {
-		return nil, errors.New("wallet: sealed data is in an unknown format")
+// open opens a sealed value. stale reports that it was sealed with an
+// older key or format, and should be sealed again.
+func (s *Service) open(purpose, sealed string, aad []byte) (plain []byte, stale bool, err error) {
+	var candidates []keyEntry
+	var raw string
+	if rest, ok := strings.CutPrefix(sealed, sealPrefixV2); ok {
+		id, body, ok := strings.Cut(rest, ":")
+		if !ok {
+			return nil, false, errors.New("wallet: sealed data is in an unknown format")
+		}
+		for _, k := range s.keys {
+			if k.id == id {
+				candidates = append(candidates, k)
+			}
+		}
+		if len(candidates) == 0 {
+			return nil, false, errors.New("wallet: sealed with a wallet key that is neither KINGSAUTH_WALLET_KEY nor KINGSAUTH_WALLET_KEY_PREVIOUS")
+		}
+		raw = body
+	} else if body, ok := strings.CutPrefix(sealed, sealPrefix); ok {
+		candidates, raw = s.keys, body
+	} else {
+		return nil, false, errors.New("wallet: sealed data is in an unknown format")
 	}
 	b, err := base64.StdEncoding.DecodeString(raw)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	gcm, err := newGCM(deriveKey(s.cfg.WalletKey, purpose))
-	if err != nil {
-		return nil, err
+	for _, k := range candidates {
+		gcm, err := newGCM(deriveKey(k.key, purpose))
+		if err != nil {
+			return nil, false, err
+		}
+		if len(b) < gcm.NonceSize() {
+			return nil, false, errors.New("wallet: sealed data is too short")
+		}
+		if plain, err := gcm.Open(nil, b[:gcm.NonceSize()], b[gcm.NonceSize():], aad); err == nil {
+			return plain, k.id != s.keys[0].id || !strings.HasPrefix(sealed, sealPrefixV2), nil
+		}
 	}
-	if len(b) < gcm.NonceSize() {
-		return nil, errors.New("wallet: sealed data is too short")
-	}
-	plain, err := gcm.Open(nil, b[:gcm.NonceSize()], b[gcm.NonceSize():], aad)
-	if err != nil {
-		return nil, errors.New("wallet: sealed data does not open with this KINGSAUTH_WALLET_KEY")
-	}
-	return plain, nil
+	return nil, false, errors.New("wallet: sealed data does not open with KINGSAUTH_WALLET_KEY or KINGSAUTH_WALLET_KEY_PREVIOUS")
 }

@@ -400,7 +400,7 @@ func TestCreateSendAndRecover(t *testing.T) {
 		t.Fatalf("wallets: %v", out)
 	}
 	w := h.data["wallet"][0]
-	if !strings.HasPrefix(rowString(w, "appShare"), "v1:") || rowString(w, "backupBlob") != "sealed-backup" {
+	if !strings.HasPrefix(rowString(w, "appShare"), "v2:") || rowString(w, "backupBlob") != "sealed-backup" {
 		t.Fatalf("stored wallet: %v", w)
 	}
 

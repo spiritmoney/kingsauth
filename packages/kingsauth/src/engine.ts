@@ -21,6 +21,7 @@ export interface EngineModule {
 
 export interface WalletInstance {
   handle(requestJSON: string): Promise<string>;
+  rotate(): Promise<string>;
 }
 
 export interface WalletModule {
