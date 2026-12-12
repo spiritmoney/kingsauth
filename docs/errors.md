@@ -92,7 +92,11 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `run_failed` | 400 | A protocol message was refused, so the step ended. Also what an old device gets after a recovery. | Start again. On an old device, recover first. |
 | `address_mismatch` | 400 | The device and your server made different wallets. Nothing was saved. | Start again. |
 | `invalid_address` | 400 | The recipient is not a valid address, is the zero address, or is the wallet itself. | Ask for the address again. |
-| `invalid_amount` | 400 | The amount is not a positive number in native units with at most 18 decimals. | Send text such as `"0.01"`. |
+| `invalid_amount` | 400 | The amount is not a positive number with at most the token's decimals (18 for the native coin). | Send text such as `"0.01"`. |
+| `token_not_allowed` | 403 | The token is not in `wallets.chains.<chain>.tokens`. | Add it, or send a listed one. |
+| `contract_not_allowed` | 403 | The contract is not in `wallets.chains.<chain>.contracts`. | Add it with the functions that may be called. |
+| `function_not_allowed` | 403 | The function is not in the contract's `functions`, or not written as a plain signature. | Add it, written like `mint(address,uint256)`. |
+| `invalid_arguments` | 400 | The arguments do not fit the function: wrong count, or a value of the wrong type or out of range. The message says which. | Send addresses and numbers as text, booleans as true or false. |
 | `daily_limit_reached` | 403 | This send would go over `wallets.dailyLimit` for the last 24 hours. `remaining` says how much is left. | Wait, or send less. |
 | `insufficient_funds` | 400 | The balance does not cover the amount plus the most the fee can be. `balance` and `needed` say how much. | Add funds from a testnet faucet. |
 | `rpc_failed` | 502 | Your RPC did not answer as expected while the transaction was being built. | Check `rpcUrl`; try again. |

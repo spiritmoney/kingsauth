@@ -185,6 +185,9 @@ type fakeChain struct {
 	nonce   uint64
 	sent    []string
 	down    bool
+	// tokens are balances eth_call balanceOf answers with.
+	tokens map[string]*big.Int
+	calls  []string
 }
 
 func (c *fakeChain) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPResponse, error) {
@@ -212,6 +215,15 @@ func (c *fakeChain) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPRe
 		result = "0x5208"
 	case "eth_getBalance":
 		result = "0x" + c.balance.Text(16)
+	case "eth_call":
+		var q struct{ To, Data string }
+		_ = json.Unmarshal(call.Params[0], &q)
+		c.calls = append(c.calls, q.Data)
+		bal := c.tokens[strings.ToLower(q.To)]
+		if bal == nil {
+			bal = new(big.Int)
+		}
+		result = fmt.Sprintf("0x%064x", bal)
 	case "eth_sendRawTransaction":
 		var raw string
 		_ = json.Unmarshal(call.Params[0], &raw)
@@ -350,28 +362,33 @@ func (c *caller) createWallet(chain string) (string, *mpc.Share, *mpc.Share) {
 	return addr, shares[mpc.Device], shares[mpc.Backup]
 }
 
-// send asks for a transaction, checks it like the client does, signs it
-// with the device share and finishes.
+// send asks for a native transfer, then signs and finishes it.
 func (c *caller) send(device *mpc.Share, to, value string) (int, map[string]any) {
 	c.t.Helper()
-	status, out := c.do("POST", "/wallet/send", map[string]any{"chain": "base-sepolia", "to": to, "value": value})
+	return c.sendAny(device, map[string]any{"chain": "base-sepolia", "to": to, "value": value})
+}
+
+// sendAny asks for any send, checks it as the client does (CheckTx), signs
+// it with the device share and finishes.
+func (c *caller) sendAny(device *mpc.Share, body map[string]any) (int, map[string]any) {
+	c.t.Helper()
+	status, out := c.do("POST", "/wallet/send", body)
 	if status != 200 {
 		return status, out
 	}
 	plan := planOf(c.t, out)
-	b, _ := json.Marshal(out["tx"])
 	var tj TxJSON
+	var in Intent
+	b, _ := json.Marshal(out["tx"])
 	_ = json.Unmarshal(b, &tj)
-	tx, err := TxFromJSON(tj)
-	if err != nil {
-		c.t.Fatal(err)
+	b, _ = json.Marshal(out["intent"])
+	_ = json.Unmarshal(b, &in)
+	digest, err := CheckTx(in, 84532, tj)
+	if err != nil || plan.Digest != digest {
+		c.t.Fatalf("the plan signs something other than the transaction shown: %v", err)
 	}
-	digest := tx.SigningHash()
-	if plan.Digest != hex.EncodeToString(digest[:]) {
-		c.t.Fatal("the plan signs something other than the transaction shown")
-	}
-	if !strings.EqualFold(evm.ChecksumAddress(*tx.To), to) || tx.Value.Cmp(eth(value)) != 0 || tx.ChainID.Uint64() != 84532 {
-		c.t.Fatalf("transaction does not match the request: %+v", tj)
+	if to, ok := body["to"].(string); ok && !strings.EqualFold(in.To, to) {
+		c.t.Fatalf("intent %+v does not match the request", in)
 	}
 	run, err := mpc.StartSign(context.Background(), plan, device)
 	if err != nil {

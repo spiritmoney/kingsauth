@@ -554,7 +554,11 @@ Needs `wallets` in your auth file, and a signed-in user. Most apps use [`kingsau
 
 ### GET /wallet/transactions?chain=...
 
-The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "to", "value", "status", "nonce", "hash", "explorerUrl", "createdAt" }] }`. `status` is `signing`, `sent` or `failed`.
+The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "kind", "to", "value", "status", "nonce", "hash", "explorerUrl", "createdAt" }] }`. `kind` is `native`, `token` (with `token` and `amount` in place of `value`) or `call` (with `function`). `status` is `signing`, `sent` or `failed`.
+
+### GET /wallet/balance?chain=...
+
+`{ "address": "0x...", "native": "0.42", "tokens": { "USDC": "12.5" } }`: the native balance and each listed token's, in their own units. `502 rpc_failed` when your RPC does not answer.
 
 ### POST /wallet/create
 
@@ -570,14 +574,21 @@ The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "to", "val
 
 ### POST /wallet/send
 
-`{ "chain": "base-sepolia", "to": "0x...", "value": "0.01" }`. Applies the limits, builds the transaction through your RPC and starts signing:
+One of three shapes:
+
+- the chain's own coin: `{ "chain": "base-sepolia", "to": "0x...", "value": "0.01" }`;
+- a token from your list: `{ "chain": "base-sepolia", "token": "USDC", "to": "0x...", "amount": "12.5" }`;
+- a call to a contract from your list: `{ "chain": "base-sepolia", "contract": "badges", "function": "mint(address,uint256)", "args": ["0x...", "1"], "value": "0" }`.
+
+Applies the limits, builds the transaction through your RPC and starts signing. `intent` is what the client checks the transaction against:
 
 ```json
 200 { "runId": "...", "transactionId": "...", "plan": { "op": "sign", "digest": "...", "signers": ["device", "app"], "address": "0x..." },
-      "tx": { "chainId": "84532", "nonce": 7, "maxPriorityFeePerGas": "100000000", "maxFeePerGas": "2100000000", "gas": 25200, "to": "0x...", "value": "10000000000000000", "data": "" } }
+      "tx": { "chainId": "84532", "nonce": 7, "maxPriorityFeePerGas": "100000000", "maxFeePerGas": "2100000000", "gas": 25200, "to": "0x...", "value": "10000000000000000", "data": "" },
+      "intent": { "kind": "native", "to": "0x...", "value": "0.01" } }
 ```
 
-`403 step_up_required` with `"reasons": ["above_limit", "new_recipient"]`, `403 daily_limit_reached` with `"remaining"`, `400 insufficient_funds` with `"balance"` and `"needed"`, `400 invalid_address`, `400 invalid_amount`, `404 wallet_not_found`, `502 rpc_failed`.
+`403 step_up_required` with `"reasons"` (`above_limit`, `new_recipient`, `contract_call`), `403 daily_limit_reached` with `"remaining"`, `400 insufficient_funds` with `"balance"` and `"needed"`, `400 invalid_address`, `400 invalid_amount`, `400 invalid_arguments`, `403 token_not_allowed`, `403 contract_not_allowed`, `403 function_not_allowed`, `404 wallet_not_found`, `502 rpc_failed`.
 
 ### POST /wallet/send/finish
 

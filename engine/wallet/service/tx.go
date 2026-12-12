@@ -17,14 +17,19 @@ import (
 // decimals is the native unit's precision on every supported chain.
 const decimals = 18
 
-var unit = new(big.Int).Exp(big.NewInt(10), big.NewInt(decimals), nil)
-
 // ParseUnits reads a decimal amount in native units ("0.01") as the
 // smallest unit (wei).
-func ParseUnits(s string) (*big.Int, error) {
+func ParseUnits(s string) (*big.Int, error) { return ParseAmount(s, decimals) }
+
+// FormatUnits writes wei as a decimal amount in native units.
+func FormatUnits(n *big.Int) string { return FormatAmount(n, decimals) }
+
+// ParseAmount reads a decimal amount ("12.5") of something with the given
+// decimals as its smallest unit.
+func ParseAmount(s string, d int) (*big.Int, error) {
 	s = strings.TrimSpace(s)
 	whole, frac, _ := strings.Cut(s, ".")
-	if whole == "" && frac == "" || len(frac) > decimals || len(whole) > 30 {
+	if whole == "" && frac == "" || len(frac) > d || len(whole) > 40 {
 		return nil, errors.New("bad amount")
 	}
 	for _, r := range whole + frac {
@@ -32,7 +37,7 @@ func ParseUnits(s string) (*big.Int, error) {
 			return nil, errors.New("bad amount")
 		}
 	}
-	frac += strings.Repeat("0", decimals-len(frac))
+	frac += strings.Repeat("0", d-len(frac))
 	n, ok := new(big.Int).SetString(whole+frac, 10)
 	if !ok {
 		return nil, errors.New("bad amount")
@@ -40,13 +45,17 @@ func ParseUnits(s string) (*big.Int, error) {
 	return n, nil
 }
 
-// FormatUnits writes wei as a decimal amount in native units.
-func FormatUnits(n *big.Int) string {
-	q, r := new(big.Int).QuoRem(n, unit, new(big.Int))
+// FormatAmount writes a smallest-unit amount as a decimal amount.
+func FormatAmount(n *big.Int, d int) string {
+	if d == 0 {
+		return n.String()
+	}
+	u := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(d)), nil)
+	q, r := new(big.Int).QuoRem(n, u, new(big.Int))
 	if r.Sign() == 0 {
 		return q.String()
 	}
-	frac := fmt.Sprintf("%0*s", decimals, r.String())
+	frac := fmt.Sprintf("%0*s", d, r.String())
 	return q.String() + "." + strings.TrimRight(frac, "0")
 }
 
@@ -175,9 +184,12 @@ func quantity(n *big.Int) string { return "0x" + n.Text(16) }
 
 var gwei = big.NewInt(1_000_000_000)
 
-// buildTx asks the chain for the nonce, fees and gas of a plain transfer
-// and checks the balance covers it.
-func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, to [20]byte, value *big.Int) (*evm.Tx, *Response) {
+var errMismatch = errors.New("transaction_mismatch")
+
+// buildTx asks the chain for the nonce, fees and gas of a call and checks
+// the native balance covers its value and fee.
+func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, call Call) (*evm.Tx, *Response) {
+	to, value := call.To, call.Value
 	fail := func(err error) (*evm.Tx, *Response) {
 		s.host.Log("warn", "wallet RPC failed", map[string]any{"chain": c.Key, "error": err.Error()})
 		r := errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
@@ -206,7 +218,11 @@ func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, to [20]
 		tip = new(big.Int).Set(gwei) // not every node has this method
 	}
 	toHex := evm.ChecksumAddress(to)
-	est, err := s.rpcQuantity(ctx, c.Key, "eth_estimateGas", map[string]string{"from": from, "to": toHex, "value": quantity(value)})
+	estReq := map[string]string{"from": from, "to": toHex, "value": quantity(value)}
+	if len(call.Data) > 0 {
+		estReq["data"] = "0x" + hex.EncodeToString(call.Data)
+	}
+	est, err := s.rpcQuantity(ctx, c.Key, "eth_estimateGas", estReq)
 	if err != nil {
 		return fail(err)
 	}
@@ -220,7 +236,7 @@ func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, to [20]
 	}
 	tx := &evm.Tx{
 		ChainID: new(big.Int).SetUint64(c.ID), Nonce: nonce.Uint64(),
-		MaxPriorityFeePerGas: tip, MaxFeePerGas: maxFee, Gas: gas, To: &to, Value: value,
+		MaxPriorityFeePerGas: tip, MaxFeePerGas: maxFee, Gas: gas, To: &to, Value: value, Data: call.Data,
 	}
 	if err := tx.Validate(); err != nil {
 		return fail(err)

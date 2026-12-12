@@ -14,6 +14,8 @@
 //	close(id)  (also wipes every share the run made or was given)
 //	shareInfo(share) -> { party, address } | { error }
 //	txSigningHash(txJSON) -> { digest } | { error }
+//	checkTx(intentJSON, chainId, txJSON) -> { digest } | { error }: the
+//	  transaction makes exactly the call the intent asks for
 //	chains() -> [{ key, name, id, symbol, testnet, explorer }]
 //	parseUnits(amount) -> wei | "" ; formatUnits(wei) -> amount
 //
@@ -51,6 +53,7 @@ func main() {
 		"close":         js.FuncOf(closeRun),
 		"shareInfo":     js.FuncOf(shareInfo),
 		"txSigningHash": js.FuncOf(txSigningHash),
+		"checkTx":       js.FuncOf(checkTx),
 		"chains":        js.FuncOf(chains),
 		"parseUnits":    js.FuncOf(parseUnits),
 		"formatUnits":   js.FuncOf(formatUnits),
@@ -315,6 +318,25 @@ func txSigningHash(_ js.Value, args []js.Value) any {
 	}
 	d := tx.SigningHash()
 	return js.ValueOf(map[string]any{"digest": hex.EncodeToString(d[:])})
+}
+
+func checkTx(_ js.Value, args []js.Value) any {
+	if len(args) < 3 {
+		return fail(errors.New("checkTx(intentJSON, chainId, txJSON) needs three arguments"))
+	}
+	var in service.Intent
+	var tj service.TxJSON
+	if err := json.Unmarshal([]byte(args[0].String()), &in); err != nil {
+		return fail(err)
+	}
+	if err := json.Unmarshal([]byte(args[2].String()), &tj); err != nil {
+		return fail(err)
+	}
+	d, err := service.CheckTx(in, uint64(args[1].Float()), tj)
+	if err != nil {
+		return fail(err)
+	}
+	return js.ValueOf(map[string]any{"digest": d})
 }
 
 func chains(js.Value, []js.Value) any { return toJS(evm.Chains) }

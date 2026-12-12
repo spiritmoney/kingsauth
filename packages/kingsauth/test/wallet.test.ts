@@ -29,6 +29,7 @@ function fakeChain() {
       eth_maxPriorityFeePerGas: hex(10n ** 8n),
       eth_estimateGas: hex(21000),
       eth_getBalance: hex(chain.balance),
+      eth_call: "0x" + (10n ** 9n).toString(16).padStart(64, "0"), // 1000 of a 6-decimal token
     };
     let result = results[call.method];
     if (call.method === "eth_sendRawTransaction") {
@@ -302,4 +303,46 @@ test("wallets: the backup is ready to seal before the key is made", async () => 
   const file = await seal(piece, "0x00000000000000000000000000000000000000a1");
   assert.ok(piece.every((b) => b === 0), "the piece was wiped once sealed");
   assert.equal(await openFile(file, "a long backup passphrase"), "c2VjcmV0IHBpZWNl");
+});
+
+test("wallets: tokens and contract calls on the app's lists", async () => {
+  const { chain, fetch } = fakeChain();
+  const usdc = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
+  const auth = server(memoryAdapter(), fetch, {
+    chains: { "base-sepolia": {
+      rpcUrl,
+      tokens: { USDC: { address: usdc, decimals: 6, dailyLimit: "100" } },
+      contracts: { badges: { address: "0x1111111111111111111111111111111111111111", functions: ["mint(address,uint256)"], confirm: false } },
+    } },
+  });
+  const cookie = await signUp(auth, "ada@example.com");
+  const phone = device(auth, cookie);
+  const made = await phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } });
+  // Sign-up counted as a fresh step-up, so the first send to bob goes.
+  let seen: any;
+  const sent = await phone.wallet.sendToken({ chain: "base-sepolia", token: "USDC", to: bob, amount: "2.5", confirm: (tx) => { seen = tx; return true; } });
+  assert.match(sent.hash, /^0x[0-9a-f]{64}$/);
+  assert.equal(seen.kind, "token");
+  assert.equal(seen.token, "USDC");
+  assert.equal(seen.amount, "2.5");
+  assert.equal(seen.to.toLowerCase(), bob);
+  assert.ok(chain.sent[0].includes("a9059cbb"), "a transfer() call was signed");
+  const bal = await phone.wallet.balance("base-sepolia");
+  assert.equal(bal.tokens.USDC, "1000");
+  await assert.rejects(phone.wallet.sendToken({ chain: "base-sepolia", token: "DAI", to: bob, amount: "1" }),
+    (e: KingsAuthError) => e.code === "token_not_allowed");
+
+  // A server that swaps the amount inside the call data is caught.
+  const fooled = device(auth, cookie, (path, body) => {
+    if (path.endsWith("/wallet/send") && body.tx) body.tx.data = body.tx.data.replace(/.{8}$/, "ffffffff");
+    return body;
+  });
+  await assert.rejects(fooled.wallet.sendToken({ chain: "base-sepolia", token: "USDC", to: bob, amount: "1" }),
+    (e: KingsAuthError) => e.code === "transaction_mismatch");
+
+  const called = await phone.wallet.call({ chain: "base-sepolia", contract: "badges", function: "mint(address,uint256)", args: [made.wallet.address, "3"] });
+  assert.match(called.hash, /^0x/);
+  const txs = (await phone.wallet.transactions({ chain: "base-sepolia" })).transactions as any[];
+  assert.deepEqual(txs.filter((t) => t.status === "sent").map((t) => t.kind), ["call", "token"]);
+  assert.equal(txs[0].function, "mint(address,uint256)");
 });

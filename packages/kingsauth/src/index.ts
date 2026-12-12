@@ -122,9 +122,20 @@ export interface KingsAuthConfig {
   logger?: (level: string, message: string, fields: Row) => void;
 }
 
+export interface WalletChainConfig {
+  rpcUrl: string;
+  /** ERC-20 tokens wallets may send, by symbol. dailyLimit is required, in token units. */
+  tokens?: Record<string, { address: string; decimals: number; dailyLimit: string; perTransactionLimit?: string }>;
+  /** Contracts wallets may call, by name, and the functions that may be called ("mint(address,uint256)"). */
+  contracts?: Record<string, { address: string; functions: string[]; confirm?: boolean }>;
+}
+
 export interface WalletsConfig {
-  /** Chains to turn on, by key (such as "base-sepolia"), each with your RPC address. */
-  chains: Record<string, { rpcUrl: string }>;
+  /**
+   * Chains to turn on, by key (such as "base-sepolia"), each with your RPC
+   * address, and the tokens and contracts wallets may use there.
+   */
+  chains: Record<string, WalletChainConfig>;
   /**
    * Seals the app's piece of each key. Defaults to
    * process.env.KINGSAUTH_WALLET_KEY. At least 32 characters, and not the

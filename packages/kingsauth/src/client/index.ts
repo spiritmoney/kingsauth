@@ -66,12 +66,40 @@ export type ExistingBackup =
 
 export interface TransactionPreview {
   chain: string;
+  /** "native", "token" or "call". */
+  kind: string;
+  /** The recipient, or the contract for a call. */
   to: string;
-  /** In native units. */
+  /** Native coin sent, in native units. */
   value: string;
+  /** For a token: its symbol and the amount in token units. */
+  token?: string;
+  amount?: string;
+  /** For a call: the function and its arguments. */
+  function?: string;
+  args?: unknown[];
   /** The most the network fee can be, in native units. */
   maxFee: string;
   nonce: number;
+}
+
+export interface SendResult { hash: string; explorerUrl: string; transactionId: string }
+
+/** A chain as GET /wallets lists it, with what the app allows on it. */
+export interface ChainInfo {
+  key: string; name: string; id: number; symbol: string; testnet: boolean;
+  tokens: { symbol: string; address: string; decimals: number; perTransactionLimit: string; dailyLimit: string }[];
+  contracts: { name: string; address: string; functions: string[]; confirm: boolean }[];
+}
+
+interface Intent {
+  kind: "native" | "token" | "call";
+  to: string;
+  value?: string;
+  amount?: string;
+  token?: { symbol: string; address: string; decimals: number };
+  function?: string;
+  args?: unknown[];
 }
 
 interface Party {
@@ -82,6 +110,7 @@ interface Party {
   close(id: number): void;
   shareInfo(share: string): { party: string; address: string } | { error: string };
   txSigningHash(tx: string): { digest: string } | { error: string };
+  checkTx(intent: string, chainId: number, tx: string): { digest: string } | { error: string };
   chains(): { key: string; id: number; symbol: string; testnet: boolean }[];
   parseUnits(v: string): string;
   formatUnits(v: string): string;
@@ -265,6 +294,47 @@ export function createClient(options: ClientOptions = {}) {
     }
   }
 
+  // What the app allows on each chain, from GET /wallets, read once.
+  let listing: Promise<{ chains: ChainInfo[] }> | undefined;
+  async function chainInfo(chain: string): Promise<ChainInfo> {
+    listing ??= request<{ chains: ChainInfo[] }>("GET", "/wallets").catch((err) => { listing = undefined; throw err; });
+    const c = (await listing).chains.find((x) => x.key === chain);
+    if (!c) throw new KingsAuthError("chain_not_enabled", `${chain} is not turned on in this app.`);
+    return { ...c, tokens: c.tokens ?? [], contracts: c.contracts ?? [] };
+  }
+
+  // signSend asks the server for a send, rebuilds what must be signed from
+  // what this device asked for (in wallet.wasm), shows it, signs, finishes.
+  async function signSend(chain: string, body: object, intent: Intent, confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>): Promise<SendResult> {
+    const p = await wasm();
+    const start = await request<{ runId: string; plan: Plan; tx: TxJSON }>("POST", "/wallet/send", body);
+    const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
+    const { plan, tx } = start;
+    const c = p.chains().find((x) => x.key === chain);
+    const checked = c && tx ? p.checkTx(JSON.stringify(intent), c.id, JSON.stringify(tx)) : { error: "no transaction" };
+    if (plan.op !== "sign" || "error" in checked || checked.digest !== plan.digest) {
+      await cancel();
+      throw new KingsAuthError("transaction_mismatch", "The server's transaction does not match what you asked to send, so nothing was signed.");
+    }
+    const preview: TransactionPreview = {
+      chain, kind: intent.kind, to: intent.kind === "token" ? intent.to : tx.to, value: p.formatUnits(tx.value),
+      token: intent.kind === "token" ? intent.token!.symbol : undefined, amount: intent.amount,
+      function: intent.function, args: intent.args,
+      maxFee: p.formatUnits((BigInt(tx.maxFeePerGas) * BigInt(tx.gas)).toString()), nonce: tx.nonce,
+    };
+    if (confirm && !(await confirm(preview))) {
+      await cancel();
+      throw new KingsAuthError("cancelled", "The send was cancelled.");
+    }
+    const device = await store().get(shareKey(chain, plan.address!));
+    if (!device) {
+      await cancel();
+      throw new KingsAuthError("device_share_missing", "This device does not hold this wallet's key piece. Recover the wallet on this device first.");
+    }
+    await run(plan, { shares: [device] }, start.runId);
+    return request("POST", "/wallet/send/finish", { runId: start.runId });
+  }
+
   const wallet = {
     /** Your wallets, the chains turned on and the sending limits. */
     list: () => request<{ wallets: Wallet[]; chains: unknown[]; limits: { perTransaction: string; daily: string; confirmNewRecipients: boolean } }>("GET", "/wallets"),
@@ -299,44 +369,51 @@ export function createClient(options: ClientOptions = {}) {
     },
 
     /**
-     * Sends from your wallet. The client checks the transaction the server
-     * built (recipient, amount, chain and what is signed) before this
-     * device signs. `confirm` can show the person the fee and stop.
+     * Sends the chain's own coin from your wallet. The client checks what
+     * the server built (recipient, amount, chain and what is signed) before
+     * this device signs. `confirm` can show the person the fee and stop.
      */
     async send({ chain, to, value, confirm }: {
       chain: string; to: string; value: string;
       confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>;
-    }): Promise<{ hash: string; explorerUrl: string; transactionId: string }> {
+    }): Promise<SendResult> {
       const p = await wasm();
-      const wei = p.parseUnits(value);
-      if (!wei) throw new KingsAuthError("invalid_amount", "Give an amount in native units, such as \"0.01\".");
-      const start = await request<{ runId: string; plan: Plan; tx: TxJSON }>("POST", "/wallet/send", { chain, to, value });
-      const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
-      const { plan, tx } = start;
-      const c = p.chains().find((x) => x.key === chain);
-      const digest = p.txSigningHash(JSON.stringify(tx));
-      if (
-        plan.op !== "sign" || !c || tx.chainId !== String(c.id) || tx.to.toLowerCase() !== to.toLowerCase() ||
-        tx.value !== wei || tx.data !== "" || "error" in digest || digest.digest !== plan.digest
-      ) {
-        await cancel();
-        throw new KingsAuthError("transaction_mismatch", "The server's transaction does not match what you asked to send, so nothing was signed.");
-      }
-      const preview: TransactionPreview = {
-        chain, to: tx.to, value: p.formatUnits(tx.value),
-        maxFee: p.formatUnits((BigInt(tx.maxFeePerGas) * BigInt(tx.gas)).toString()), nonce: tx.nonce,
-      };
-      if (confirm && !(await confirm(preview))) {
-        await cancel();
-        throw new KingsAuthError("cancelled", "The send was cancelled.");
-      }
-      const device = await store().get(shareKey(chain, plan.address!));
-      if (!device) {
-        await cancel();
-        throw new KingsAuthError("device_share_missing", "This device does not hold this wallet's key piece. Recover the wallet on this device first.");
-      }
-      await run(plan, { shares: [device] }, start.runId);
-      return request("POST", "/wallet/send/finish", { runId: start.runId });
+      if (!p.parseUnits(value)) throw new KingsAuthError("invalid_amount", "Give an amount in native units, such as \"0.01\".");
+      return signSend(chain, { chain, to, value }, { kind: "native", to, value }, confirm);
+    },
+
+    /**
+     * Sends a token from the app's list (wallets.chains[chain].tokens), by
+     * symbol, with the amount in token units ("12.5").
+     */
+    async sendToken({ chain, token, to, amount, confirm }: {
+      chain: string; token: string; to: string; amount: string;
+      confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>;
+    }): Promise<SendResult> {
+      const t = (await chainInfo(chain)).tokens.find((x) => x.symbol === token);
+      if (!t) throw new KingsAuthError("token_not_allowed", `${token} is not in this app's token list for ${chain}.`);
+      return signSend(chain, { chain, token, to, amount },
+        { kind: "token", to, amount, token: { symbol: t.symbol, address: t.address, decimals: t.decimals } }, confirm);
+    },
+
+    /**
+     * Calls a function of a contract on the app's list
+     * (wallets.chains[chain].contracts), by name. args are JSON: addresses
+     * and numbers as text, booleans as true or false.
+     */
+    async call({ chain, contract, function: fn, args = [], value, confirm }: {
+      chain: string; contract: string; function: string; args?: unknown[]; value?: string;
+      confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>;
+    }): Promise<SendResult> {
+      const c = (await chainInfo(chain)).contracts.find((x) => x.name === contract);
+      if (!c) throw new KingsAuthError("contract_not_allowed", `${contract} is not in this app's contract list for ${chain}.`);
+      return signSend(chain, { chain, contract, function: fn, args, value },
+        { kind: "call", to: c.address, value, function: fn, args }, confirm);
+    },
+
+    /** The wallet's balance on a chain: the native coin and each listed token. */
+    balance(chain: string): Promise<{ address: string; native: string; tokens: Record<string, string> }> {
+      return request("GET", "/wallet/balance?chain=" + encodeURIComponent(chain));
     },
 
     /**

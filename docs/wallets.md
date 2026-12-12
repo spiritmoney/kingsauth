@@ -59,6 +59,35 @@ KingsAuth will not start with wallets on and no `KINGSAUTH_WALLET_KEY`, or with 
 
 Amounts are always written in native units as text, such as `"0.01"`, never as floating-point numbers.
 
+### Tokens and contracts
+
+A wallet sends only what you list. Add ERC-20 tokens by symbol, and contracts by name with the functions that may be called:
+
+```js
+chains: {
+  "base-sepolia": {
+    rpcUrl: process.env.BASE_SEPOLIA_RPC,
+    tokens: {
+      USDC: { address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", decimals: 6, dailyLimit: "100", perTransactionLimit: "20" },
+    },
+    contracts: {
+      badges: { address: "0x...", functions: ["mint(address,uint256)"], confirm: true },
+    },
+  },
+},
+```
+
+| Field | What it does |
+| --- | --- |
+| `tokens.<symbol>.address`, `decimals` | The token contract on this chain and its decimals (6 for USDC, 18 for most). |
+| `tokens.<symbol>.dailyLimit` | Required. The most one wallet sends of this token in any 24 hours, in token units. |
+| `tokens.<symbol>.perTransactionLimit` | Sending more needs a fresh step-up. Default: a tenth of the daily limit. |
+| `contracts.<name>.address` | The contract on this chain. |
+| `contracts.<name>.functions` | Signatures that may be called, written exactly like `mint(address,uint256)`: no spaces or argument names. Arguments may be `address`, `bool`, `uintN`, `intN`, `bytesN`, `bytes` and `string`. |
+| `contracts.<name>.confirm` | A fresh step-up before every call. Default `true`. |
+
+Anything else is refused: another token (`token_not_allowed`), another contract (`contract_not_allowed`) or another function (`function_not_allowed`). Native coin sent along with a call counts against the native limits.
+
 ## Use it from your screens
 
 `kingsauth/client` works in the browser and in Node. It calls your KingsAuth routes with the person's session cookie and runs the device and backup pieces itself.
@@ -83,6 +112,11 @@ const { hash, explorerUrl } = await client.wallet.send({
   chain: "base-sepolia", to: "0x...", value: "0.01",
   confirm: async ({ value, maxFee }) => window.confirm(`Send ${value}? Fee at most ${maxFee}.`),
 });
+
+// A token from your list, in token units, and a call to a listed contract.
+await client.wallet.sendToken({ chain: "base-sepolia", token: "USDC", to: "0x...", amount: "12.5" });
+await client.wallet.call({ chain: "base-sepolia", contract: "badges", function: "mint(address,uint256)", args: [address, "1"] });
+await client.wallet.balance("base-sepolia");             // { native, tokens: { USDC } }
 
 // A new or replacement device. Needs a fresh step-up.
 await client.wallet.recover({
@@ -116,8 +150,8 @@ In a browser the device piece is kept in IndexedDB, sealed with an AES key the b
 
 Your server builds the transaction: it asks the chain for the nonce, fees and gas, and checks that the balance covers the amount and the most the fee can be. Then:
 
-- **The client checks it.** Before signing, the client rebuilds the transaction's signing hash and checks the chain, the recipient and the amount against what the person asked for. If anything differs it signs nothing (`transaction_mismatch`).
-- **Limits.** Sending more than `perTransactionLimit`, or to an address this wallet has never sent to, needs a fresh [step-up](routes.md#step-up). The answer is `403 step_up_required` with `reasons`: `above_limit`, `new_recipient` or both. Sending more than `dailyLimit` in any 24 hours is refused (`daily_limit_reached`, with `remaining`). Sends being signed count straight away; sends that failed do not.
+- **The client checks it.** Before signing, the client builds the call again from what the person asked for (for a token, `transfer(to, amount)` on the token's address; for a contract, the function and its arguments) and checks that the transaction makes exactly that call, on that chain, and that the signing hash is the transaction's own. If anything differs it signs nothing (`transaction_mismatch`). `confirm` receives what will happen: the kind, the recipient or contract, the amount or token amount, the function and its arguments, and the most the fee can be.
+- **Limits.** Sending more than `perTransactionLimit` (or a token's own), to an address this wallet has never sent to, or calling a contract with `confirm` on, needs a fresh [step-up](routes.md#step-up). The answer is `403 step_up_required` with `reasons`: `above_limit`, `new_recipient`, `contract_call`. Each token has its own daily limit; the native coin's covers native sends and the value of calls. Sending more than `dailyLimit` in any 24 hours is refused (`daily_limit_reached`, with `remaining`). Sends being signed count straight away; sends that failed do not.
 - **The signature is checked before broadcast.** The signed transaction must recover to the wallet's own address (`tx.Sender()`), or nothing is sent.
 - **Broadcast through your RPC.** KingsAuth calls `eth_sendRawTransaction` on your `rpcUrl` and records the hash.
 

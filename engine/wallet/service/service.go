@@ -55,6 +55,10 @@ type Config struct {
 
 type ChainConfig struct {
 	RPCURL string `json:"rpcUrl"`
+	// Tokens the app allows, by symbol.
+	Tokens map[string]TokenConfig `json:"tokens"`
+	// Contracts the app allows calls to, by name.
+	Contracts map[string]ContractConfig `json:"contracts"`
 }
 
 // ConfigError names the setting to fix, like the engine's.
@@ -96,6 +100,7 @@ type Service struct {
 	host     hostapi.Host
 	keys     []keyEntry // current first, then previous
 	chains   map[string]evm.Chain
+	assets   map[string]*assets
 	perTx    *big.Int
 	daily    *big.Int
 	confirm  bool
@@ -134,7 +139,7 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 	if len(cfg.Chains) == 0 {
 		return nil, &ConfigError{"wallets.chains", "Turn on at least one testnet chain, such as \"base-sepolia\", with your RPC address."}
 	}
-	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, live: map[string]*liveRun{}, runLimit: mpc.RunTimeout, keys: s0}
+	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, assets: map[string]*assets{}, live: map[string]*liveRun{}, runLimit: mpc.RunTimeout, keys: s0}
 	for key, cc := range cfg.Chains {
 		c, ok := evm.ChainByKey(key)
 		if !ok {
@@ -147,6 +152,11 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 			return nil, &ConfigError{"wallets.chains." + key + ".rpcUrl", "Give an https address for this chain's RPC (http is allowed only for localhost)."}
 		}
 		s.chains[key] = c
+		a, err := parseAssets(key, cc)
+		if err != nil {
+			return nil, err
+		}
+		s.assets[key] = a
 	}
 	var err error
 	if s.perTx, err = limit(cfg.PerTransactionLimit, "0.1"); err != nil {
@@ -207,6 +217,8 @@ func (s *Service) Handle(ctx context.Context, req Request) (resp Response) {
 	switch {
 	case method == "GET" && route == "/wallets":
 		return s.list(ctx, p)
+	case method == "GET" && route == "/wallet/balance":
+		return s.balance(ctx, p, u.Query().Get("chain"))
 	case method == "GET" && route == "/wallet/transactions":
 		return s.transactions(ctx, p, u.Query().Get("chain"))
 	case method == "POST" && route == "/wallet/create":
@@ -415,7 +427,8 @@ func (s *Service) chainsJSON() []map[string]any {
 	out := make([]map[string]any, 0, len(keys))
 	for _, k := range keys {
 		c := s.chains[k]
-		out = append(out, map[string]any{"key": c.Key, "name": c.Name, "id": c.ID, "symbol": c.Symbol, "testnet": c.Testnet})
+		a := s.assets[k]
+		out = append(out, map[string]any{"key": c.Key, "name": c.Name, "id": c.ID, "symbol": c.Symbol, "testnet": c.Testnet, "tokens": a.tokensJSON(), "contracts": a.contractsJSON()})
 	}
 	return out
 }
@@ -456,9 +469,23 @@ func (s *Service) transactions(ctx context.Context, pr *Principal, chain string)
 	c := s.chains[chain]
 	out := make([]map[string]any, 0, len(rows))
 	for _, t := range rows {
+		kind := txKind(t)
 		item := map[string]any{
-			"id": t["id"], "to": t["to"], "value": FormatUnits(bigOf(rowString(t, "value"))), "status": t["status"],
+			"id": t["id"], "kind": kind, "to": t["to"], "status": t["status"],
 			"nonce": t["nonce"], "hash": t["hash"], "createdAt": t["createdAt"],
+		}
+		if kind == "token" {
+			if tok := s.assets[chain].tokenByAddress(rowString(t, "asset")); tok != nil {
+				item["token"] = tok.Symbol
+				item["amount"] = FormatAmount(bigOf(rowString(t, "value")), tok.Decimals)
+			} else {
+				item["token"], item["amount"] = t["asset"], rowString(t, "value")
+			}
+		} else {
+			item["value"] = FormatUnits(bigOf(rowString(t, "value")))
+		}
+		if kind == "call" {
+			item["function"] = t["method"]
 		}
 		if h := rowString(t, "hash"); h != "" {
 			item["explorerUrl"] = c.Explorer + "/tx/" + h
@@ -584,134 +611,6 @@ func (s *Service) createFinish(ctx context.Context, req Request, pr *Principal) 
 
 // ----- sending -----
 
-// POST /wallet/send {chain, to, value}
-func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response {
-	var body struct {
-		Chain string `json:"chain"`
-		To    string `json:"to"`
-		Value string `json:"value"`
-	}
-	if !decode(req, &body) {
-		return errorResponse(400, "bad_request", "Send chain, to and value.")
-	}
-	c, ok := s.chain(body.Chain)
-	if !ok {
-		return errorResponse(400, "chain_not_enabled", "This chain is not turned on in wallets.chains.")
-	}
-	to, err := evm.ParseAddress(body.To)
-	if err != nil || to == ([20]byte{}) {
-		return errorResponse(400, "invalid_address", "The recipient is not a valid address.")
-	}
-	value, err := ParseUnits(body.Value)
-	if err != nil || value.Sign() <= 0 {
-		return errorResponse(400, "invalid_amount", "Give an amount above zero in native units, such as \"0.01\".")
-	}
-	w, err := s.wallet(ctx, pr.UserID, body.Chain)
-	if err != nil {
-		return s.storeError(err)
-	}
-	if w == nil {
-		return errorResponse(404, "wallet_not_found", "There is no wallet on this chain yet.")
-	}
-	toHex := evm.ChecksumAddress(to)
-	if strings.EqualFold(toHex, rowString(w, "address")) {
-		return errorResponse(400, "invalid_address", "This is the wallet's own address.")
-	}
-	if busy, err := s.busy(ctx, pr.UserID, body.Chain); err != nil {
-		return s.storeError(err)
-	} else if busy {
-		return busyResponse()
-	}
-
-	// Limits. The day is any 24 hours: sends being signed count too.
-	sent, err := s.sentSince(ctx, rowString(w, "id"), s.host.Now().Add(-24*time.Hour))
-	if err != nil {
-		return s.storeError(err)
-	}
-	if new(big.Int).Add(sent, value).Cmp(s.daily) > 0 {
-		left := new(big.Int).Sub(s.daily, sent)
-		if left.Sign() < 0 {
-			left.SetInt64(0)
-		}
-		return jsonResponse(403, map[string]any{"error": map[string]string{
-			"code": "daily_limit_reached", "message": "This would go over the wallet's daily limit.",
-		}, "remaining": FormatUnits(left)})
-	}
-	var reasons []string
-	if value.Cmp(s.perTx) > 0 {
-		reasons = append(reasons, "above_limit")
-	}
-	if s.confirm {
-		known, err := s.host.Store().Count(ctx, "wallet_tx", hostapi.Where{"walletId": w["id"], "to": strings.ToLower(toHex), "status": "sent"})
-		if err != nil {
-			return s.storeError(err)
-		}
-		if known == 0 {
-			reasons = append(reasons, "new_recipient")
-		}
-	}
-	if len(reasons) > 0 && !pr.StepUpFresh {
-		return jsonResponse(403, map[string]any{"error": map[string]string{
-			"code": "step_up_required", "message": "Confirm it's you first: enter your password, a code or use a passkey.",
-		}, "reasons": reasons})
-	}
-
-	app, err := s.openShare(ctx, w)
-	if err != nil {
-		return s.internal(err)
-	}
-	from := rowString(w, "address")
-	tx, resp := s.buildTx(ctx, c, from, to, value)
-	if resp != nil {
-		return *resp
-	}
-	digest := tx.SigningHash()
-	plan := mpc.Plan{Op: mpc.OpSign, Digest: hex.EncodeToString(digest[:]), Signers: []string{"device", "app"}, Address: from}
-	txID, err := s.newID()
-	if err != nil {
-		return s.internal(err)
-	}
-	now := millis(s.host.Now())
-	if _, err := s.host.Store().Create(ctx, "wallet_tx", hostapi.Row{
-		"id": txID, "walletId": w["id"], "userId": pr.UserID, "chain": body.Chain,
-		"to": strings.ToLower(toHex), "value": value.String(), "nonce": int64(tx.Nonce),
-		"status": "signing", "hash": nil, "createdAt": now, "updatedAt": now,
-	}); err != nil {
-		return s.storeError(err)
-	}
-	runID, resp := s.beginRun(ctx, pr, "send", body.Chain, rowString(w, "id"), plan, tx, txID, func(c context.Context) (*mpc.Run, error) {
-		return mpc.StartSign(c, plan, app)
-	})
-	if resp != nil {
-		s.setTxStatus(ctx, txID, "failed", "")
-		return *resp
-	}
-	return jsonResponse(200, map[string]any{"runId": runID, "plan": plan, "tx": TxToJSON(tx), "transactionId": txID})
-}
-
-func (s *Service) sentSince(ctx context.Context, walletID string, since time.Time) (*big.Int, error) {
-	total := new(big.Int)
-	for offset := 0; ; offset += hostapi.MaxPage {
-		rows, err := s.host.Store().FindMany(ctx, "wallet_tx", hostapi.Query{
-			Where: hostapi.Where{"walletId": walletID}, OrderBy: "createdAt", Desc: true, Limit: hostapi.MaxPage, Offset: offset,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, t := range rows {
-			if rowTime(t, "createdAt").Before(since) {
-				return total, nil
-			}
-			if rowString(t, "status") != "failed" {
-				total.Add(total, bigOf(rowString(t, "value")))
-			}
-		}
-		if len(rows) < hostapi.MaxPage {
-			return total, nil
-		}
-	}
-}
-
 // POST /wallet/send/finish {runId}
 func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Response {
 	var body struct {
@@ -764,7 +663,7 @@ func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Re
 	}
 	s.setTxStatus(ctx, p.txID, "sent", hashHex)
 	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
-		"chain": p.chain, "to": evm.ChecksumAddress(*tx.To), "value": FormatUnits(tx.Value), "hash": hashHex, "ip": req.IP,
+		"chain": p.chain, "to": evm.ChecksumAddress(*tx.To), "value": FormatUnits(tx.Value), "data": len(tx.Data) > 0, "hash": hashHex, "ip": req.IP,
 	})
 	return jsonResponse(200, map[string]any{"hash": hashHex, "explorerUrl": c.Explorer + "/tx/" + hashHex, "transactionId": p.txID})
 }
