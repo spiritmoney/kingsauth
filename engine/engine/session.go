@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,11 +17,34 @@ type emailBody struct {
 	Name     string `json:"name"`
 }
 
+// normalizeEmail lower-cases and checks an address of the plain
+// local@domain form people type. Quoted local parts, comments, display
+// names and IP address domains are refused. Letters beyond ASCII are
+// allowed (RFC 6531).
 func normalizeEmail(s string) (string, bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
-	addr, err := mail.ParseAddress(s)
-	if err != nil || addr.Address != s || len(s) > 254 {
+	at := strings.LastIndexByte(s, '@')
+	if len(s) > 254 || at < 1 || at > 64 || at == len(s)-1 {
 		return "", false
+	}
+	local, domain := s[:at], s[at+1:]
+	if strings.HasPrefix(local, ".") || strings.HasSuffix(local, ".") || strings.Contains(local, "..") {
+		return "", false
+	}
+	for _, c := range local {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 0x80 && c != 0xFFFD || strings.ContainsRune(".!#$%&'*+/=?^_`{|}~-", c)) {
+			return "", false
+		}
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c >= 0x80 && c != 0xFFFD) {
+				return "", false
+			}
+		}
 	}
 	return s, true
 }

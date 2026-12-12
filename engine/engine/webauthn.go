@@ -1,10 +1,6 @@
 package engine
 
 import (
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -165,7 +161,7 @@ func (e *Engine) checkAuthenticatorData(a authenticatorData) error {
 }
 
 // parseCOSEKey reads an ES256 or RS256 public key.
-func parseCOSEKey(b []byte) (int64, crypto.PublicKey, error) {
+func parseCOSEKey(b []byte) (int64, any, error) {
 	v, used, err := cborDecode(b)
 	m, ok := v.(map[any]any)
 	if err != nil || !ok || used != len(b) {
@@ -181,8 +177,7 @@ func parseCOSEKey(b []byte) (int64, crypto.PublicKey, error) {
 		if crv != 1 || len(x) != 32 || len(y) != 32 {
 			return 0, nil, fmt.Errorf("%w: bad P-256 key", errPasskey)
 		}
-		point := append(append([]byte{4}, x...), y...)
-		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point)
+		pub, err := parseP256(x, y)
 		if err != nil {
 			return 0, nil, fmt.Errorf("%w: point is not on P-256", errPasskey)
 		}
@@ -197,8 +192,8 @@ func parseCOSEKey(b []byte) (int64, crypto.PublicKey, error) {
 		if exp < 3 || exp%2 == 0 {
 			return 0, nil, fmt.Errorf("%w: bad RSA exponent", errPasskey)
 		}
-		pub := &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: exp}
-		if pub.N.BitLen() < 2048 {
+		pub := &rsaKey{n: new(big.Int).SetBytes(n), e: exp}
+		if pub.n.BitLen() < 2048 {
 			return 0, nil, fmt.Errorf("%w: RSA keys must be at least 2048 bits", errPasskey)
 		}
 		return alg, pub, nil
@@ -207,18 +202,18 @@ func parseCOSEKey(b []byte) (int64, crypto.PublicKey, error) {
 }
 
 // verifyAssertion checks sig over authenticatorData || SHA-256(clientDataJSON).
-func verifyAssertion(alg int64, pub crypto.PublicKey, authData, clientDataJSON, sig []byte) error {
+func verifyAssertion(alg int64, pub any, authData, clientDataJSON, sig []byte) error {
 	cdHash := sha256.Sum256(clientDataJSON)
 	digest := sha256.Sum256(append(append([]byte(nil), authData...), cdHash[:]...))
 	switch alg {
 	case algES256:
-		k, ok := pub.(*ecdsa.PublicKey)
-		if ok && ecdsa.VerifyASN1(k, digest[:], sig) {
+		k, ok := pub.(*p256Key)
+		if ok && verifyP256(k, digest[:], sig) {
 			return nil
 		}
 	case algRS256:
-		k, ok := pub.(*rsa.PublicKey)
-		if ok && rsa.VerifyPKCS1v15(k, crypto.SHA256, digest[:], sig) == nil {
+		k, ok := pub.(*rsaKey)
+		if ok && verifyRS256(k, digest[:], sig) {
 			return nil
 		}
 	}

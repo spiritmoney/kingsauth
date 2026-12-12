@@ -6,7 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
-	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -52,14 +52,15 @@ func (e *Engine) rule(action string) RateRule {
 // clientIP is the caller's address as the host saw it. IPv6 addresses are
 // grouped by /64, since one person usually controls a whole /64.
 func clientIP(req Request) string {
-	ip := net.ParseIP(strings.TrimSpace(req.IP))
-	if ip == nil {
+	ip, err := netip.ParseAddr(strings.TrimSpace(req.IP))
+	if err != nil {
 		return ""
 	}
-	if v4 := ip.To4(); v4 != nil {
-		return v4.String()
+	ip = ip.Unmap().WithZone("")
+	if ip.Is4() {
+		return ip.String()
 	}
-	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+	return netip.PrefixFrom(ip, 64).Masked().Addr().String() + "/64"
 }
 
 func (e *Engine) bucket(action, kind, key string, window int) (string, time.Time) {

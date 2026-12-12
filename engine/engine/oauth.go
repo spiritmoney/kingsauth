@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -51,14 +50,40 @@ const (
 	oauthStateCookie = "kingsauth.oauth_state"
 )
 
-var providerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+// validProviderID: lowercase letters, digits and dashes, starting with a
+// letter or digit, at most 32 characters.
+func validProviderID(id string) bool {
+	if id == "" || len(id) > 32 || id[0] == '-' {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// plainErrorCode: an OAuth error code we pass on as is, such as
+// access_denied. Anything else becomes oauth_error.
+func plainErrorCode(code string) bool {
+	if code == "" || len(code) > 64 {
+		return false
+	}
+	for _, c := range code {
+		if !(c >= 'a' && c <= 'z' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
 
 func checkProviders(ps []OAuthProvider) error {
 	seen := map[string]bool{}
 	for i := range ps {
 		p := &ps[i]
 		field := fmt.Sprintf("oauthProviders[%d]", i)
-		if !providerIDPattern.MatchString(p.ID) {
+		if !validProviderID(p.ID) {
 			return &ConfigError{field + ".id", "Use lowercase letters, digits and dashes, such as \"kingschat\"."}
 		}
 		if seen[p.ID] {
@@ -207,7 +232,7 @@ func (e *Engine) finishOAuth(ctx context.Context, req Request, p *OAuthProvider,
 	if q.Get("error") != "" {
 		// access_denied and friends: the person said no, or the provider failed.
 		code := q.Get("error")
-		if !regexp.MustCompile(`^[a-z_]{1,64}$`).MatchString(code) {
+		if !plainErrorCode(code) {
 			code = "oauth_error"
 		}
 		return fail(code)
