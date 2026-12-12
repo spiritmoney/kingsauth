@@ -229,8 +229,11 @@ func (e *Engine) passkeyRegisterVerify(ctx context.Context, req Request) Respons
 	if string(ad.credentialID) != string(raw) {
 		return fail(fmt.Errorf("%w: credential id differs from authenticator data", errPasskey))
 	}
-	alg, _, err := parseCOSEKey(ad.publicKey)
+	alg, key, err := parseCOSEKey(ad.publicKey)
 	if err != nil {
+		return fail(err)
+	}
+	if err := e.checkPasskeyKey(ctx, key); err != nil {
 		return fail(err)
 	}
 	credID := b64urlEncode(raw)
@@ -356,11 +359,11 @@ func (e *Engine) verifyPasskeyAssertion(ctx context.Context, req Request, cred c
 	if err != nil {
 		return fail(fmt.Errorf("%w: stored key is damaged", errPasskey))
 	}
-	alg, pub, err := parseCOSEKey(keyRaw)
+	alg, key, err := parseCOSEKey(keyRaw)
 	if err != nil || float64(alg) != pk["algorithm"] {
 		return fail(fmt.Errorf("%w: stored key is damaged", errPasskey))
 	}
-	if err := verifyAssertion(alg, pub, adRaw, cdRaw, sig); err != nil {
+	if err := e.verifyAssertion(ctx, key, adRaw, cdRaw, sig); err != nil {
 		return fail(err)
 	}
 	// The signature counter must grow, unless the authenticator does not

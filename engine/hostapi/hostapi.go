@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -143,12 +143,36 @@ type VerifyResult struct {
 	NeedsRehash bool `json:"needsRehash"`
 }
 
+// Signatures checks signatures with the host's native crypto (node:crypto
+// in the TypeScript package), so the engine carries no verifier of its own.
+// Added in 0.7.0.
+type Signatures interface {
+	// Verify reports whether sig is a valid signature by publicKey over
+	// data. The host hashes data with SHA-256 itself.
+	//
+	//	"ES256": publicKey is an uncompressed P-256 point (0x04, x, y; 65
+	//	         bytes); sig is ASN.1 DER, strictly encoded.
+	//	"RS256": publicKey is a PKCS #1 RSAPublicKey in DER; sig is
+	//	         RSASSA-PKCS1-v1_5.
+	//
+	// A bad or malformed signature is (false, nil). An unknown alg or a key
+	// the host cannot read is an error.
+	Verify(ctx context.Context, alg string, publicKey, data, sig []byte) (bool, error)
+}
+
+// Signature algorithms for Signatures.Verify.
+const (
+	AlgES256 = "ES256"
+	AlgRS256 = "RS256"
+)
+
 // Host is everything the engine is allowed to touch.
 type Host interface {
 	Store() Store
 	HTTP() HTTPClient
 	Mail() Mailer
 	Passwords() Passwords
+	Signatures() Signatures
 	Now() time.Time
 	RandomBytes(n int) ([]byte, error)
 	Log(level, msg string, fields map[string]any)

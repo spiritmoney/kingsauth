@@ -30,7 +30,7 @@ A user in a response looks like this:
 Checks that KingsAuth is mounted.
 
 ```json
-200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.6.0" }
+200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.7.0" }
 ```
 
 ## Sessions

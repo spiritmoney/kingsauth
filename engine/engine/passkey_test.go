@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -460,7 +461,9 @@ func TestPasskeyKeysAreChecked(t *testing.T) {
 		t.Fatal("1024-bit RSA accepted")
 	}
 	offCurve := cborEncode(cborMap{{1, 2}, {3, algES256}, {-1, 1}, {-2, make([]byte, 32)}, {-3, make([]byte, 32)}})
-	if _, _, err := parseCOSEKey(offCurve); err == nil {
+	// The shape is fine, so parsing passes; the host refuses the point.
+	e, _ := testEngine(t)
+	if _, k, err := parseCOSEKey(offCurve); err != nil || e.checkPasskeyKey(context.Background(), k) == nil {
 		t.Fatal("point off the curve accepted")
 	}
 	eddsa := cborEncode(cborMap{{1, 1}, {3, -8}, {-1, 6}, {-2, make([]byte, 32)}})

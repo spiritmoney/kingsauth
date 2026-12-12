@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { loadEngine, loadWallet, type EngineInstance, type WalletInstance } from "./engine.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
+import { verifySignature } from "./signatures.ts";
 
 import type { Row, StoreAdapter } from "./store.ts";
 import type { EmailMessage, Mailer } from "./plugins/mail.ts";
@@ -216,6 +217,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     },
     passwordHash: (pw: string) => hashPassword(pw),
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
+    verifySignature: async (alg: string, key: Uint8Array, data: Uint8Array, sig: Uint8Array) =>
+      verifySignature(alg, key, data, sig),
     now: () => Date.now(),
     randomBytes: (n: number) => new Uint8Array(randomBytes(n)),
     log: (level: string, message: string, fields: string) => log(level, message, JSON.parse(fields || "{}")),

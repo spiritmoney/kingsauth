@@ -1,20 +1,22 @@
 package engine
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/url"
 	"strings"
+
+	"github.com/kingsauth/kingsauth/engine/hostapi"
 )
 
-// WebAuthn (passkey) verification, done entirely in the engine with the
-// standard library: client data, authenticator data, COSE public keys and
-// signatures. See https://www.w3.org/TR/webauthn-3/ sections 7.1 and 7.2.
+// WebAuthn (passkey) verification: client data, authenticator data and COSE
+// public keys are read here; signatures are checked by the host's native
+// crypto (hostapi.Signatures). See https://www.w3.org/TR/webauthn-3/ sections 7.1 and 7.2.
 
 const (
 	algES256 = -7   // ECDSA with P-256 and SHA-256
@@ -160,12 +162,21 @@ func (e *Engine) checkAuthenticatorData(a authenticatorData) error {
 	return nil
 }
 
-// parseCOSEKey reads an ES256 or RS256 public key.
-func parseCOSEKey(b []byte) (int64, any, error) {
+// coseKey is a passkey's public key in the form the host's verifier reads:
+// an uncompressed P-256 point for ES256, PKCS #1 DER for RS256.
+type coseKey struct {
+	alg  string // hostapi.AlgES256 or hostapi.AlgRS256
+	data []byte
+}
+
+// parseCOSEKey reads an ES256 or RS256 public key. It checks the shape and
+// sizes; whether a P-256 point is on the curve is checked by the host, when
+// the key is registered (checkPasskeyKey).
+func parseCOSEKey(b []byte) (int64, coseKey, error) {
 	v, used, err := cborDecode(b)
 	m, ok := v.(map[any]any)
 	if err != nil || !ok || used != len(b) {
-		return 0, nil, fmt.Errorf("%w: public key is not a COSE map", errPasskey)
+		return 0, coseKey{}, fmt.Errorf("%w: public key is not a COSE map", errPasskey)
 	}
 	kty, _ := m[int64(1)].(int64)
 	alg, _ := m[int64(3)].(int64)
@@ -175,47 +186,81 @@ func parseCOSEKey(b []byte) (int64, any, error) {
 		x, _ := m[int64(-2)].([]byte)
 		y, _ := m[int64(-3)].([]byte)
 		if crv != 1 || len(x) != 32 || len(y) != 32 {
-			return 0, nil, fmt.Errorf("%w: bad P-256 key", errPasskey)
+			return 0, coseKey{}, fmt.Errorf("%w: bad P-256 key", errPasskey)
 		}
-		pub, err := parseP256(x, y)
-		if err != nil {
-			return 0, nil, fmt.Errorf("%w: point is not on P-256", errPasskey)
-		}
-		return alg, pub, nil
+		point := append(append([]byte{4}, x...), y...)
+		return alg, coseKey{hostapi.AlgES256, point}, nil
 	case kty == 3 && alg == algRS256:
 		n, _ := m[int64(-1)].([]byte)
 		eb, _ := m[int64(-2)].([]byte)
+		n = trimZeros(n)
+		eb = trimZeros(eb)
 		if len(n) < 256 || len(n) > 512 || len(eb) == 0 || len(eb) > 4 {
-			return 0, nil, fmt.Errorf("%w: RSA keys must be 2048 to 4096 bits", errPasskey)
+			return 0, coseKey{}, fmt.Errorf("%w: RSA keys must be 2048 to 4096 bits", errPasskey)
 		}
-		exp := int(new(big.Int).SetBytes(eb).Int64())
-		if exp < 3 || exp%2 == 0 {
-			return 0, nil, fmt.Errorf("%w: bad RSA exponent", errPasskey)
+		if eb[len(eb)-1]&1 == 0 || (len(eb) == 1 && eb[0] < 3) {
+			return 0, coseKey{}, fmt.Errorf("%w: bad RSA exponent", errPasskey)
 		}
-		pub := &rsaKey{n: new(big.Int).SetBytes(n), e: exp}
-		if pub.n.BitLen() < 2048 {
-			return 0, nil, fmt.Errorf("%w: RSA keys must be at least 2048 bits", errPasskey)
+		if n[len(n)-1]&1 == 0 {
+			return 0, coseKey{}, fmt.Errorf("%w: bad RSA modulus", errPasskey)
 		}
-		return alg, pub, nil
+		return alg, coseKey{hostapi.AlgRS256, derSequence(derUint(n), derUint(eb))}, nil
 	}
-	return 0, nil, fmt.Errorf("%w: unsupported key (kty %d, alg %d); ES256 and RS256 are supported", errPasskey, kty, alg)
+	return 0, coseKey{}, fmt.Errorf("%w: unsupported key (kty %d, alg %d); ES256 and RS256 are supported", errPasskey, kty, alg)
 }
 
-// verifyAssertion checks sig over authenticatorData || SHA-256(clientDataJSON).
-func verifyAssertion(alg int64, pub any, authData, clientDataJSON, sig []byte) error {
-	cdHash := sha256.Sum256(clientDataJSON)
-	digest := sha256.Sum256(append(append([]byte(nil), authData...), cdHash[:]...))
-	switch alg {
-	case algES256:
-		k, ok := pub.(*p256Key)
-		if ok && verifyP256(k, digest[:], sig) {
-			return nil
-		}
-	case algRS256:
-		k, ok := pub.(*rsaKey)
-		if ok && verifyRS256(k, digest[:], sig) {
-			return nil
-		}
+func trimZeros(b []byte) []byte {
+	for len(b) > 0 && b[0] == 0 {
+		b = b[1:]
 	}
-	return fmt.Errorf("%w: bad signature", errPasskey)
+	return b
+}
+
+// derUint encodes a big-endian unsigned number as a DER INTEGER.
+func derUint(b []byte) []byte {
+	if len(b) == 0 || b[0]&0x80 != 0 {
+		b = append([]byte{0}, b...)
+	}
+	return append(derHeader(0x02, len(b)), b...)
+}
+
+func derSequence(parts ...[]byte) []byte {
+	var body []byte
+	for _, p := range parts {
+		body = append(body, p...)
+	}
+	return append(derHeader(0x30, len(body)), body...)
+}
+
+func derHeader(tag byte, n int) []byte {
+	switch {
+	case n < 0x80:
+		return []byte{tag, byte(n)}
+	case n < 0x100:
+		return []byte{tag, 0x81, byte(n)}
+	default:
+		return []byte{tag, 0x82, byte(n >> 8), byte(n)}
+	}
+}
+
+// checkPasskeyKey asks the host whether it can read the key at all (a P-256
+// point off the curve, for example, it cannot), so a broken key is refused
+// at registration rather than at every sign-in.
+func (e *Engine) checkPasskeyKey(ctx context.Context, k coseKey) error {
+	if _, err := e.host.Signatures().Verify(ctx, k.alg, k.data, []byte("kingsauth key check"), nil); err != nil {
+		return fmt.Errorf("%w: the public key could not be read", errPasskey)
+	}
+	return nil
+}
+
+// verifyAssertion checks sig over authenticatorData || SHA-256(clientDataJSON),
+// with the host's native crypto.
+func (e *Engine) verifyAssertion(ctx context.Context, k coseKey, authData, clientDataJSON, sig []byte) error {
+	cdHash := sha256.Sum256(clientDataJSON)
+	data := append(append([]byte(nil), authData...), cdHash[:]...)
+	ok, err := e.host.Signatures().Verify(ctx, k.alg, k.data, data, sig)
+	if err != nil || !ok {
+		return fmt.Errorf("%w: bad signature", errPasskey)
+	}
+	return nil
 }

@@ -121,6 +121,26 @@ func (h *Host) Verify(_ context.Context, hash, password string) (hostapi.VerifyR
 	return hostapi.VerifyResult{Match: v.Get("match").Bool(), NeedsRehash: v.Get("needsRehash").Bool()}, nil
 }
 
+// Signatures checks signatures with the host's native crypto. It is its own
+// type because Host.Verify already checks passwords.
+func (h *Host) Signatures() hostapi.Signatures { return signatures{h} }
+
+type signatures struct{ h *Host }
+
+func (s signatures) Verify(_ context.Context, alg string, publicKey, data, sig []byte) (bool, error) {
+	v, err := s.h.call("verifySignature", alg, bytesToJS(publicKey), bytesToJS(data), bytesToJS(sig))
+	if err != nil {
+		return false, err
+	}
+	return v.Bool(), nil
+}
+
+func bytesToJS(b []byte) js.Value {
+	a := js.Global().Get("Uint8Array").New(len(b))
+	js.CopyBytesToJS(a, b)
+	return a
+}
+
 func (h *Host) Create(_ context.Context, model string, data hostapi.Row) (hostapi.Row, error) {
 	v, err := h.call("create", model, toJSON(data))
 	if err != nil {

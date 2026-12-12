@@ -66,9 +66,10 @@ func (h *fakeHost) HTTP() hostapi.HTTPClient {
 	}
 	return fakeHTTP{h}
 }
-func (h *fakeHost) Mail() hostapi.Mailer         { return h }
-func (h *fakeHost) Passwords() hostapi.Passwords { return fakePasswords{} }
-func (h *fakeHost) Now() time.Time               { return h.now }
+func (h *fakeHost) Mail() hostapi.Mailer           { return h }
+func (h *fakeHost) Passwords() hostapi.Passwords   { return fakePasswords{} }
+func (h *fakeHost) Signatures() hostapi.Signatures { return testSignatures{} }
+func (h *fakeHost) Now() time.Time                 { return h.now }
 func (h *fakeHost) Log(level, msg string, _ map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

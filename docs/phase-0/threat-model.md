@@ -69,7 +69,7 @@ Added in Phase 2.
 
 | Threat | How KingsAuth handles it | Status |
 | --- | --- | --- |
-| Phished or replayed passkey response | WebAuthn checked in the engine: single-use challenge (5 minutes), origin in `trustedOrigins`, rpId hash, user presence and verification, signature (ES256 or RS256), and a signature counter that must go up | Built and tested |
+| Phished or replayed passkey response | WebAuthn checked in the engine: single-use challenge (5 minutes), origin in `trustedOrigins`, rpId hash, user presence and verification, signature (ES256 or RS256, checked by the host's native crypto, `node:crypto`, not by code of our own), and a signature counter that must go up | Built and tested |
 | Stolen password alone | Two-step verification: authenticator code (RFC 6238, 30 seconds, one step either side), 10 single-use backup codes stored as keyed hashes, or a passkey | Built and tested |
 | Replaying an authenticator code | Each time step is accepted once per account, even under concurrent requests | Built and tested |
 | A session left open on someone else's computer | People list their sessions with device names and end one or all others | Built and tested |
