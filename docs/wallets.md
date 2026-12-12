@@ -249,8 +249,8 @@ Wallets live in a separate file, `wallet.wasm`, which loads only when `wallets` 
 
 | File | Size | Compressed (gzip) |
 | --- | --- | --- |
-| `engine.wasm` | 5.8 MB | 1.6 MB |
-| `wallet.wasm` | 7.5 MB | 2.4 MB |
+| `engine.wasm` | 5.3 MB | 1.4 MB |
+| `wallet.wasm` | 8.2 MB | 2.5 MB |
 
 The browser downloads `wallet.wasm` once, when it first creates, sends or recovers. Making a wallet takes about two to three seconds, most of it on the person's device; a send takes well under a second plus the RPC's time.
 

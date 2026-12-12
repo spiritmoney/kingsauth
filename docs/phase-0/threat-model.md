@@ -1,6 +1,6 @@
 # KingsAuth threat model, v0
 
-This is the threat model for KingsAuth. It covers sessions, sign-in, account protection and key splitting for wallets. It is revised at the end of each phase and handed to the external auditors; this revision is from the end of Phase 2. The scope for the key-splitting audit is in [../phase-2/audit-scope.md](../phase-2/audit-scope.md).
+This is the threat model for KingsAuth. It covers sessions, sign-in, account protection, permissions, key splitting for wallets and smart accounts. It is revised at the end of each phase and handed to the external auditors; this revision is from the end of Phase 3. The audit scopes are in [../phase-2/audit-scope.md](../phase-2/audit-scope.md) (key splitting) and [../phase-3/audit-scope.md](../phase-3/audit-scope.md) (smart accounts, session keys and wallet hardening).
 
 ## What we protect
 
@@ -91,6 +91,20 @@ The design must meet these rules before it ships.
 | KingsChat being down | Show a clear error; never fall back to a weaker check |
 | Leaked KingsChat secrets | Keep them only on the developer's server; `doctor` warns if they appear in front-end bundles |
 
+## Permissions
+
+Added in Phase 3.
+
+| Threat | How KingsAuth handles it | Status |
+| --- | --- | --- |
+| Reaching another organization or unit | Every organization route and `auth.can` check membership in that organization; a role on a unit counts only in that unit and those below it; app-wide roles do not reach into organizations | Built and tested |
+| Raising your own rights | Nobody can give a role with more rights than their own, or change someone whose role has more; an organization always keeps at least one owner | Built and tested |
+| A stolen or forwarded invitation | Invitation tokens are stored as keyed hashes, work once, expire (7 days by default), and work only for the invited address once it is verified; a new invitation replaces the old one | Built and tested |
+| A policy function with a bug | If it throws or answers something unexpected, the answer is no (`policy.error` in the audit log). It cannot let in a banned user, a non-member, or reach past an API key's list | Built and tested |
+| A stolen database used to call with API keys | Keys are stored only as keyed hashes with the app secret; only the first part is shown in lists | Built and tested |
+| An API key that does too much or lives too long | Each key has a list of permissions that nothing can widen, a person's key can never do more than the person may still do, keys can expire (up to two years) and be revoked at once | Built and tested |
+| Changes nobody can trace | Every change to organizations, members, invitations and keys, and every policy decision with its reason, goes to the audit log | Built and tested |
+
 ## Key splitting
 
 | Threat | How KingsAuth handles it | Status |
@@ -109,8 +123,6 @@ The design must meet these rules before it ships.
 | Bugs in the protocol code | Pinned, checksum-verified libraries (DKLs23 and FROST); every signature checked by the engine's own code before use; testnets only until an external audit of the library and our integration | Library pinned; audit before real funds |
 | A party pretending to be another | Each side refuses messages from a party outside the run or claiming to be one of its own; a run belongs to the user and session that started it, and its messages travel in that session over HTTPS | Built and tested |
 | A wrong signature being broadcast | The engine recovers the sender of every signed transaction and refuses to return it unless it is the wallet itself | Built and tested |
-| Bugs in smart accounts | Audited account contracts; upgrades need a KingsAuth multisig and a 7-day timelock, and users can opt out | Phase 3 |
-| The wallet service misbehaving | It never holds keys or funds; it relays and sponsors only, and has a kill switch | Phase 3 |
 
 ### What is left of the two-piece window
 
@@ -121,6 +133,23 @@ During wallet creation the device runs both the device and the backup parties, s
 - A crash dump or swapped-out memory taken during the window could hold both pieces.
 
 Ways to close it, for the auditors to weigh: run the backup party in a separate place (a second device the person owns, or a backup service that holds only sealed data and runs the party in an isolated worker); or make keys with device and app only and deal the backup piece by a reshare that never meets the device piece in one memory. Both change the recovery story, so they wait for the auditors' view.
+
+## Smart accounts
+
+Added in Phase 3. Smart accounts are Safe accounts owned by the split key and run through ERC-4337.
+
+| Threat | How KingsAuth handles it | Status |
+| --- | --- | --- |
+| Bugs in account contracts | Only audited contracts already deployed at Safe's published addresses (Safe v1.4.1, Safe4337Module v0.3.0, EntryPoint v0.7, MultiSendCallOnly, AllowanceModule v0.1.0). KingsAuth writes and owns none. Before the first deployment on a chain, the server checks each contract's code against Safe's published code hashes | Built and tested |
+| Lookalike contracts at the expected address on some chain | The code hash check above refuses the chain (`account_unavailable`). The AllowanceModule has no published hash; only its presence is checked | Built and tested; AllowanceModule open |
+| The server tricking the device into signing a different operation | The device rebuilds the calls from what the person asked for and checks the sender is this key's Safe, the deployment is only that Safe, gas is capped, the validity window is at most an hour and any fee approval is exactly what is shown. It signs the module's hash of every field, so nothing can be changed after | Built and tested |
+| An app changing the account's owners or modules | Sends to the account itself, and listing any of the account contracts in `contracts`, are refused | Built and tested |
+| Upgrades forced on people | A Safe changes only through an operation its owner's device signs, so people can always decline. If KingsAuth ever owns a contract, it goes behind a KingsAuth multisig with a timelock of at least seven days, listed before anyone is asked to use it | By design; documented |
+| A dishonest or broken bundler | It can refuse or delay, but not change a signed operation. It is checked to serve the right chain and EntryPoint, and gas estimates are capped (5,000,000 per field) | Built and tested |
+| A dishonest paymaster | The developer's own service. It can refuse sponsorship. With fees in tokens, the operation approves exactly `maxFee` of one token to the paymaster it names, and the device checks that | Built and tested with stand-in services |
+| A stolen session key | Session keys are made on the server, sealed with `KINGSAUTH_WALLET_KEY`, and deleted when the session expires or is revoked. The spending limit is on chain, in the AllowanceModule, so even the server cannot exceed it | Built and tested |
+| A session key copied before it was deleted | The AllowanceModule has no expiry of its own: a copied key keeps its allowance (renewed every `resetMinutes` if set) until the delegate is removed from the Safe, which needs the person's signature and has no route yet | Open |
+| A compromised developer server with live session keys | It can spend within each session's limit until the session ends; it still cannot sign anything else without the device | By design |
 
 ## The engine file
 
@@ -134,5 +163,6 @@ Ways to close it, for the auditors to weigh: run the backup party in a separate 
 
 - Whether to bind sessions to a device key now that passkeys ship.
 - Where the backup party should run during wallet creation and recovery (see "What is left of the two-piece window").
+- Whether ending a session key should also remove its delegate on chain, at the cost of one more operation the person signs.
 
 Settled since the first revision: rate limits are kept in the app's database (Phase 1), app shares are sealed with a separate wallet key the developer supplies (Phase 2), and that key can be rotated without losing app shares (Phase 3).

@@ -89,8 +89,8 @@ Please try to break each of these.
 - **XSS on the developer's site** can call the client in the page, which uses the device share without reading it. The server's limits and step-up checks still apply. Same-origin script is in the trust boundary of any browser wallet; developers should use a strict CSP.
 - **Randomness**: Go's `crypto/rand` under WebAssembly calls `crypto.getRandomValues` (browser) or Node's Web Crypto. The host's `randomBytes` seeds ids and nonces on the server.
 - **Runs in the store** (Phase 3, `engine/wallet/service/runs.go`). Runs are rebuilt in any process from a sealed seed and the client's messages so far (deterministic replay, `mpc.WithSeed`); each answer is released only after a versioned update in the store. One run per user and chain is now a unique key in the database, so it holds across processes: of two sends started at once on one wallet, the second is refused with `wallet_busy` and its `wallet_tx` row is marked failed, so it never counts toward the daily limit. See `docs/phase-3/audit-scope.md`.
-- **Wallet key rotation** is not built yet: changing `KINGSAUTH_WALLET_KEY` makes every stored app share unreadable.
-- **Plain transfers only.** The client refuses any transaction with data, so contract calls are out of scope for now.
+- **Wallet key rotation** was built in Phase 3 (`KINGSAUTH_WALLET_KEY_PREVIOUS` and `rotate-wallet-key`); see `docs/phase-3/audit-scope.md`.
+- **Plain transfers only** in this scope. Tokens, contract calls and smart accounts came in Phase 3 and are in `docs/phase-3/audit-scope.md`.
 - **CPU cost**: a key generation takes two to three seconds of computing, shared between the device and the server. Starting steps is rate limited (20 a minute per IP address, 30 an hour per account), and one step per user and chain runs at a time.
 - **The backup file** can be attacked offline by anyone who gets it; the passphrase minimum is 12 characters and PBKDF2 uses 600,000 rounds.
 
