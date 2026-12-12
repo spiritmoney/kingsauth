@@ -31,7 +31,7 @@ type testHost struct {
 	http hostapi.HTTPClient
 }
 
-func (h *testHost) Store() hostapi.Store           { return h }
+func (h *testHost) Store() hostapi.Store { return h }
 func (h *testHost) HTTP() hostapi.HTTPClient {
 	if h.http != nil {
 		return h.http

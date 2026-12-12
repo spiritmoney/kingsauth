@@ -40,17 +40,17 @@ func (s *Service) bundler(ctx context.Context, chain, method string, params ...a
 		Body:    string(body),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s: the bundler could not be reached", method)
+		return nil, &bundlerError{method, "the bundler could not be reached"}
 	}
 	if res.Status != 200 {
-		return nil, fmt.Errorf("%s: the bundler answered %d", method, res.Status)
+		return nil, &bundlerError{method, fmt.Sprintf("the bundler answered %d", res.Status)}
 	}
 	var out struct {
 		Result json.RawMessage `json:"result"`
 		Error  *rpcError       `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(res.Body), &out); err != nil {
-		return nil, fmt.Errorf("%s: the bundler's answer could not be read", method)
+		return nil, &bundlerError{method, "the bundler's answer could not be read"}
 	}
 	if out.Error != nil {
 		msg := out.Error.Message
@@ -100,6 +100,96 @@ func (s *Service) checkContracts(ctx context.Context, chain string) error {
 	return nil
 }
 
+// checkBundler makes sure the bundler serves this chain and the EntryPoint
+// v0.7, once per chain and process.
+func (s *Service) checkBundler(ctx context.Context, c evm.Chain) error {
+	key := "bundler:" + c.Key
+	s.liveMu.Lock()
+	done := s.checked[key]
+	s.liveMu.Unlock()
+	if done {
+		return nil
+	}
+	raw, err := s.bundler(ctx, c.Key, "eth_chainId")
+	if err != nil {
+		return err
+	}
+	var h string
+	if json.Unmarshal(raw, &h) != nil {
+		return &bundlerError{"eth_chainId", "expected a number"}
+	}
+	id, err := parseQuantity(h)
+	if err != nil || !id.IsUint64() || id.Uint64() != c.ID {
+		return &bundlerError{"eth_chainId", fmt.Sprintf("the bundler serves chain %s, not %d", h, c.ID)}
+	}
+	raw, err = s.bundler(ctx, c.Key, "eth_supportedEntryPoints")
+	if err != nil {
+		return err
+	}
+	var eps []string
+	_ = json.Unmarshal(raw, &eps)
+	found := false
+	for _, e := range eps {
+		if a, err := evm.ParseAddress(e); err == nil && a == safe.EntryPoint {
+			found = true
+		}
+	}
+	if !found {
+		return &bundlerError{"eth_supportedEntryPoints", "the bundler does not serve the EntryPoint v0.7 (" + evm.ChecksumAddress(safe.EntryPoint) + ")"}
+	}
+	s.liveMu.Lock()
+	s.checked[key] = true
+	s.liveMu.Unlock()
+	return nil
+}
+
+// maxReceiptChecks bounds the bundler calls one transactions list makes.
+const maxReceiptChecks = 5
+
+// refreshOps asks the bundler what became of sent operations that have no
+// transaction hash yet, and records it: the transaction hash, and failed
+// when the operation reverted on chain.
+func (s *Service) refreshOps(ctx context.Context, chain string, rows []hostapi.Row) {
+	if s.cfg.Chains[chain].BundlerURL == "" {
+		return
+	}
+	checks := 0
+	for _, t := range rows {
+		opHash := rowString(t, "userOpHash")
+		if opHash == "" || rowString(t, "hash") != "" || rowString(t, "status") != "sent" || checks >= maxReceiptChecks {
+			continue
+		}
+		checks++
+		raw, err := s.bundler(ctx, chain, "eth_getUserOperationReceipt", opHash)
+		if err != nil {
+			s.host.Log("warn", "wallet bundler failed", map[string]any{"chain": chain, "error": err.Error()})
+			return
+		}
+		var rc *struct {
+			Success bool `json:"success"`
+			Receipt struct {
+				TransactionHash string `json:"transactionHash"`
+			} `json:"receipt"`
+		}
+		if json.Unmarshal(raw, &rc) != nil || rc == nil {
+			continue // not included yet
+		}
+		th := strings.ToLower(rc.Receipt.TransactionHash)
+		if b, err := hex.DecodeString(strings.TrimPrefix(th, "0x")); err != nil || len(b) != 32 {
+			continue
+		}
+		status := "sent"
+		if !rc.Success {
+			status = "failed"
+		}
+		if _, err := s.host.Store().Update(ctx, "wallet_tx", hostapi.Where{"id": t["id"]}, hostapi.Row{"status": status, "hash": th, "updatedAt": millis(s.host.Now())}); err != nil {
+			s.host.Log("error", "could not record a wallet transaction", map[string]any{"error": err.Error()})
+			continue
+		}
+		t["status"], t["hash"] = status, th
+	}
+}
+
 func (s *Service) deployed(ctx context.Context, chain, addr string) (bool, error) {
 	raw, err := s.rpc(ctx, chain, "eth_getCode", addr, "latest")
 	if err != nil {
@@ -137,6 +227,9 @@ func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, c
 	}
 	data, err := safe.CallData(calls)
 	if err != nil {
+		return fail(err)
+	}
+	if err := s.checkBundler(ctx, c); err != nil {
 		return fail(err)
 	}
 	now := uint64(s.host.Now().Unix())

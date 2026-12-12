@@ -499,6 +499,7 @@ func (s *Service) transactions(ctx context.Context, pr *Principal, chain string)
 	if err != nil {
 		return s.storeError(err)
 	}
+	s.refreshOps(ctx, chain, rows)
 	c := s.chains[chain]
 	out := make([]map[string]any, 0, len(rows))
 	for _, t := range rows {
@@ -522,6 +523,9 @@ func (s *Service) transactions(ctx context.Context, pr *Principal, chain string)
 		}
 		if h := rowString(t, "hash"); h != "" {
 			item["explorerUrl"] = c.Explorer + "/tx/" + h
+		}
+		if h := rowString(t, "userOpHash"); h != "" {
+			item["userOpHash"] = h
 		}
 		out = append(out, item)
 	}

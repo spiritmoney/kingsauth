@@ -122,9 +122,11 @@ func TestCheckUserOp(t *testing.T) {
 	}
 	other, _ := evm.ParseAddress("0x00000000000000000000000000000000000000a2")
 	bad := map[string]func(*safe.UserOp){
-		"another sender":       func(u *safe.UserOp) { u.Sender = safe.Address(other) },
-		"another call":         func(u *safe.UserOp) { u.CallData, _ = safe.CallData([]safe.Call{{To: other, Value: call.Value}}) },
-		"a batch":              func(u *safe.UserOp) { u.CallData, _ = safe.CallData([]safe.Call{{To: call.To, Value: call.Value}, {To: other, Value: big.NewInt(1)}}) },
+		"another sender": func(u *safe.UserOp) { u.Sender = safe.Address(other) },
+		"another call":   func(u *safe.UserOp) { u.CallData, _ = safe.CallData([]safe.Call{{To: other, Value: call.Value}}) },
+		"a batch": func(u *safe.UserOp) {
+			u.CallData, _ = safe.CallData([]safe.Call{{To: call.To, Value: call.Value}, {To: other, Value: big.NewInt(1)}})
+		},
 		"another factory call": func(u *safe.UserOp) { u.FactoryData = safe.FactoryData(other) },
 		"huge gas":             func(u *safe.UserOp) { u.CallGasLimit = big.NewInt(maxOpGas + 1) },
 		"no end time":          func(u *safe.UserOp) { u.ValidUntil = 0 },
@@ -157,5 +159,39 @@ func TestAccountConfig(t *testing.T) {
 	}
 	if _, err := New(Config{WalletKey: walletKey, Chains: map[string]ChainConfig{"optimism-sepolia": {RPCURL: "https://rpc.example.com", Account: "safe", BundlerURL: "https://b.example.com"}}}, &testHost{}); err == nil {
 		t.Error("a chain without the smart account contracts was accepted")
+	}
+}
+
+func TestBundlerChecksAndReceipts(t *testing.T) {
+	s, h, chain, bundler := accountService(t)
+	c := &caller{t: t, s: s, p: Principal{UserID: "u1", SessionID: "s1", StepUpFresh: true}}
+	owner, device, _ := c.createWallet("base-sepolia")
+	ownerAddr, _ := evm.ParseAddress(owner)
+	chain.SetBalance(safe.Address(ownerAddr), eth("1"))
+
+	if status, out := c.send(device, bob, "0.01"); status != 200 {
+		t.Fatalf("send: %d %v", status, out)
+	}
+	// The receipt fills in the transaction hash.
+	_, out := c.do("GET", "/wallet/transactions?chain=base-sepolia", nil)
+	tx := out["transactions"].([]any)[0].(map[string]any)
+	if tx["status"] != "sent" || tx["hash"] == nil || tx["userOpHash"] == nil || tx["explorerUrl"] == nil {
+		t.Fatalf("transaction: %v", tx)
+	}
+	if got := h.data["wallet_tx"][0]["hash"]; got != tx["hash"] {
+		t.Fatalf("the hash was not stored: %v", got)
+	}
+
+	// A bundler for another chain is refused before anything is signed.
+	s2, _ := newService(t, Config{Chains: map[string]ChainConfig{
+		"base-sepolia": {RPCURL: chain.URL, Account: "safe", BundlerURL: bundler.URL},
+	}})
+	s2.host.(*testHost).http = anviltest.HTTP{}
+	s2.chains["base-sepolia"] = evm.Chain{ID: 1, Key: "base-sepolia", SmartAccounts: true}
+	c2 := &caller{t: t, s: s2, p: c.p}
+	h2 := s2.host.(*testHost)
+	h2.data = h.data
+	if status, out := c2.do("POST", "/wallet/send", map[string]any{"chain": "base-sepolia", "to": bob, "value": "0.01"}); status != 502 || errCode(out) != "bundler_failed" {
+		t.Fatalf("wrong-chain bundler: %d %v", status, out)
 	}
 }

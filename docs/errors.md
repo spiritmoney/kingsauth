@@ -101,7 +101,7 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `insufficient_funds` | 400 | The balance does not cover the amount plus the most the fee can be. `balance` and `needed` say how much. | Add funds from a testnet faucet. |
 | `rpc_failed` | 502 | Your RPC did not answer as expected while the transaction was being built. | Check `rpcUrl`; try again. |
 | `broadcast_failed` | 502 | The chain refused the signed transaction, or your bundler refused the signed operation. The message says why. | Check the message; try again. |
-| `bundler_failed` | 502 | Your bundler did not answer, could not estimate the operation, or gave a gas estimate above the cap. The message says why. | Check `bundlerUrl` and that it serves EntryPoint v0.7; try again. |
+| `bundler_failed` | 502 | Your bundler did not answer, serves another chain or not the EntryPoint v0.7, could not estimate the operation, or gave a gas estimate above the cap. The message says why. | Check `bundlerUrl` and that it serves EntryPoint v0.7; try again. |
 | `account_unavailable` | 503 | The chain does not have the Safe contracts at their published addresses with their published code, so no smart account is deployed there. It is logged. | Check that `rpcUrl` points at the chain you meant. |
 | `signature_mismatch` | 500 | The signature did not recover to the wallet's address, so nothing was sent. It is logged. | Try again; report it if it repeats. |
 | `transaction_mismatch` | client | The server's transaction differs from what the person asked to send, so the device signed nothing. | Treat it as a warning sign; check your server. |

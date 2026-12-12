@@ -556,7 +556,7 @@ Needs `wallets` in your auth file, and a signed-in user. Most apps use [`kingsau
 
 ### GET /wallet/transactions?chain=...
 
-The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "kind", "to", "value", "status", "nonce", "hash", "explorerUrl", "createdAt" }] }`. `kind` is `native`, `token` (with `token` and `amount` in place of `value`) or `call` (with `function`). `status` is `signing`, `sent` or `failed`.
+The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "kind", "to", "value", "status", "nonce", "hash", "explorerUrl", "createdAt" }] }`. `kind` is `native`, `token` (with `token` and `amount` in place of `value`) or `call` (with `function`). `status` is `signing`, `sent` or `failed`. Sends from a smart account also carry `userOpHash`; listing asks your bundler for the receipts of up to five sends that have no `hash` yet, fills it in, and marks one `failed` if its operation reverted.
 
 ### GET /wallet/balance?chain=...
 

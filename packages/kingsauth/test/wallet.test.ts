@@ -360,6 +360,9 @@ test("wallets: a smart account through the developer's bundler", async () => {
     const call = JSON.parse(String(init?.body));
     const answer = (result: unknown) => Response.json({ jsonrpc: "2.0", id: call.id, result });
     if (String(input) === bundlerUrl) {
+      if (call.method === "eth_chainId") return answer("0x14a34");
+      if (call.method === "eth_supportedEntryPoints") return answer(["0x0000000071727De22E5E9d8BAf0edAc6f37da032"]);
+      if (call.method === "eth_getUserOperationReceipt") return answer({ success: true, receipt: { transactionHash: "0x" + "cd".repeat(32) } });
       if (call.method === "eth_estimateUserOperationGas") return answer({ preVerificationGas: "0xc350", verificationGasLimit: "0x7a120", callGasLimit: "0x30d40" });
       if (call.method === "eth_sendUserOperation") { ops.push(call.params[0]); return answer("0x" + "ab".repeat(32)); }
       throw new Error(`unexpected bundler call ${call.method}`);
@@ -392,6 +395,8 @@ test("wallets: a smart account through the developer's bundler", async () => {
   assert.equal(ops.length, 1);
   assert.equal(ops[0].sender, wallet.address);
   assert.equal(ops[0].factory, "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67");
+  const listed = (await phone.wallet.transactions({ chain: "base-sepolia" })).transactions as any[];
+  assert.equal(listed[0].hash, "0x" + "cd".repeat(32), "the receipt's transaction hash is recorded");
 
   // A server that changes the call, or deploys another account, is caught.
   for (const change of [
