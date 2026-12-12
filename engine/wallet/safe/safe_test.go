@@ -70,7 +70,7 @@ func TestDeployOnFirstSendThenSendAgain(t *testing.T) {
 		t.Fatal("the account exists before its first operation")
 	}
 	c.SetBalance(account, new(big.Int).Mul(big.NewInt(1e18), big.NewInt(1)))
-	to, _ := evm.ParseAddress("0x00000000000000000000000000000000000bEEF1")
+	_, to := newOwner(t) // fresh addresses: on a fork, fixed ones may hold coin
 	amount := big.NewInt(1e15)
 
 	op := newOp(owner, 0, []safe.Call{{To: to, Value: amount}}, true)
@@ -108,7 +108,7 @@ func TestDeployOnFirstSendThenSendAgain(t *testing.T) {
 	}
 
 	// Second send: no factory, a batch of two through MultiSendCallOnly.
-	to2, _ := evm.ParseAddress("0x00000000000000000000000000000000000bEEF2")
+	_, to2 := newOwner(t)
 	op2 := newOp(owner, 1, []safe.Call{{To: to, Value: amount}, {To: to2, Value: amount}}, false)
 	sign(key, op2, c.ID)
 	if _, ok := c.SendOps(op2); !ok {
@@ -174,7 +174,7 @@ func TestSessionKeyThroughAllowanceModule(t *testing.T) {
 		t.Fatalf("delegate float %s", c.Balance(delegate))
 	}
 
-	to, _ := evm.ParseAddress("0x00000000000000000000000000000000000bEEF3")
+	_, to := newOwner(t)
 	var native [20]byte
 	if !c.SendAs(delegate, module, safe.AllowanceTransfer(account, native, to, delegate, big.NewInt(2e16))) {
 		t.Fatal("a send within the allowance failed")

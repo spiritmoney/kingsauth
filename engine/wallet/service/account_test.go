@@ -54,7 +54,11 @@ func TestSmartAccountSends(t *testing.T) {
 		}
 	}
 
-	// First send deploys the account in the same operation.
+	// First send deploys the account in the same operation. On a fork bob
+	// may already hold coin, so balances are compared with this.
+	bobAddr, _ := evm.ParseAddress(bob)
+	bobBefore := chain.Balance(bobAddr)
+	gained := func() *big.Int { return new(big.Int).Sub(chain.Balance(bobAddr), bobBefore) }
 	status, out := c.send(device, bob, "0.01")
 	if status != 200 || out["userOpHash"] == nil {
 		t.Fatalf("first send: %d %v %v", status, out, h.logs)
@@ -62,9 +66,8 @@ func TestSmartAccountSends(t *testing.T) {
 	if len(chain.Code(account)) == 0 {
 		t.Fatal("the account was not deployed by the first send")
 	}
-	bobAddr, _ := evm.ParseAddress(bob)
-	if chain.Balance(bobAddr).Cmp(eth("0.01")) != 0 {
-		t.Fatalf("bob has %s", chain.Balance(bobAddr))
+	if gained().Cmp(eth("0.01")) != 0 {
+		t.Fatalf("bob got %s", gained())
 	}
 	if len(bundler.Sent) != 1 || bundler.Sent[0].Factory == "" {
 		t.Fatalf("the first operation did not carry the factory: %+v", bundler.Sent)
@@ -81,8 +84,8 @@ func TestSmartAccountSends(t *testing.T) {
 	if bundler.Sent[1].Factory != "" || bundler.Sent[1].Nonce != "0x1" {
 		t.Fatalf("second operation: %+v", bundler.Sent[1])
 	}
-	if chain.Balance(bobAddr).Cmp(eth("0.03")) != 0 {
-		t.Fatalf("bob has %s", chain.Balance(bobAddr))
+	if gained().Cmp(eth("0.03")) != 0 {
+		t.Fatalf("bob got %s", gained())
 	}
 
 	// The balance route reads the account.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -108,13 +109,14 @@ func TestSessionKeys(t *testing.T) {
 	}
 
 	// Sends without the device, within the limit.
+	bobBefore := chain.Balance(mustAddr(bob))
 	c.p.StepUpFresh = false
 	status, out = c.do("POST", "/wallet/session/send", map[string]any{"sessionId": id, "to": bob, "value": "0.02"})
 	if status != 200 || out["hash"] == nil {
 		t.Fatalf("session send: %d %v %v", status, out, h.logs)
 	}
-	if chain.Balance(mustAddr(bob)).Cmp(eth("0.02")) != 0 {
-		t.Fatalf("bob has %s", chain.Balance(mustAddr(bob)))
+	if got := new(big.Int).Sub(chain.Balance(mustAddr(bob)), bobBefore); got.Cmp(eth("0.02")) != 0 {
+		t.Fatalf("bob got %s", got)
 	}
 	if status, out := c.do("POST", "/wallet/session/send", map[string]any{"sessionId": id, "to": bob, "value": "0.04"}); status != 403 || errCode(out) != "session_limit_reached" || out["remaining"] != "0.03" {
 		t.Fatalf("over the limit: %d %v", status, out)
