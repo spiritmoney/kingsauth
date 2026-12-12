@@ -95,6 +95,15 @@ func (s *Share) String() string {
 	return fmt.Sprintf("mpc.Share{%s, %s}", s.party, evm.ChecksumAddress(s.Address()))
 }
 
+// Zeroize overwrites the share's secret values in memory. The share is
+// unusable afterwards. Best effort: copies the Go runtime made earlier
+// cannot be reached.
+func (s *Share) Zeroize() {
+	if s != nil {
+		s.key.Zeroize()
+	}
+}
+
 // MarshalBinary encodes the share for storage. The result is secret: the
 // caller must encrypt it before it leaves memory.
 func (s *Share) MarshalBinary() ([]byte, error) {

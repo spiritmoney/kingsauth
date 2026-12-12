@@ -104,6 +104,10 @@ Errors are `KingsAuthError` with a stable `code`, listed in [errors.md](errors.m
 
 The client never sends the passphrase, the PRF output or an unsealed backup piece to your server.
 
+### While a wallet is made
+
+For the few seconds a wallet is made or recovered, the device runs both its own piece and the backup piece. KingsAuth keeps that moment short: the passkey is asked, or the passphrase turned into a key, before it starts, and the backup piece is sealed and wiped the moment it exists. So with a passkey backup the person sees the passkey prompt first, then the wallet is made.
+
 ### The device piece
 
 In a browser the device piece is kept in IndexedDB, sealed with an AES key the browser marks as not readable by scripts. Clearing site data removes it; the person then recovers with their backup. Pass `storage` to `createClient` to keep it elsewhere, for example in a native app's secure storage. `memoryStorage()` keeps it in memory only, for tests.

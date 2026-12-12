@@ -282,3 +282,24 @@ test("wallets: rotating the wallet key", async () => {
   const stale = server(db, fetch, { walletKey });
   assert.deepEqual(await stale.rotateWalletKey(), { wallets: 1, resealed: 0, current: 0, failed: 1 });
 });
+
+// The device holds the backup piece only for the moment it takes to seal
+// it: the passkey is asked and the passphrase key derived before the run
+// starts, and the piece's bytes are wiped once sealed.
+test("wallets: the backup is ready to seal before the key is made", async () => {
+  const { fetch } = fakeChain();
+  const auth = server(memoryAdapter(), fetch);
+  const cookie = await signUp(auth, "ada@example.com");
+  const calls: string[] = [];
+  const watched = { handler: (r: Request) => { calls.push(new URL(r.url).pathname); return auth.handler(r); } } as ReturnType<typeof kingsAuth>;
+  // No passkeys in Node: asking for one fails before any wallet request.
+  await assert.rejects(device(watched, cookie).wallet.create({ chain: "base-sepolia", backup: { kind: "prf" } }));
+  assert.deepEqual(calls.filter((c) => c.includes("/wallet")), []);
+
+  const { prepareFileSeal, openFile } = await import("../src/client/backup.ts");
+  const seal = await prepareFileSeal("a long backup passphrase", "base-sepolia");
+  const piece = new TextEncoder().encode("c2VjcmV0IHBpZWNl");
+  const file = await seal(piece, "0x00000000000000000000000000000000000000a1");
+  assert.ok(piece.every((b) => b === 0), "the piece was wiped once sealed");
+  assert.equal(await openFile(file, "a long backup passphrase"), "c2VjcmV0IHBpZWNl");
+});

@@ -71,16 +71,49 @@ export interface PRFBlob {
   ciphertext: string;
 }
 
-export async function sealToFile(share: string, passphrase: string, chain: string, address: string): Promise<BackupFile> {
+/**
+ * Seals backup pieces with a key made before the piece exists, so the slow
+ * part (600,000 PBKDF2 rounds, or a passkey prompt) is over before the
+ * device holds two pieces. The piece arrives as bytes and is wiped as soon
+ * as it is sealed.
+ */
+export type BackupSealer<T> = (share: Uint8Array, address: string) => Promise<T>;
+
+export async function prepareFileSeal(passphrase: string, chain: string): Promise<BackupSealer<BackupFile>> {
   const salt = random(16);
-  const iv = random(12);
   const key = await aesKeyFromPassphrase(passphrase, salt, PBKDF2_ITERATIONS);
-  const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: aad(chain, address) }, key, enc.encode(share)));
-  return {
-    kingsauth: "wallet-backup", v: 1, chain, address,
-    kdf: { name: "PBKDF2-SHA256", iterations: PBKDF2_ITERATIONS, salt: b64(salt) },
-    iv: b64(iv), ciphertext: b64(ct),
+  return async (share, address) => {
+    const iv = random(12);
+    try {
+      const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: aad(chain, address) }, key, share as Uint8Array<ArrayBuffer>));
+      return {
+        kingsauth: "wallet-backup", v: 1, chain, address,
+        kdf: { name: "PBKDF2-SHA256", iterations: PBKDF2_ITERATIONS, salt: b64(salt) },
+        iv: b64(iv), ciphertext: b64(ct),
+      };
+    } finally {
+      share.fill(0);
+    }
   };
+}
+
+export async function preparePRFSeal(secret: Uint8Array<ArrayBuffer>, chain: string, prfSalt: Uint8Array<ArrayBuffer>, credentialId?: string): Promise<BackupSealer<PRFBlob>> {
+  if (secret.length < 32) throw new Error("the PRF output must be at least 32 bytes");
+  const hkdfSalt = random(16);
+  const key = await aesKeyFromPRF(secret, hkdfSalt);
+  return async (share, address) => {
+    const iv = random(12);
+    try {
+      const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: aad(chain, address) }, key, share as Uint8Array<ArrayBuffer>));
+      return { v: 1, kind: "prf", chain, address, credentialId, prfSalt: b64(prfSalt), hkdfSalt: b64(hkdfSalt), iv: b64(iv), ciphertext: b64(ct) };
+    } finally {
+      share.fill(0);
+    }
+  };
+}
+
+export async function sealToFile(share: string, passphrase: string, chain: string, address: string): Promise<BackupFile> {
+  return (await prepareFileSeal(passphrase, chain))(enc.encode(share), address);
 }
 
 export async function openFile(file: BackupFile, passphrase: string): Promise<string> {
@@ -94,12 +127,7 @@ export async function openFile(file: BackupFile, passphrase: string): Promise<st
 }
 
 export async function sealWithPRF(share: string, secret: Uint8Array<ArrayBuffer>, chain: string, address: string, prfSalt: Uint8Array<ArrayBuffer>, credentialId?: string): Promise<PRFBlob> {
-  if (secret.length < 32) throw new Error("the PRF output must be at least 32 bytes");
-  const hkdfSalt = random(16);
-  const iv = random(12);
-  const key = await aesKeyFromPRF(secret, hkdfSalt);
-  const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: aad(chain, address) }, key, enc.encode(share)));
-  return { v: 1, kind: "prf", chain, address, credentialId, prfSalt: b64(prfSalt), hkdfSalt: b64(hkdfSalt), iv: b64(iv), ciphertext: b64(ct) };
+  return (await preparePRFSeal(secret, chain, prfSalt, credentialId))(enc.encode(share), address);
 }
 
 export async function openPRF(blob: PRFBlob, secret: Uint8Array<ArrayBuffer>): Promise<string> {

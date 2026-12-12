@@ -300,6 +300,23 @@ func (r *Run) Close() {
 	}
 }
 
+// Wipe closes the run and zeroizes every share it made and every share it
+// was started with. For the client, which is done with them once the
+// device share is stored and the backup sealed. inputs are the shares the
+// run was started with.
+func (r *Run) Wipe(inputs ...*Share) {
+	r.Close()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for p, s := range r.shares {
+		s.Zeroize()
+		delete(r.shares, p)
+	}
+	for _, s := range inputs {
+		s.Zeroize()
+	}
+}
+
 // Shares returns the new shares made by this side's parties (keygen and
 // reshare), once Done.
 func (r *Run) Shares() map[Party]*Share {

@@ -69,7 +69,7 @@ Phase 1 gate: the agent half passed in 58 seconds. The person half has not been 
 2. Close Phase 0 gate 2: `cd engine && go run ./cmd/testnet-send -rpc <Base Sepolia RPC>`, fund the printed address, run again, put the explorer link in `docs/phase-0/report.md`.
 3. Hand `docs/phase-2/audit-scope.md` to the external auditors. Mainnets wait for the audit.
 4. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
-7. Decide where the backup party runs during wallet creation and recovery (today the device holds device and backup for a moment). Wait for the auditors' view.
+7. Decide where the backup party runs during wallet creation and recovery. The window is narrowed (sealing ready before the run, bytes wiped, shares zeroized on close); what is left is in the threat model. Wait for the auditors' view.
 8. Contract calls from wallets (today plain transfers only), and wallets that facilitate Espees transactions once the Espees network's testnet is available.
 9. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer small hand-written code over large standard packages.
 

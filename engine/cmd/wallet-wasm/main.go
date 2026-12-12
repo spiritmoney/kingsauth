@@ -10,8 +10,8 @@
 //	startRun(planJSON, localJSON) -> { id } | { error }
 //	deliver(id, messagesJSON) -> "" | error message
 //	wait(id, ms) -> Promise<{ messages, done, error? }>
-//	result(id) -> { shares: { device?, backup? }, signature?, address } | { error }
-//	close(id)
+//	result(id) -> { shares: { device? }, backup?: Uint8Array, signature?, address } | { error }
+//	close(id)  (also wipes every share the run made or was given)
 //	shareInfo(share) -> { party, address } | { error }
 //	txSigningHash(txJSON) -> { digest } | { error }
 //	chains() -> [{ key, name, id, symbol, testnet, explorer }]
@@ -108,13 +108,20 @@ func create(_ js.Value, args []js.Value) any {
 
 // ----- client parties -----
 
+// A client run, with the shares it was started with, so close() can wipe
+// them.
+type clientRun struct {
+	*mpc.Run
+	inputs []*mpc.Share
+}
+
 var (
 	runsMu sync.Mutex
-	runs   = map[int]*mpc.Run{}
+	runs   = map[int]*clientRun{}
 	nextID = 1
 )
 
-func getRun(v js.Value) (*mpc.Run, error) {
+func getRun(v js.Value) (*clientRun, error) {
 	runsMu.Lock()
 	defer runsMu.Unlock()
 	r := runs[v.Int()]
@@ -193,7 +200,7 @@ func startRun(_ js.Value, args []js.Value) any {
 	runsMu.Lock()
 	id := nextID
 	nextID++
-	runs[id] = run
+	runs[id] = &clientRun{run, shares}
 	runsMu.Unlock()
 	return js.ValueOf(map[string]any{"id": id})
 }
@@ -247,20 +254,35 @@ func result(_ js.Value, args []js.Value) any {
 	}
 	out := map[string]any{}
 	shares := map[string]string{}
+	var backup []byte
 	for p, s := range r.Shares() {
 		b, err := s.MarshalBinary()
 		if err != nil {
 			return fail(err)
 		}
-		shares[p.String()] = base64.StdEncoding.EncodeToString(b)
-		clear(b)
 		out["address"] = evm.ChecksumAddress(s.Address())
+		if p == mpc.Backup {
+			// As bytes, so the client can wipe them once sealed; a
+			// JavaScript string cannot be wiped.
+			backup = make([]byte, base64.StdEncoding.EncodedLen(len(b)))
+			base64.StdEncoding.Encode(backup, b)
+		} else {
+			shares[p.String()] = base64.StdEncoding.EncodeToString(b)
+		}
+		clear(b)
 	}
 	out["shares"] = shares
 	if sig, err := r.Signature(); err == nil {
 		out["signature"] = map[string]any{"r": "0x" + sig.R.Text(16), "s": "0x" + sig.S.Text(16), "yParity": sig.YParity}
 	}
-	return toJS(out)
+	v := toJS(out)
+	if backup != nil {
+		arr := js.Global().Get("Uint8Array").New(len(backup))
+		js.CopyBytesToJS(arr, backup)
+		clear(backup)
+		v.(js.Value).Set("backup", arr)
+	}
+	return v
 }
 
 func closeRun(_ js.Value, args []js.Value) any {
@@ -269,7 +291,7 @@ func closeRun(_ js.Value, args []js.Value) any {
 	delete(runs, args[0].Int())
 	runsMu.Unlock()
 	if r != nil {
-		r.Close()
+		r.Wipe(r.inputs...) // the client is done with every share in it
 	}
 	return nil
 }

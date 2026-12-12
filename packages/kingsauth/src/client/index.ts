@@ -6,7 +6,7 @@ import "../../dist/wasm_exec.js";
 import checksums from "../../dist/checksums.js";
 import { startGo } from "../go.ts";
 import {
-  DEFAULT_PRF_SALT, MIN_PASSPHRASE, openFile, openPRF, prfFromPasskey, sealToFile, sealWithPRF, unb64,
+  DEFAULT_PRF_SALT, MIN_PASSPHRASE, openFile, openPRF, prfFromPasskey, prepareFileSeal, preparePRFSeal, unb64,
   type BackupFile, type PRFBlob,
 } from "./backup.ts";
 import { indexedDBStorage, memoryStorage, type WalletStorage } from "./storage.ts";
@@ -78,7 +78,7 @@ interface Party {
   startRun(plan: string, local: string): { id: number } | { error: string };
   deliver(id: number, messages: string): string;
   wait(id: number, ms: number): Promise<{ messages: unknown[]; done: boolean; error?: string }>;
-  result(id: number): { shares: Record<string, string>; address: string; signature?: unknown } | { error: string };
+  result(id: number): { shares: Record<string, string>; backup?: Uint8Array; address: string; signature?: unknown } | { error: string };
   close(id: number): void;
   shareInfo(share: string): { party: string; address: string } | { error: string };
   txSigningHash(tx: string): { digest: string } | { error: string };
@@ -215,20 +215,39 @@ export function createClient(options: ClientOptions = {}) {
     }
   }
 
-  async function sealBackup(backup: NewBackup, share: string, chain: string, address: string): Promise<{ kind: "prf" | "file"; blob?: string; file?: BackupFile }> {
-    if (backup.kind === "file") {
+  type Sealed = { kind: "prf" | "file"; blob?: string; file?: BackupFile };
+
+  /**
+   * Gets ready to seal a new backup before the run that makes it: the
+   * passphrase key is derived and the passkey asked here, so the device
+   * holds the backup piece only for the moment it takes to encrypt it.
+   */
+  async function prepareBackup(backup: NewBackup, chain: string): Promise<(share: Uint8Array, address: string) => Promise<Sealed>> {
+    if (backup?.kind === "file") {
       if ((backup.passphrase ?? "").length < MIN_PASSPHRASE) {
         throw new KingsAuthError("weak_passphrase", `Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
       }
-      return { kind: "file", file: await sealToFile(share, backup.passphrase, chain, address) };
+      const seal = await prepareFileSeal(backup.passphrase, chain);
+      return async (share, address) => ({ kind: "file", file: await seal(share, address) });
     }
-    if (backup.kind === "prf") {
+    if (backup?.kind === "prf") {
       let { secret, credentialId, salt } = backup;
       if (!secret) ({ secret, credentialId, salt } = await prfFromPasskey({ credentialId, salt }));
-      const blob = await sealWithPRF(share, secret, chain, address, salt ?? DEFAULT_PRF_SALT, credentialId);
-      return { kind: "prf", blob: JSON.stringify(blob) };
+      const seal = await preparePRFSeal(secret, chain, salt ?? DEFAULT_PRF_SALT, credentialId);
+      return async (share, address) => ({ kind: "prf", blob: JSON.stringify(await seal(share, address)) });
     }
     throw new KingsAuthError("bad_request", "backup.kind must be \"file\" or \"prf\".");
+  }
+
+  /** Seals the backup piece straight from the run's result and wipes it. */
+  async function sealResult(seal: (share: Uint8Array, address: string) => Promise<Sealed>, res: { backup?: Uint8Array; address: string }): Promise<Sealed> {
+    if (!res.backup) throw new KingsAuthError("run_failed", "The wallet step made no backup piece.");
+    try {
+      return await seal(res.backup, res.address);
+    } finally {
+      res.backup.fill(0);
+      delete res.backup;
+    }
   }
 
   async function openBackup(backup: ExistingBackup, stored: { kind: string; blob?: string | null }): Promise<string> {
@@ -260,14 +279,12 @@ export function createClient(options: ClientOptions = {}) {
      * the returned file to the person to keep.
      */
     async create({ chain, backup }: { chain: string; backup: NewBackup }): Promise<{ wallet: Wallet; backupFile?: BackupFile }> {
-      if (backup?.kind === "file" && (backup.passphrase ?? "").length < MIN_PASSPHRASE) {
-        throw new KingsAuthError("weak_passphrase", `Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
-      }
+      const seal = await prepareBackup(backup, chain);
       const start = await request<{ runId: string; plan: Plan }>("POST", "/wallet/create", { chain });
       if (start.plan?.op !== "keygen") throw new KingsAuthError("bad_plan", "The server sent an unexpected plan.");
       const res = await run(start.plan, { parties: ["device", "backup"] }, start.runId);
-      const { device, backup: backupShare } = res.shares;
-      const sealed = await sealBackup(backup, backupShare, chain, res.address);
+      const sealed = await sealResult(seal, res);
+      const device = res.shares.device;
       const key = shareKey(chain, res.address);
       await store().set(key, device);
       try {
@@ -329,9 +346,7 @@ export function createClient(options: ClientOptions = {}) {
      * Needs a fresh step-up.
      */
     async recover({ chain, backup, newBackup }: { chain: string; backup: ExistingBackup; newBackup: NewBackup }): Promise<{ wallet: Wallet; backupFile?: BackupFile }> {
-      if (newBackup?.kind === "file" && (newBackup.passphrase ?? "").length < MIN_PASSPHRASE) {
-        throw new KingsAuthError("weak_passphrase", `Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
-      }
+      const seal = await prepareBackup(newBackup, chain);
       const start = await request<{ runId: string; plan: Plan; backup: { kind: string; blob?: string | null } }>("POST", "/wallet/recover", { chain });
       const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
       if (start.plan?.op !== "reshare") {
@@ -352,7 +367,8 @@ export function createClient(options: ClientOptions = {}) {
         throw new KingsAuthError("backup_not_opened", "This backup belongs to another wallet.");
       }
       const res = await run(start.plan, { shares: [old], parties: ["device", "backup"] }, start.runId);
-      const sealed = await sealBackup(newBackup, res.shares.backup, chain, res.address);
+      old = "";
+      const sealed = await sealResult(seal, res);
       const key = shareKey(chain, res.address);
       const previous = await store().get(key);
       await store().set(key, res.shares.device);

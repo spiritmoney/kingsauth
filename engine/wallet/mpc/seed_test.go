@@ -140,3 +140,22 @@ func TestSeededRunsReplay(t *testing.T) {
 	}
 	again.Close()
 }
+
+// Wipe leaves no secret in the shares a run made or was given.
+func TestWipeZeroizesShares(t *testing.T) {
+	plan := newPlan(t, OpKeygen)
+	server, _ := StartKeygen(context.Background(), plan, App)
+	client, _ := StartKeygen(context.Background(), plan, Device, Backup)
+	pump(t, server, client)
+	shares := client.Shares()
+	server.Close()
+	client.Wipe()
+	for p, s := range shares {
+		if s.key.Xi.Sign() != 0 {
+			t.Fatalf("%s share still holds its secret", p)
+		}
+	}
+	if len(client.Shares()) != 0 {
+		t.Fatal("run still lists its shares")
+	}
+}

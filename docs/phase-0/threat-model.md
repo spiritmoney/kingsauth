@@ -103,7 +103,7 @@ The design must meet these rules before it ships.
 | A wallet key that may have leaked | Keys are versioned: each sealed value names the key that sealed it. The developer sets a new key with the old one as `KINGSAUTH_WALLET_KEY_PREVIOUS`; pieces are sealed again on use, and `npx kingsauth rotate-wallet-key` does the rest. A copy of the database taken before the rotation still opens with the old key, so a rotation protects against later copies, not earlier ones | Built and tested |
 | The server tricking the device into signing something else | The client rebuilds the signing hash from the transaction and checks chain, recipient, amount and that it is a plain transfer before its share signs | Built and tested |
 | Draining a wallet through a stolen session | Sends above a per-transaction limit or to a new recipient need step-up; a daily limit per wallet; the device share is still needed | Built and tested |
-| The device holding two shares during creation and recovery | The backup is sealed straight away and never reaches the server unsealed; running the backup party elsewhere is an open question for the audit | Open |
+| The device holding two shares during creation and recovery | The window is as short as the protocol allows: the passkey is asked and the passphrase key derived before the run starts; the backup piece leaves `wallet.wasm` as bytes, is sealed at once and the bytes are wiped; closing the run zeroizes every share it made or was given. The backup never reaches the server unsealed. What is left is below | Narrowed; open for the audit |
 | Wallet steps across several servers | A step in progress is kept in the database, sealed with `KINGSAUTH_WALLET_KEY` and bound to its run, user, session, kind and chain. It holds a seed from which the app's piece draws its randomness, so another process can rebuild the step by replaying the client's messages and checking it gives the same answers. Each answer is released only after a versioned update in the database, so the same seed never answers two different messages; finishing consumes the record. Steps last 3 minutes | Built and tested |
 | Share material in logs | Share types never print their contents | Built and tested |
 | Bugs in the protocol code | Pinned, checksum-verified libraries (DKLs23 and FROST); every signature checked by the engine's own code before use; testnets only until an external audit of the library and our integration | Library pinned; audit before real funds |
@@ -111,6 +111,16 @@ The design must meet these rules before it ships.
 | A wrong signature being broadcast | The engine recovers the sender of every signed transaction and refuses to return it unless it is the wallet itself | Built and tested |
 | Bugs in smart accounts | Audited account contracts; upgrades need a KingsAuth multisig and a 7-day timelock, and users can opt out | Phase 3 |
 | The wallet service misbehaving | It never holds keys or funds; it relays and sponsors only, and has a kill switch | Phase 3 |
+
+### What is left of the two-piece window
+
+During wallet creation the device runs both the device and the backup parties, so for the length of the run (about 2 to 3 seconds) and the sealing that follows (milliseconds) one device holds two pieces, which together are the whole key. During recovery it holds the old backup piece and the two new pieces, for the length of the reshare. Specifically:
+
+- Malware already running on the device at that moment, or a hostile browser extension with access to the page, could copy two pieces and move funds without the app. Nothing on the device can rule this out; it is the reason the backup party might run elsewhere.
+- The device piece is kept as text, and the old backup piece is opened as text during recovery. JavaScript text cannot be wiped, so copies stay in memory until the garbage collector reuses it. The new backup piece is bytes and is wiped; Go's copies are zeroized on close, as far as the Go runtime lets us reach them.
+- A crash dump or swapped-out memory taken during the window could hold both pieces.
+
+Ways to close it, for the auditors to weigh: run the backup party in a separate place (a second device the person owns, or a backup service that holds only sealed data and runs the party in an isolated worker); or make keys with device and app only and deal the backup piece by a reshare that never meets the device piece in one memory. Both change the recovery story, so they wait for the auditors' view.
 
 ## The engine file
 
@@ -123,6 +133,6 @@ The design must meet these rules before it ships.
 ## Open questions for the next revision
 
 - Whether to bind sessions to a device key now that passkeys ship.
-- Where the backup party should run during wallet creation and recovery (see the audit scope).
+- Where the backup party should run during wallet creation and recovery (see "What is left of the two-piece window").
 
 Settled since the first revision: rate limits are kept in the app's database (Phase 1), app shares are sealed with a separate wallet key the developer supplies (Phase 2), and that key can be rotated without losing app shares (Phase 3).
