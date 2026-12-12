@@ -48,7 +48,7 @@ Or pass it to `init` with `--db-url`, and `init` writes it for you.
 npx kingsauth migrate
 ```
 
-This creates KingsAuth's tables: `user`, `account`, `session`, `verification`, `audit_event`, `rate_limit`, `passkey`, `two_factor` and `backup_code`. Migrations are plain SQL files in `node_modules/kingsauth/migrations`, applied in order, each in its own transaction, and recorded in `kingsauth_migrations`. Running it again does nothing when everything is applied.
+This creates KingsAuth's tables: `user`, `account`, `session`, `verification`, `audit_event`, `rate_limit`, `passkey`, `two_factor`, `backup_code` and `account_reset`. Migrations are plain SQL files in `node_modules/kingsauth/migrations`, applied in order, each in its own transaction, and recorded in `kingsauth_migrations`. Running it again does nothing when everything is applied.
 
 If you manage your schema with Prisma, Drizzle or TypeORM, print KingsAuth's tables for your tool instead, and use the matching adapter in your auth file (see [config.md](config.md#database)):
 

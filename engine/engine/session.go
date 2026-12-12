@@ -146,6 +146,9 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 }
 
 func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row, status int, method string) Response {
+	if e.banned(user) {
+		return bannedResponse()
+	}
 	token, err := e.newToken()
 	if err != nil {
 		return e.storeError(err)
@@ -233,7 +236,7 @@ func (e *Engine) currentSession(ctx context.Context, req Request) (hostapi.Row, 
 		r := e.storeError(err)
 		return nil, nil, &r
 	}
-	if user == nil {
+	if user == nil || e.banned(user) {
 		return nil, nil, nil
 	}
 	return session, user, nil
@@ -260,6 +263,7 @@ func cookieValue(cookieHeader, name string) string {
 func publicUser(u hostapi.Row) map[string]any {
 	return map[string]any{
 		"id": u["id"], "email": u["email"], "name": u["name"], "emailVerified": u["emailVerified"],
+		"role": u["role"],
 	}
 }
 

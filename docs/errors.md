@@ -44,6 +44,10 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `already_linked` | 409 | The provider account is already connected to this account. | Nothing to do. |
 | `provider_already_linked` | 409 | Another account from this provider is already connected. | Disconnect it first with `/unlink`. |
 | `last_sign_in_method` | 400 | Disconnecting would leave no way to sign in. | Add a password, a passkey or another provider first. |
+| `forbidden` | 403 | An admin route was called by someone whose role is not in `admin.roles`. | Sign in as an admin, or give the role with `auth.setRole`. |
+| `user_banned` | 403 | The account is banned. | Tell the person their account is suspended and how to reach you. |
+| `cannot_ban_admin` | 400 | The user has an admin role. | Remove the role first with `auth.setRole(userId, null)`. |
+| `reset_pending` | 409 | An admin-assisted reset is already waiting for this account. | Wait for it, or cancel it first. |
 | `no_password` | 400 | Step-up with a password on an account that has none. | Use a code or a passkey. |
 | `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
@@ -63,6 +67,7 @@ These arrive as `?error=<code>` on your page.
 | `email_missing` | OAuth | The provider did not share an email address. | Ask for the email scope, or offer another way to sign in. |
 | `account_exists` | OAuth | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before; they can connect the provider afterwards. |
 | `account_in_use`, `already_linked`, `provider_already_linked` | Connecting an account | See the table above. | As above. |
+| `user_banned` | OAuth | The account is banned. | Tell the person their account is suspended. |
 | `link_session_changed` | Connecting an account | The browser came back from the provider signed out, or signed in as someone else. | Sign in and start again. |
 
 ## Start-up errors
@@ -80,6 +85,9 @@ kingsauth: secret is not set correctly. Set secret to at least 32 random charact
 | `trustedOrigins` | Empty. |
 | `email.mailer` | Email codes, magic links or email verification are on without a mailer. |
 | `passkey` | `rpId` is not your `baseURL`'s host or a parent domain of it, or `userVerification` is not `"required"` or `"preferred"`. |
+| `email.mailer` (admin) | `admin.enabled` is on without a mailer. People are emailed before an admin resets their account. |
+| `admin.roles` | A role name is empty. |
+| `admin.resetPage`, `admin.passwordResetPage` | Not a path on your site or a trusted origin. |
 | `twoFactor.page` | Not a path on your site or a trusted origin. |
 | `oauthProviders` | An `id` is not lowercase letters, digits and dashes, is repeated, a `clientId` is missing, an endpoint is not `https`, or `tokenAuth` is not supported. |
 | `database` | Missing. KingsAuth does not run without a database. |

@@ -41,6 +41,7 @@ export const auth = kingsAuth({
 | `magicLink.disableSignUp` | `false` | Links only sign in people who already have an account. |
 | `oauthProviders` | `[]` | Sign-in with OAuth 2.0 providers. See [OAuth providers](#oauth-providers). |
 | `passkey.enabled` | `false` | Sign-in with passkeys: a fingerprint, face or device PIN instead of a password. See [Passkeys](#passkeys). |
+| `admin.enabled` | `false` | The admin API. See [Admin](#admin). |
 | `twoFactor.enabled` | `false` | Lets people add a second step to signing in. See [Two-step verification](#two-step-verification). |
 
 Email codes, magic links and email verification need a mailer. KingsAuth refuses to start if one of them is on without `email.mailer`.
@@ -97,7 +98,9 @@ Email kinds and their data:
 | `magic-link` | Sign-in link | `url` |
 | `password-reset` | Reset link | `url` |
 | `existing-account` | Someone tried to sign up with an email that already has an account | none |
-| `security-notice` | Two-step verification was turned on or off, backup codes were replaced, or a sign-in account was connected or disconnected | `event`: `two_factor_enabled`, `two_factor_disabled`, `backup_codes_replaced`, `account_linked` or `account_unlinked` |
+| `security-notice` | Two-step verification was turned on or off, backup codes were replaced, a sign-in account was connected or disconnected, or an account reset was cancelled | `event`: `two_factor_enabled`, `two_factor_disabled`, `backup_codes_replaced`, `account_linked`, `account_unlinked` or `account_reset_cancelled` |
+| `account-reset` | An admin started a reset of the account | `url` (to cancel), `executeAt` (milliseconds) |
+| `account-reset-done` | The reset happened | `url` (to choose a new password, when passwords are on) |
 
 Templates replace any of `subject`, `text` and `html`:
 
@@ -258,6 +261,46 @@ if (body.twoFactorRequired) {
 
 Every route is in [routes.md](routes.md#two-step-verification).
 
+## Admin
+
+KingsAuth has an admin API and no admin screens: you build those. Who is an admin is up to you. Give a user a role on your server, and list the roles that count as admin:
+
+```js
+admin: { enabled: true },             // roles: ["admin"] by default
+// later, in a script or your own protected route:
+await auth.setRole(userId, "admin");  // null removes it
+```
+
+`role` is also on the user that `/session` returns, so your screens can show or hide admin pages. Admin routes check it on every request.
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns on the admin routes. Needs `email.mailer`. |
+| `roles` | `["admin"]` | The roles that count as admin. |
+| `resetWaitSeconds` | 86400 | How long an admin-assisted reset waits for the person to cancel it. It cannot be shorter than 24 hours. |
+| `resetPage` | `/account-reset` | Your page for cancelling a reset. The emailed link is `resetPage?token=...`, and your page sends the token to `POST /account-reset/cancel`. |
+| `passwordResetPage` | `/reset-password` | Where the new-password link points once a reset is done. |
+
+What admins can do:
+
+- List and find users, ban them (for a while or until unbanned) and unban them. A ban ends every session at once. Admins cannot be banned, so one admin cannot lock out the others.
+- See and end any user's sessions.
+- Read the audit log, newest first.
+- Reset an account for someone who lost their second step or their passkeys and has proved who they are to you some other way. Nothing happens for 24 hours. The person is emailed straight away and can cancel from that email or while signed in. When the wait is over, their two-step verification and passkeys are removed, every device is signed out, and they are emailed a link to choose a new password (or to sign in their usual way, when passwords are off).
+
+Reading needs an admin session. Every change also needs a fresh [step-up](routes.md#step-up) and is written to the audit log with the admin's id under `by`. Every route is in [routes.md](routes.md#admin).
+
+## Maintenance
+
+Some work is due at a time rather than asked for by a request, such as carrying out an admin-assisted reset once its wait is over. While your server runs, KingsAuth does this every hour, starting with the first request.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `maintenance.intervalSeconds` | 3600 | How often it runs. At least 60. |
+| `maintenance: false` | | Turns the timer off. |
+
+On platforms where servers do not stay up (serverless functions), set `maintenance: false` and call `auth.maintain()` from a scheduled job, once an hour. It is safe to run from several servers at once.
+
 ## Sessions and paths
 
 | Option | Default | What it does |
@@ -298,5 +341,7 @@ Create the tables with `npx kingsauth migrate`, or print them for your schema to
 | --- | --- |
 | `auth.handler(request)` | Takes a web `Request`, returns a `Response`. Mount it at `/api/auth/*`. |
 | `auth.getSession(headers)` | Returns `{ user, session }` for the request's cookie, or nulls. For your server code. |
+| `auth.setRole(userId, role)` | Gives a user a role such as `"admin"`, or removes it with `null`. See [Admin](#admin). |
+| `auth.maintain()` | Runs work that is due now. See [Maintenance](#maintenance). |
 | `auth.options` | `{ baseURL, trustedOrigins, basePath }`, without the secret. Read by `npx kingsauth doctor`. |
 | `toNodeHandler(auth.handler)` | From `kingsauth`: the same handler for Node's `http` module. |

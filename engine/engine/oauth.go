@@ -274,6 +274,10 @@ func (e *Engine) finishOAuth(ctx context.Context, req Request, p *OAuthProvider,
 		}
 		e.audit(ctx, rowString(user, "id"), "user.created", map[string]any{"method": "oauth:" + p.ID})
 	}
+	if e.banned(user) {
+		e.audit(ctx, rowString(user, "id"), "sign_in.banned", map[string]any{"method": "oauth:" + p.ID, "ip": clientIP(req)})
+		return fail("user_banned")
+	}
 	resp := e.signIn(ctx, req, user, "oauth:"+p.ID, data["callbackURL"])
 	resp.Cookies = append(resp.Cookies, clear)
 	return resp

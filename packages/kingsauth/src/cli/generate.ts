@@ -18,6 +18,7 @@ const relations: Record<string, { field: string; to: string }[]> = {
   passkey: [{ field: "userId", to: "user" }],
   two_factor: [{ field: "userId", to: "user" }],
   backup_code: [{ field: "userId", to: "user" }],
+  account_reset: [{ field: "userId", to: "user" }],
 };
 const uniques: Record<string, string[][]> = {
   user: [["email"]],
@@ -27,15 +28,18 @@ const uniques: Record<string, string[][]> = {
   passkey: [["credentialId"]],
   two_factor: [["userId"]],
   backup_code: [["codeHash"]],
+  account_reset: [["userId"], ["tokenHash"]],
 };
 const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account: [{ name: "account_user_id_idx", fields: ["userId"] }],
   session: [{ name: "session_user_id_idx", fields: ["userId"] }, { name: "session_expires_at_idx", fields: ["expiresAt"] }],
   verification: [{ name: "verification_identifier_idx", fields: ["identifier"] }, { name: "verification_expires_at_idx", fields: ["expiresAt"] }],
-  audit_event: [{ name: "audit_event_user_id_idx", fields: ["userId", "createdAt"] }],
+  user: [{ name: "user_created_at_idx", fields: ["createdAt"] }],
+  audit_event: [{ name: "audit_event_user_id_idx", fields: ["userId", "createdAt"] }, { name: "audit_event_created_at_idx", fields: ["createdAt"] }],
   rate_limit: [{ name: "rate_limit_expires_at_idx", fields: ["expiresAt"] }],
   passkey: [{ name: "passkey_user_id_idx", fields: ["userId"] }],
   backup_code: [{ name: "backup_code_user_id_idx", fields: ["userId"] }],
+  account_reset: [{ name: "account_reset_execute_at_idx", fields: ["executeAt"] }],
 };
 const defaults: Record<string, Record<string, string>> = {
   user: { name: "''", emailVerified: "false", createdAt: "now()", updatedAt: "now()" },
@@ -47,6 +51,7 @@ const defaults: Record<string, Record<string, string>> = {
   passkey: { counter: "0", name: "''", backedUp: "false", createdAt: "now()" },
   two_factor: { totpEnabled: "false", totpLastStep: "0", createdAt: "now()", updatedAt: "now()" },
   backup_code: { createdAt: "now()" },
+  account_reset: { reason: "''", createdAt: "now()" },
 };
 
 const pascal = (s: string) => s.replace(/(^|_)([a-z])/g, (_, __, c: string) => c.toUpperCase());

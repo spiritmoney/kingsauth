@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 
 export interface EngineInstance {
   handle(requestJSON: string): Promise<string>;
+  maintain(): Promise<string>;
 }
 
 export interface EngineModule {

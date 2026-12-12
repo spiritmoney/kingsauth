@@ -57,6 +57,10 @@ func (e *Engine) checkTwoFactorConfig() error {
 // user it stops short of a session and asks for the second step; callback
 // is where a redirect sign-in should land ("" answers with JSON).
 func (e *Engine) signIn(ctx context.Context, req Request, user hostapi.Row, method, callback string) Response {
+	if e.banned(user) {
+		e.audit(ctx, rowString(user, "id"), "sign_in.banned", map[string]any{"method": method, "ip": clientIP(req)})
+		return bannedResponse()
+	}
 	if e.cfg.TwoFactor.Enabled {
 		tf, err := e.twoFactorRow(ctx, rowString(user, "id"))
 		if err != nil {

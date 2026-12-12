@@ -55,6 +55,16 @@ func create(_ js.Value, args []js.Value) any {
 				return string(b), err
 			})
 		}),
+		"maintain": js.FuncOf(func(_ js.Value, _ []js.Value) any {
+			return newPromise(func() (any, error) {
+				rep, err := e.Maintain(context.Background())
+				if err != nil {
+					return nil, err
+				}
+				b, err := json.Marshal(rep)
+				return string(b), err
+			})
+		}),
 	})
 }
 

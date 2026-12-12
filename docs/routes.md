@@ -367,6 +367,70 @@ Signed in. Empty body. Answers `200 { "options": { ... } }` with this person's p
 
 Signed in. `{ "credential": credential.toJSON() }`. Answers like `/step-up`, or `400 invalid_passkey`.
 
+## Account reset
+
+For the person whose account an admin is resetting (see [Admin](#admin)).
+
+### GET /account-reset
+
+Signed in. `200 { "reset": { "executeAt": 1767312000000, "reason": "...", "createdAt": 1767225600000 } }`, or `{ "reset": null }` when none is waiting.
+
+### POST /account-reset/cancel
+
+`{ "token": "..." }` from the emailed link, with nobody signed in, or an empty body while signed in. Cancels the waiting reset: `200 { "status": "cancelled" }`, and the person is emailed. `400 invalid_token` for a link that is wrong or already used; `404 not_found` when a signed-in person has no reset waiting.
+
+## Admin
+
+Needs `admin.enabled`, and a signed-in user whose `role` is one of `admin.roles` (`403 forbidden` otherwise). Every `POST` also needs a fresh [step-up](#step-up) (`403 step_up_required`) and is written to the audit log with the admin's id as `by`.
+
+### GET /admin/users?limit=50&offset=0&email=...&id=...
+
+Newest first. `email` and `id` find one person. `limit` is 1 to 1000.
+
+```json
+200 { "users": [{ "id": "...", "email": "ada@example.com", "name": "Ada", "emailVerified": true, "image": null, "role": null, "createdAt": 1767225600000, "updatedAt": 1767225600000, "bannedAt": null, "banReason": null, "banExpiresAt": null }], "total": 1 }
+```
+
+### POST /admin/users/ban
+
+`{ "userId": "...", "reason": "spam", "durationSeconds": 86400 }`. `reason` (up to 500 characters) and `durationSeconds` are optional; with no duration the ban lasts until unbanned. Ends every session of that user. Answers `200 { "user": { ... } }`. A banned person who tries to sign in gets `403 user_banned`. `400 cannot_ban_admin` for a user with an admin role.
+
+### POST /admin/users/unban
+
+`{ "userId": "..." }`. Answers `200 { "user": { ... } }`.
+
+### POST /admin/users/reset
+
+`{ "userId": "...", "reason": "Lost phone; checked ID on a video call" }`. Starts an admin-assisted reset: nothing changes for 24 hours (`admin.resetWaitSeconds`), and the person is emailed a link to cancel. When the wait is over, their two-step verification and passkeys are removed, every session ends, and they are emailed a link to set a new password.
+
+```json
+200 { "reset": { "id": "...", "userId": "...", "executeAt": 1767312000000 } }
+```
+
+`409 reset_pending` when one is already waiting.
+
+### POST /admin/users/reset/cancel
+
+`{ "userId": "..." }`. Answers `200 { "status": "cancelled" }`, or `404 not_found`.
+
+### GET /admin/sessions?userId=...
+
+The user's live sessions, shaped like [`GET /sessions`](#get-sessions) without `current`.
+
+### POST /admin/sessions/revoke
+
+`{ "sessionId": "..." }` ends one session; `{ "userId": "..." }` ends all of that user's sessions. Answers `200 { "status": "revoked", "count": 1 }`.
+
+### GET /admin/audit?userId=...&type=...&before=...&limit=100
+
+The audit log, newest first. All filters are optional. For the next page, pass the last event's `createdAt` as `before`.
+
+```json
+200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
+```
+
+Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled` and `admin.reset_completed`.
+
 ## OAuth
 
 Needs `oauthProviders`. `{id}` is the provider's `id`.

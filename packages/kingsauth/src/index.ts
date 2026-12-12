@@ -60,6 +60,18 @@ export interface KingsAuthConfig {
   twoFactor?: { enabled: boolean; issuer?: string; page?: string };
   /** How long a sign-in or POST /step-up counts as fresh for sensitive actions. Default 600. */
   stepUpSeconds?: number;
+  /**
+   * The admin API (no screens). Admins are users whose `role` is in
+   * `roles` (default ["admin"]); set it with `auth.setRole`. Needs a mailer.
+   */
+  admin?: { enabled: boolean; roles?: string[]; resetWaitSeconds?: number; resetPage?: string; passwordResetPage?: string };
+  /**
+   * Work that is due rather than asked for (admin-assisted resets, and
+   * cleaning up old data) runs every hour while the server is up. Set
+   * false on platforms without long-running servers and call
+   * `auth.maintain()` from a scheduled job instead.
+   */
+  maintenance?: { intervalSeconds?: number } | false;
   /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
   fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
@@ -91,6 +103,10 @@ export interface KingsAuth {
   options: { baseURL: string; trustedOrigins: string[]; basePath: string };
   /** Resolves the signed-in user from request headers, for server code. */
   getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
+  /** Runs work that is due now (see `maintenance`). Safe to call from several servers. */
+  maintain(): Promise<{ resetsDone: number }>;
+  /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
+  setRole(userId: string, role: string | null): Promise<void>;
 }
 
 // Socket addresses that toNodeHandler saw, keyed by the Request it built.
@@ -180,6 +196,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,
+      admin: config.admin ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
@@ -196,8 +213,32 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return socketAddresses.get(request) ?? "";
   }
 
+  async function maintain(): Promise<{ resetsDone: number }> {
+    const e = await ready();
+    return JSON.parse(await e.maintain());
+  }
+
+  // The hourly run starts with the first request, so importing auth.ts in
+  // a script or the CLI schedules nothing. unref() lets the process exit.
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function schedule() {
+    if (timer || config.maintenance === false) return;
+    const seconds = Math.max(60, config.maintenance?.intervalSeconds ?? 3600);
+    timer = setInterval(() => {
+      maintain().catch((err) => log("error", "maintenance failed", { error: String(err) }));
+    }, seconds * 1000);
+    timer.unref?.();
+  }
+
+  /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
+  async function setRole(userId: string, role: string | null): Promise<void> {
+    const updated = await db.update("user", { id: userId }, { role, updatedAt: Date.now() });
+    if (!updated) throw new Error(`kingsauth: no user with id ${userId}`);
+  }
+
   async function handler(request: Request): Promise<Response> {
     const e = await ready();
+    schedule();
     const headers: Record<string, string> = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
     const body = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
@@ -220,7 +261,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     basePath: config.basePath ?? "/api/auth",
   });
 
-  return { handler, getSession, options };
+  return { handler, getSession, maintain, setRole, options };
 }
 
 export { memoryAdapter } from "./memory.ts";
