@@ -84,6 +84,9 @@ func rowData(row hostapi.Row) map[string]string {
 			}
 		}
 	}
+	if out == nil { // stored data of "null" decodes to a nil map
+		out = map[string]string{}
+	}
 	return out
 }
 

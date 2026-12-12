@@ -5,7 +5,7 @@
 // Postgres stores (snake_case). Times travel through the engine as Unix
 // milliseconds and are stored as timestamptz.
 
-export type FieldType = "string" | "boolean" | "integer" | "timestamp" | "json";
+export type FieldType = "string" | "boolean" | "integer" | "bigint" | "timestamp" | "json";
 
 export interface Field {
   column: string;
@@ -80,6 +80,23 @@ export const schema: Record<string, Model> = {
       ipAddress: f("ip_address", "string", true),
       metadata: f("metadata", "json", true),
       createdAt: f("created_at", "timestamp"),
+    },
+  },
+  passkey: {
+    table: "passkey",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      credentialId: f("credential_id", "string"),
+      publicKey: f("public_key", "string"),
+      algorithm: f("algorithm", "integer"),
+      counter: f("counter", "bigint"),
+      transports: f("transports", "string", true),
+      name: f("name", "string"),
+      aaguid: f("aaguid", "string", true),
+      backedUp: f("backed_up", "boolean"),
+      createdAt: f("created_at", "timestamp"),
+      lastUsedAt: f("last_used_at", "timestamp", true),
     },
   },
   rate_limit: {

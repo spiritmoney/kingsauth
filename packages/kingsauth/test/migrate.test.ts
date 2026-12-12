@@ -6,7 +6,7 @@ import { schema } from "../src/schema.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
 
 const pgType: Record<string, string> = {
-  string: "text", boolean: "boolean", integer: "integer", timestamp: "timestamp with time zone", json: "jsonb",
+  string: "text", boolean: "boolean", integer: "integer", bigint: "bigint", timestamp: "timestamp with time zone", json: "jsonb",
 };
 
 test("migration files are numbered without gaps", () => {

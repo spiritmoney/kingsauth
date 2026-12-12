@@ -10,6 +10,8 @@ import { main } from "../src/cli/main.ts";
 import { detectFramework } from "../src/cli/init.ts";
 import { generateSchema } from "../src/cli/generate.ts";
 import { parseEnv } from "../src/cli/util.ts";
+import { listMigrations } from "../src/migrate.ts";
+import { schema } from "../src/schema.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -269,7 +271,7 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
     try {
       const r = await run(app({ ".env": `KINGSAUTH_SECRET=${secret}\nDATABASE_URL=${db.url}\nKINGSAUTH_URL=http://localhost:3000\n` }), "doctor");
       assert.equal(r.code, 1);
-      assert.match(r.text, /FAIL  migrations: 1 migration\(s\) not applied/);
+      assert.match(r.text, new RegExp(`FAIL  migrations: ${listMigrations().length} migration\\(s\\) not applied`));
       assert.match(r.text, /WARN  config: No auth file found/);
     } finally {
       await db.drop();
@@ -313,7 +315,7 @@ describe("generate", { skip: skipWithoutPostgres }, () => {
       const mod = await import(file);
       const { getTableName } = await import("drizzle-orm");
       const names = Object.values(mod).map((t: any) => getTableName(t)).sort();
-      assert.deepEqual(names, ["account", "audit_event", "kingsauth_migrations", "rate_limit", "session", "user", "verification"]);
+      assert.deepEqual(names, [...Object.values(schema).map((m) => m.table), "kingsauth_migrations"].sort());
     } finally {
       execFileSync("rm", ["-f", file]);
     }

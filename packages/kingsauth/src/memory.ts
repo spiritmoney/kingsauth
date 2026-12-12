@@ -1,15 +1,15 @@
 // An in-memory store for tests and the playground. KingsAuth refuses to use
 // it when NODE_ENV is "production"; real apps connect Postgres.
-import type { Row, StoreAdapter } from "./store.ts";
+import { maxPage, pageNumber, type Row, type StoreAdapter } from "./store.ts";
 import { fieldOf, modelOf } from "./schema.ts";
 
 const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || JSON.stringify(a) === JSON.stringify(b);
 const matches = (row: Row, where: Row) => Object.entries(where).every(([k, v]) => same(row[k], v));
 
-function check(model: string, where?: Row) {
+function check(model: string, where?: Row, allowEmpty = false) {
   const m = modelOf(model);
   if (where) {
-    if (Object.keys(where).length === 0) throw new Error("kingsauth: refusing a query with an empty where");
+    if (Object.keys(where).length === 0 && !allowEmpty) throw new Error("kingsauth: refusing a query with an empty where");
     for (const k of Object.keys(where)) fieldOf(m, k);
   }
   return m;
@@ -77,6 +77,23 @@ export function memoryAdapter(): StoreAdapter {
       const row = clean(m, { ...create, id, [field]: 1 });
       table(m).push(row);
       return { ...row };
+    },
+    async findMany(m, q) {
+      const model = check(m, q.where ?? {}, true);
+      if (q.before && fieldOf(model, q.before.field).type !== "timestamp") throw new Error(`kingsauth: ${q.before.field} is not a time field`);
+      const by = q.orderBy || "id";
+      fieldOf(model, by);
+      const cmp = (a: unknown, b: unknown) => (a === b ? 0 : a == null ? -1 : b == null ? 1 : (a as any) < (b as any) ? -1 : 1);
+      const rows = table(m)
+        .filter((x) => matches(x, q.where ?? {}))
+        .filter((x) => !q.before || (typeof x[q.before.field] === "number" && (x[q.before.field] as number) < q.before.millis))
+        .sort((a, b) => (cmp(a[by], b[by]) || cmp(a.id, b.id)) * (q.desc ? -1 : 1));
+      const offset = pageNumber(q.offset ?? 0, 0, Number.MAX_SAFE_INTEGER);
+      return rows.slice(offset, offset + pageNumber(q.limit, 1, maxPage)).map((r) => ({ ...r }));
+    },
+    async count(m, where = {}) {
+      check(m, where, true);
+      return table(m).filter((x) => matches(x, where)).length;
     },
     async deleteExpired(m, before) {
       check(m);

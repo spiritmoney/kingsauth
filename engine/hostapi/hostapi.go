@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -51,6 +51,38 @@ type Store interface {
 	// DeleteExpired removes every record of the model whose expiresAt is
 	// before the given time, and reports how many were removed.
 	DeleteExpired(ctx context.Context, model string, before time.Time) (int, error)
+
+	// FindMany returns the records matching the query, in order. Reads
+	// only, so an empty Where is allowed here: it lists the whole model,
+	// one page at a time. Added in 0.5.0.
+	FindMany(ctx context.Context, model string, q Query) ([]Row, error)
+
+	// Count reports how many records match. An empty Where counts all.
+	// Added in 0.5.0.
+	Count(ctx context.Context, model string, where Where) (int, error)
+}
+
+// MaxPage is the most records FindMany returns at once. Hosts cap Limit to it.
+const MaxPage = 1000
+
+// Query selects a page of records for FindMany.
+type Query struct {
+	Where Where `json:"where,omitempty"`
+	// Before, when set, also requires Before.Field (a time field) to be
+	// earlier than Before.Millis.
+	Before *Before `json:"before,omitempty"`
+	// OrderBy names a field; ties are broken by id. Empty means by id.
+	OrderBy string `json:"orderBy,omitempty"`
+	Desc    bool   `json:"desc,omitempty"`
+	// Limit is the page size, 1 to MaxPage. Offset skips that many records.
+	Limit  int `json:"limit"`
+	Offset int `json:"offset,omitempty"`
+}
+
+// Before is a "field < time" condition, with the time in Unix milliseconds.
+type Before struct {
+	Field  string `json:"field"`
+	Millis int64  `json:"millis"`
 }
 
 // HTTPRequest and HTTPResponse describe outbound calls, such as validating a

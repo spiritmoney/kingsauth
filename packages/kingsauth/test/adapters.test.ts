@@ -140,6 +140,30 @@ function contract(name: string, h: () => StoreAdapter, opts: { sql: boolean }) {
     assert.ok(await s.findOne("rate_limit", { id: b }));
   });
 
+  test(`${name}: findMany pages in order, filters and counts`, async () => {
+    const s = h();
+    const tag = "list_" + id();
+    for (let i = 0; i < 5; i++) {
+      await s.create("audit_event", { id: `${tag}_${i}`, type: tag, userId: i % 2 ? "odd" : null, createdAt: t0 + (5 - i) * 1000 });
+    }
+    const all = await s.findMany("audit_event", { where: { type: tag }, orderBy: "createdAt", desc: true, limit: 10 });
+    assert.deepEqual(all.map((r) => r.id), [0, 1, 2, 3, 4].map((i) => `${tag}_${i}`));
+    const page = await s.findMany("audit_event", { where: { type: tag }, orderBy: "createdAt", limit: 2, offset: 1 });
+    assert.deepEqual(page.map((r) => r.id), [`${tag}_3`, `${tag}_2`]);
+    const old = await s.findMany("audit_event", { where: { type: tag }, before: { field: "createdAt", millis: t0 + 3000 }, limit: 10 });
+    assert.deepEqual(old.map((r) => r.id).sort(), [`${tag}_3`, `${tag}_4`]);
+    assert.equal((await s.findMany("audit_event", { where: { type: tag, userId: null }, limit: 10 })).length, 3);
+    assert.equal(await s.count("audit_event", { type: tag }), 5);
+    assert.equal(await s.count("audit_event", { type: tag, userId: "odd" }), 2);
+    assert.ok(await s.count("audit_event") >= 5, "an empty where counts everything");
+    assert.equal((await s.findMany("audit_event", { limit: 1 })).length, 1, "an empty where lists everything");
+    // Hostile paging values are clamped, never passed through.
+    assert.equal((await s.findMany("audit_event", { where: { type: tag }, limit: -5, offset: -1 })).length, 1);
+    assert.equal((await s.findMany("audit_event", { where: { type: tag }, limit: "2; select 1" as any })).length, 1);
+    await assert.rejects(s.findMany("audit_event", { where: {}, orderBy: 'id" desc; --', limit: 1 }), /unknown field/);
+    await assert.rejects(s.findMany("audit_event", { before: { field: "type", millis: 1 }, limit: 1 }), /not a time field/);
+  });
+
   if (opts.sql) {
     test(`${name}: database rules hold`, async () => {
       const s = h();

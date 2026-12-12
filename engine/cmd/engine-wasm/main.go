@@ -219,6 +219,26 @@ func (h *jsHost) DeleteExpired(_ context.Context, model string, before time.Time
 	return v.Int(), nil
 }
 
+func (h *jsHost) FindMany(_ context.Context, model string, q hostapi.Query) ([]hostapi.Row, error) {
+	v, err := h.call("findMany", model, toJSON(q))
+	if err != nil {
+		return nil, err
+	}
+	var rows []hostapi.Row
+	if err := json.Unmarshal([]byte(v.String()), &rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (h *jsHost) Count(_ context.Context, model string, where hostapi.Where) (int, error) {
+	v, err := h.call("count", model, toJSON(where))
+	if err != nil {
+		return 0, err
+	}
+	return v.Int(), nil
+}
+
 func (h *jsHost) Now() time.Time {
 	return time.UnixMilli(int64(h.obj.Call("now").Float()))
 }

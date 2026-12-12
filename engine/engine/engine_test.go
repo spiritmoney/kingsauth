@@ -7,6 +7,8 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -166,6 +168,64 @@ func (h *fakeHost) Increment(_ context.Context, m, id, field string, create host
 	}
 	h.data[m] = append(h.data[m], c)
 	return c, nil
+}
+
+func (h *fakeHost) FindMany(_ context.Context, m string, q hostapi.Query) ([]hostapi.Row, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []hostapi.Row
+	for _, r := range h.data[m] {
+		if !matches(r, q.Where) {
+			continue
+		}
+		if q.Before != nil {
+			t, ok := r[q.Before.Field].(float64)
+			if !ok || t >= float64(q.Before.Millis) {
+				continue
+			}
+		}
+		c := hostapi.Row{}
+		for k, v := range r {
+			c[k] = v
+		}
+		out = append(out, c)
+	}
+	key := func(r hostapi.Row) string {
+		if q.OrderBy == "" {
+			return fmt.Sprint(r["id"])
+		}
+		if f, ok := r[q.OrderBy].(float64); ok {
+			return fmt.Sprintf("%020.0f|%v", f, r["id"])
+		}
+		return fmt.Sprintf("%v|%v", r[q.OrderBy], r["id"])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if q.Desc {
+			return key(out[i]) > key(out[j])
+		}
+		return key(out[i]) < key(out[j])
+	})
+	if q.Offset >= len(out) {
+		return nil, nil
+	}
+	out = out[q.Offset:]
+	limit := min(max(q.Limit, 1), hostapi.MaxPage)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (h *fakeHost) Count(_ context.Context, m string, w hostapi.Where) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.data[m] {
+		if matches(r, w) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (h *fakeHost) DeleteExpired(_ context.Context, m string, before time.Time) (int, error) {

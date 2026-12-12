@@ -176,6 +176,74 @@ Emails a link to `redirectTo?token=...`, a page on your site (`/reset-password` 
 | `400 weak_password`, `400 breached_password` | The password was refused. The token still works, so they can try again. |
 | `400 invalid_token` | The link was used, has expired, or is not right. |
 
+## Passkeys
+
+Needs `passkey.enabled`. The `options` these routes return are in the JSON form browsers read with `PublicKeyCredential.parseCreationOptionsFromJSON` and `parseRequestOptionsFromJSON`. Send `credential` back exactly as `credential.toJSON()` gives it. See [config.md](config.md#passkeys) for a short example.
+
+### POST /passkey/register/options
+
+Signed in. Starts adding a passkey to the signed-in account. Empty body.
+
+```json
+200 { "options": { "challenge": "...", "rp": { "id": "app.example.com", "name": "My App" }, "user": { "id": "...", "name": "ada@example.com", "displayName": "Ada" }, "pubKeyCredParams": [ ... ], "excludeCredentials": [ ... ], ... } }
+```
+
+The challenge lasts 5 minutes and works once. `401 unauthorized` when nobody is signed in, `400 passkey_limit` when the account already has 25 passkeys.
+
+### POST /passkey/register/verify
+
+Signed in.
+
+```json
+{ "credential": { "id": "...", "rawId": "...", "type": "public-key", "response": { "clientDataJSON": "...", "attestationObject": "...", "transports": ["internal"] } }, "name": "MacBook" }
+```
+
+`name` is optional (up to 100 characters; `Passkey` if left out).
+
+| Answer | When |
+| --- | --- |
+| `200 { "passkey": { "id", "name", "createdAt", "lastUsedAt", "backedUp", "transports" } }` | Added. |
+| `400 invalid_passkey` | The passkey did not check out, or the challenge expired or was used. |
+| `409 passkey_exists` | This passkey is already registered. |
+
+### POST /passkey/authenticate/options
+
+Starts a passkey sign-in. Empty body. Nobody needs to be signed in, and no email is needed: the passkey says who it belongs to.
+
+```json
+200 { "options": { "challenge": "...", "rpId": "app.example.com", "timeout": 300000, "userVerification": "required", "allowCredentials": [] } }
+```
+
+### POST /passkey/authenticate/verify
+
+```json
+{ "credential": { "id": "...", "rawId": "...", "type": "public-key", "response": { "clientDataJSON": "...", "authenticatorData": "...", "signature": "...", "userHandle": "..." } } }
+```
+
+| Answer | When |
+| --- | --- |
+| `200 { "user": { ... } }` and a session cookie | Signed in. |
+| `400 invalid_passkey` | The signature, origin, challenge, user verification or counter did not check out. The server log says which. |
+| `400 unknown_passkey` | This passkey is not registered here, or was removed. |
+
+### GET /passkeys
+
+Signed in. Lists the account's passkeys, oldest first. Public keys are never returned.
+
+```json
+200 { "passkeys": [{ "id": "...", "name": "MacBook", "createdAt": 1767225600000, "lastUsedAt": 1767312000000, "backedUp": true, "transports": ["internal", "hybrid"] }] }
+```
+
+`backedUp` is true for passkeys the device syncs, for example through the person's cloud account.
+
+### POST /passkey/rename
+
+Signed in. `{ "id": "...", "name": "Work laptop" }`. Answers `200 { "passkey": { ... } }`, or `404 not_found` for a passkey that is not this account's.
+
+### POST /passkey/delete
+
+Signed in. `{ "id": "..." }`. Answers `200 { "status": "deleted" }`, or `404 not_found` for a passkey that is not this account's.
+
 ## OAuth
 
 Needs `oauthProviders`. `{id}` is the provider's `id`.

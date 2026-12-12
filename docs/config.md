@@ -40,6 +40,7 @@ export const auth = kingsAuth({
 | `magicLink.enabled` | `false` | Sign-in with a link sent by email. A link lasts 15 minutes and works once. |
 | `magicLink.disableSignUp` | `false` | Links only sign in people who already have an account. |
 | `oauthProviders` | `[]` | Sign-in with OAuth 2.0 providers. See [OAuth providers](#oauth-providers). |
+| `passkey.enabled` | `false` | Sign-in with passkeys: a fingerprint, face or device PIN instead of a password. See [Passkeys](#passkeys). |
 
 Email codes, magic links and email verification need a mailer. KingsAuth refuses to start if one of them is on without `email.mailer`.
 
@@ -187,6 +188,35 @@ How accounts are matched:
 - The provider's access token is used once to read the profile and is not stored.
 
 KingsChat sign-in will be added the same way, as configuration, once its endpoints are published for KingsAuth.
+
+## Passkeys
+
+A passkey is a key pair made by the person's device. The private key never leaves the device; KingsAuth keeps only the public key and checks a fresh signature at every sign-in, so there is nothing to steal from your database or to type into a fake site.
+
+```js
+passkey: { enabled: true },
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns on the passkey routes. |
+| `rpId` | your `baseURL`'s host | The domain passkeys belong to. It may be a parent domain (`example.com` for `app.example.com`) so one passkey works across your subdomains. Choose it once: changing it later means every existing passkey stops working. |
+| `rpName` | `email.appName` | The name the browser shows when someone creates a passkey. |
+| `userVerification` | `"required"` | `"required"` asks for a fingerprint, face or PIN every time. `"preferred"` lets devices without one sign in with a tap. |
+
+People add a passkey while signed in, then sign in with it later. KingsAuth checks the challenge (single use, 5 minutes), the origin (your site or a trusted origin, over `https` outside localhost), the `rpId`, the signature, user verification and the signature counter. A counter that goes backwards suggests a copied key: the sign-in is refused and a `passkey.counter_mismatch` audit event is written. ES256 and RS256 keys are supported, which covers the passkeys made by phones, computers and security keys in use today. Attestation (which device made the passkey) is not requested or checked.
+
+Your screens call the browser for the passkey and send the result as it comes. Modern browsers do the conversions for you:
+
+```js
+const { options } = await post("/api/auth/passkey/authenticate/options", {});
+const credential = await navigator.credentials.get({
+  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+});
+await post("/api/auth/passkey/authenticate/verify", { credential: credential.toJSON() });
+```
+
+Adding one works the same way with `register/options`, `navigator.credentials.create` and `parseCreationOptionsFromJSON`. Every route is in [routes.md](routes.md#passkeys).
 
 ## Sessions and paths
 

@@ -29,6 +29,11 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `invalid_token` | 400 | A link or reset token was used, has expired, or is not right. | Ask for a new link. |
 | `state_mismatch` | 400 | An OAuth sign-in did not start in this browser, has expired, or was already used. | Start the sign-in again from your site. |
 | `rate_limited` | 429 | Too many requests from this address or for this account. The `retry-after` header says how many seconds to wait. | Wait, then try again. To change the limits, see `rateLimit` in [config.md](config.md#rate-limits). |
+| `unauthorized` | 401 | The route needs a signed-in user and there is no valid session. | Send the session cookie, or sign in first. |
+| `invalid_passkey` | 400 | The passkey's signature, origin, challenge, user verification or counter did not check out, or the request expired (5 minutes) or was used. The server log says which. | Start again from the options route. If it keeps failing, check `passkey.rpId` and `trustedOrigins`. |
+| `unknown_passkey` | 400 | The passkey is not registered here, or was removed. | Sign in another way, then add the passkey again. |
+| `passkey_exists` | 409 | This passkey is already registered. | Nothing to do; it can already sign in. |
+| `passkey_limit` | 400 | The account has 25 passkeys, the most allowed. | Remove one first. |
 | `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
 | `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
@@ -61,5 +66,6 @@ kingsauth: secret is not set correctly. Set secret to at least 32 random charact
 | `secret` | Shorter than 32 characters. |
 | `trustedOrigins` | Empty. |
 | `email.mailer` | Email codes, magic links or email verification are on without a mailer. |
+| `passkey` | `rpId` is not your `baseURL`'s host or a parent domain of it, or `userVerification` is not `"required"` or `"preferred"`. |
 | `oauthProviders` | An `id` is not lowercase letters, digits and dashes, is repeated, a `clientId` is missing, an endpoint is not `https`, or `tokenAuth` is not supported. |
 | `database` | Missing. KingsAuth does not run without a database. |

@@ -22,6 +22,31 @@ export interface StoreAdapter {
   increment(model: string, id: string, field: string, create: Row): Promise<Row>;
   /** Removes rows whose expiresAt is before `before` (Unix ms). Returns how many. */
   deleteExpired(model: string, before: number): Promise<number>;
+  /** A page of matching rows, in order. Reads only, so an empty `where` lists everything. */
+  findMany(model: string, query: Query): Promise<Row[]>;
+  /** How many rows match. An empty `where` counts all. */
+  count(model: string, where?: Row): Promise<number>;
+}
+
+/** The most rows findMany returns at once. */
+export const maxPage = 1000;
+
+export interface Query {
+  where?: Row;
+  /** Also require this time field to be earlier than millis (Unix ms). */
+  before?: { field: string; millis: number };
+  /** A field name; ties are broken by id. Defaults to id. */
+  orderBy?: string;
+  desc?: boolean;
+  /** 1 to 1000. */
+  limit: number;
+  offset?: number;
+}
+
+/** Clamps a page size or offset to a safe whole number. */
+export function pageNumber(v: unknown, lo: number, hi: number): number {
+  const n = Math.trunc(Number(v));
+  return Number.isFinite(n) ? Math.min(Math.max(n, lo), hi) : lo;
 }
 
 /** Runs one parameterized statement and returns its rows. */
@@ -33,6 +58,7 @@ const cast: Record<Field["type"], string> = {
   string: "text",
   boolean: "boolean",
   integer: "integer",
+  bigint: "bigint",
   timestamp: "timestamptz",
   json: "jsonb",
 };
@@ -48,6 +74,7 @@ function toDb(fd: Field, v: unknown): unknown {
     case "boolean":
       return Boolean(v);
     case "integer":
+    case "bigint":
       return Math.trunc(Number(v));
     default:
       return String(v);
@@ -62,6 +89,7 @@ function fromDb(fd: Field, v: unknown): unknown {
     case "json":
       return typeof v === "string" ? v : JSON.stringify(v);
     case "integer":
+    case "bigint":
       return Number(v);
     case "boolean":
       return v === true || v === "t" || v === "true";
@@ -79,9 +107,12 @@ function decode(m: Model, r: Row): Row {
 }
 
 /** Builds the WHERE clause, pushing values onto params. */
-function whereSQL(m: Model, where: Row, params: unknown[]): string {
+function whereSQL(m: Model, where: Row, params: unknown[], allowEmpty = false): string {
   const keys = Object.keys(where);
-  if (keys.length === 0) throw new Error("kingsauth: refusing a query with an empty where");
+  if (keys.length === 0) {
+    if (allowEmpty) return "TRUE";
+    throw new Error("kingsauth: refusing a query with an empty where");
+  }
   return keys.map((k) => {
     const fd = fieldOf(m, k);
     const v = where[k];
@@ -177,6 +208,35 @@ export function sqlStore(name: string, exec: Execute): StoreAdapter {
         params,
       );
       return decode(m, rows[0]);
+    },
+
+    async findMany(model, q) {
+      const m = modelOf(model);
+      const params: unknown[] = [];
+      let cond = whereSQL(m, q.where ?? {}, params, true);
+      if (q.before) {
+        const fd = fieldOf(m, q.before.field);
+        if (fd.type !== "timestamp") throw new Error(`kingsauth: ${q.before.field} is not a time field`);
+        params.push(toDb(fd, Number(q.before.millis)));
+        cond += ` AND ${quote(fd.column)} < $${params.length}::timestamptz`;
+      }
+      const dir = q.desc ? "DESC" : "ASC";
+      const order = q.orderBy && q.orderBy !== "id"
+        ? `${quote(fieldOf(m, q.orderBy).column)} ${dir}, "id" ${dir}`
+        : `"id" ${dir}`;
+      params.push(pageNumber(q.limit, 1, maxPage), pageNumber(q.offset ?? 0, 0, Number.MAX_SAFE_INTEGER));
+      const rows = await exec(
+        `SELECT * FROM ${quote(m.table)} WHERE ${cond} ORDER BY ${order} LIMIT $${params.length - 1}::int OFFSET $${params.length}::bigint`,
+        params,
+      );
+      return rows.map((r) => decode(m, r));
+    },
+
+    async count(model, where = {}) {
+      const m = modelOf(model);
+      const params: unknown[] = [];
+      const rows = await exec(`SELECT count(*)::int AS n FROM ${quote(m.table)} WHERE ${whereSQL(m, where, params, true)}`, params);
+      return Number(rows[0]?.n ?? 0);
     },
 
     async deleteExpired(model, before) {

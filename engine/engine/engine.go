@@ -41,6 +41,8 @@ type Config struct {
 	Password  PasswordConfig  `json:"password"`
 
 	OAuthProviders []OAuthProvider `json:"oauthProviders"`
+
+	Passkey PasskeyConfig `json:"passkey"`
 }
 
 type EmailVerificationConfig struct {
@@ -151,7 +153,11 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if secure {
 		name = "__Host-kingsauth.session"
 	}
-	return &Engine{cfg: cfg, base: base, host: host, secure: secure, cookieName: name}, nil
+	e := &Engine{cfg: cfg, base: base, host: host, secure: secure, cookieName: name}
+	if err := e.checkPasskeyConfig(); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
 // Handle answers one request. It never panics on bad input; every failure is
@@ -192,6 +198,11 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		return e.signInEmail(ctx, req)
 	case method == "POST" && route == "/sign-out":
 		return e.signOut(ctx, req)
+	}
+	if e.cfg.Passkey.Enabled {
+		if r, ok := e.passkeyRoute(ctx, req, method, route); ok {
+			return r
+		}
 	}
 	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {
 		if p := e.provider(id); p != nil {

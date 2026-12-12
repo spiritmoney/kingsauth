@@ -45,6 +45,13 @@ export interface KingsAuthConfig {
    * redirect URL is {baseURL}{basePath}/callback/{id}.
    */
   oauthProviders?: OAuthProviderConfig[];
+  /**
+   * Passkeys (WebAuthn): sign-in with a fingerprint, face or device PIN.
+   * rpId defaults to your baseURL's host; it may be a parent domain so
+   * passkeys work across subdomains. Changing it later strands existing
+   * passkeys. userVerification is "required" unless you say "preferred".
+   */
+  passkey?: { enabled: boolean; rpId?: string; rpName?: string; userVerification?: "required" | "preferred" };
   /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
   fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
@@ -115,6 +122,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     increment: async (m: string, id: string, field: string, c: string) =>
       JSON.stringify(await db.increment(m, id, field, JSON.parse(c))),
     deleteExpired: (m: string, before: number) => db.deleteExpired(m, before),
+    findMany: async (m: string, q: string) => JSON.stringify(await db.findMany(m, JSON.parse(q))),
+    count: (m: string, w: string) => db.count(m, JSON.parse(w) ?? {}),
     httpRequest: async (json: string) => {
       const r = JSON.parse(json) as { method: string; url: string; headers?: Record<string, string>; body?: string };
       const res = await (config.fetch ?? fetch)(r.url, {
@@ -160,6 +169,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       },
       rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
       oauthProviders: config.oauthProviders ?? [],
+      passkey: config.passkey ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
