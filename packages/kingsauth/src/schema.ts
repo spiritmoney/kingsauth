@@ -169,6 +169,21 @@ export const schema: Record<string, Model> = {
       updatedAt: f("updated_at", "timestamp"),
     },
   },
+  wallet_run: {
+    table: "wallet_run",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      sessionId: f("session_id", "string"),
+      chain: f("chain", "string"),
+      kind: f("kind", "string"),
+      version: f("version", "integer"),
+      state: f("state", "string"),
+      txId: f("tx_id", "string", true),
+      expiresAt: f("expires_at", "timestamp"),
+      createdAt: f("created_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

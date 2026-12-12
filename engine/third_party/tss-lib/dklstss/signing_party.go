@@ -364,12 +364,12 @@ func (sp *SigningParty) round2Echo(otherIds, echoers []*tss.PartyID, msgs []*ech
 		sidK := signMulSid(sp.ssid, "kxrho", Pi.KeyInt(), Pj.KeyInt())
 		sidX := signMulSid(sp.ssid, "xxrho", Pi.KeyInt(), Pj.KeyInt())
 
-		msgK, stK, err := ole.AliceStep1(sidK, alicePair.AsAlice, sp.k_i)
+		msgK, stK, err := ole.AliceStep1WithRand(sidK, alicePair.AsAlice, sp.k_i, sp.params.Rand())
 		if err != nil {
 			sendOnce(&sp.errOnce, sp.Err, fmt.Errorf("ΠMul-k Alice1 to %s: %w", Pj, err))
 			return
 		}
-		msgX, stX, err := ole.AliceStep1(sidX, alicePair.AsAlice, sp.sxBySubsetIdx[sp.myPos])
+		msgX, stX, err := ole.AliceStep1WithRand(sidX, alicePair.AsAlice, sp.sxBySubsetIdx[sp.myPos], sp.params.Rand())
 		if err != nil {
 			sendOnce(&sp.errOnce, sp.Err, fmt.Errorf("ΠMul-x Alice1 to %s: %w", Pj, err))
 			return

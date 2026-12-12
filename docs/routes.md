@@ -453,7 +453,7 @@ The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "to", "val
 
 ### POST /wallet/run
 
-`{ "runId": "...", "messages": [...], "waitMs": 5000 }`. Carries the device's protocol messages to your server's piece and brings back its answers: `200 { "messages": [...], "done": false }`. With `waitMs` (up to 10000) the server waits that long for something to say. `404 run_not_found` when the step has ended, timed out (3 minutes) or belongs to another session; `400 run_failed` when a message is refused, which ends the step.
+`{ "runId": "...", "messages": [...], "waitMs": 5000 }`. Carries the device's protocol messages to your server's piece and brings back its answers: `200 { "messages": [...], "done": false }`. With `waitMs` (up to 10000) the server waits that long for something to say. `404 run_not_found` when the step has ended, timed out (3 minutes) or belongs to another session; `400 run_failed` when a message is refused, which ends the step; `409 run_conflict` in the rare case the step kept moving on in other servers while this one tried to answer.
 
 ### POST /wallet/create/finish
 

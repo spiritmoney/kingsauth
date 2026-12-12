@@ -424,6 +424,7 @@ func StartKeygen(ctx context.Context, plan Plan, local ...Party) (*Run, error) {
 		p := r.localParty[i]
 		params := tss.NewParameters(tss.S256(), peers, id, partyCount, threshold)
 		params.SetBroker(l)
+		seedParams(ctx, params, "keygen "+p.String())
 		kg, err := dklstss.NewKeygen(r.ctx, params)
 		if err != nil {
 			r.Close()
@@ -469,6 +470,7 @@ func StartSign(ctx context.Context, plan Plan, local ...*Share) (*Run, error) {
 	for _, s := range local {
 		params := tss.NewParameters(tss.S256(), peers, ids[s.key.Idx], partyCount, threshold)
 		params.SetBroker(r.local[s.key.Idx])
+		seedParams(ctx, params, "sign "+s.party.String())
 		sp, err := dklstss.NewSigning(r.ctx, params, s.key, digest, subset, nil)
 		if err != nil {
 			r.Close()
@@ -537,6 +539,7 @@ func StartReshare(ctx context.Context, plan Plan, old []*Share, fresh ...Party) 
 		i := r.indexOf(oldIDs[s.key.Idx])
 		params := tss.NewParameters(tss.S256(), peers, ids[i], n, threshold)
 		params.SetBroker(r.local[i])
+		seedParams(ctx, params, "reshare old "+s.party.String())
 		rp, err := dklstss.NewResharing(r.ctx, params, pub, s.key, oldSubset, newIDs, threshold)
 		if err != nil {
 			r.Close()
@@ -552,6 +555,7 @@ func StartReshare(ctx context.Context, plan Plan, old []*Share, fresh ...Party) 
 		i := r.indexOf(id)
 		params := tss.NewParameters(tss.S256(), peers, ids[i], n, threshold)
 		params.SetBroker(r.local[i])
+		seedParams(ctx, params, "reshare new "+p.String())
 		rp, err := dklstss.NewResharing(r.ctx, params, pub, nil, oldSubset, newIDs, threshold)
 		if err != nil {
 			r.Close()

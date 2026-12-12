@@ -228,3 +228,30 @@ test("wallets: a bad wallet setting stops every request; no wallets means no wal
   }));
   assert.equal(foreign.status, 403);
 });
+
+// Two servers (or serverless calls) that share only the database. Every
+// request goes to the other one, so each wallet step continues somewhere
+// other than where it started.
+test("wallets: steps continue on another server", { skip: skipWithoutPostgres }, async () => {
+  const db = await freshDatabase();
+  const pool = new pg.Pool({ connectionString: db.url });
+  try {
+    const { chain, fetch } = fakeChain();
+    const servers = [server(pgAdapter(pool), fetch), server(pgAdapter(pool), fetch)];
+    const cookie = await signUp(servers[0], "ada@example.com");
+    let n = 0;
+    const either = { handler: (r: Request) => servers[n++ % 2].handler(r) } as ReturnType<typeof kingsAuth>;
+    const phone = device(either, cookie);
+    const made = await phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } });
+    const sent = await phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" });
+    assert.match(sent.hash, /^0x[0-9a-f]{64}$/);
+    assert.equal(chain.sent.length, 1);
+    assert.ok(n > 10, "requests went to both servers");
+    const rows = await pool.query(`SELECT count(*)::int AS n FROM "wallet_run"`);
+    assert.equal(rows.rows[0].n, 0, "finished steps leave nothing behind");
+    assert.match(made.wallet.address, /^0x[0-9a-fA-F]{40}$/);
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
+});

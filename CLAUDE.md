@@ -9,7 +9,7 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
   - `engine/hostapi` the host contract, v0.7.0. Bump the version when the interface changes.
   - `engine/wallet/evm` EVM transactions: Keccak-256, RLP, EIP-1559, EIP-55, signer recovery. Standard library only.
   - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23. `party.go` runs a protocol across two sides (server and client) through a message relay: keygen, sign, reshare. `SignTx` checks `tx.Sender()` before returning.
-  - `engine/wallet/service` the server side of wallets: app share sealed with `KINGSAUTH_WALLET_KEY`, limits, transaction building over host HTTP, broadcast, recovery.
+  - `engine/wallet/service` the server side of wallets: app share sealed with `KINGSAUTH_WALLET_KEY`, limits, transaction building over host HTTP, broadcast, recovery. `runs.go` keeps wallet steps in the store (`wallet_run`): sealed seed plus the client's messages, rebuilt anywhere by deterministic replay (`mpc.WithSeed`), one answer per step by a version check.
   - `engine/third_party/tss-lib` `KarpelesLab/tss-lib/v2` v2.5.0 trimmed to DKLs23, no logging or protobuf (`KINGSAUTH.md` lists every change). `go.mod` replaces the module with it.
   - `engine/cmd/engine-wasm` builds `engine.wasm`; `engine/cmd/wallet-wasm` builds `wallet.wasm` (the service plus the party functions the client uses); `engine/internal/jsbridge` is shared by both.
   - `engine/cmd/testnet-send` creates a split-key wallet and broadcasts a signed transaction on a testnet.
@@ -53,7 +53,7 @@ Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), N
 - Key splitting: 2-of-3 (device, app, backup). DKLs23 for ECDSA, FROST for Solana, both from `github.com/KarpelesLab/tss-lib/v2` (MIT, pure Go, pre-audit: testnets only until audited). See `docs/phase-0/key-splitting.md`.
 - App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret; KingsAuth refuses to start with wallets on and no wallet key. The server never sees the backup unsealed.
 - The main `engine.wasm` stays under 6 MB; wallets live in `wallet.wasm`.
-- Change `engine/third_party/tss-lib` only to trim it, never its protocol code, and record every change in its `KINGSAUTH.md`.
+- Change `engine/third_party/tss-lib` only to trim it or to route its randomness through the party's own source, never its protocol arithmetic or messages, and record every change in its `KINGSAUTH.md`.
 
 ## Current phase: Phase 2
 
@@ -69,7 +69,6 @@ Phase 1 gate: the agent half passed in 58 seconds. The person half has not been 
 2. Close Phase 0 gate 2: `cd engine && go run ./cmd/testnet-send -rpc <Base Sepolia RPC>`, fund the printed address, run again, put the explorer link in `docs/phase-0/report.md`.
 3. Hand `docs/phase-2/audit-scope.md` to the external auditors. Mainnets wait for the audit.
 4. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
-5. Wallet steps across several server processes and on serverless: keep runs somewhere shared, or document sticky sessions as the only way (today they live in one process's memory).
 6. Rotating `KINGSAUTH_WALLET_KEY` without losing app shares.
 7. Decide where the backup party runs during wallet creation and recovery (today the device holds device and backup for a moment). Wait for the auditors' view.
 8. Contract calls from wallets (today plain transfers only), and wallets that facilitate Espees transactions once the Espees network's testnet is available.

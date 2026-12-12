@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 
 	"github.com/KarpelesLab/tss-lib/v2/crypto/ot/otext"
@@ -64,6 +65,13 @@ const ExtBits = ScalarBits + PadBits
 // fresh random bits (see PadBits for why). Returns the OT extension message
 // to send to Bob and Alice's per-session state.
 func AliceStep1(sid []byte, extReceiver *otext.ExtReceiver, alpha *big.Int) (*otext.ExtendMsg1, *AliceState, error) {
+	return AliceStep1WithRand(sid, extReceiver, alpha, rand.Reader)
+}
+
+// AliceStep1WithRand is AliceStep1 with the pad bits drawn from rng (the
+// party's own random source) instead of crypto/rand. KingsAuth change: see
+// KINGSAUTH.md.
+func AliceStep1WithRand(sid []byte, extReceiver *otext.ExtReceiver, alpha *big.Int, rng io.Reader) (*otext.ExtendMsg1, *AliceState, error) {
 	if extReceiver == nil {
 		return nil, nil, errors.New("ole: AliceStep1 nil ExtReceiver")
 	}
@@ -81,7 +89,7 @@ func AliceStep1(sid []byte, extReceiver *otext.ExtReceiver, alpha *big.Int) (*ot
 	copy(choice, alphaBits)
 	clear(alphaBits)
 	defer clear(choice)
-	if _, err := rand.Read(choice[ScalarBits/8:]); err != nil {
+	if _, err := io.ReadFull(rng, choice[ScalarBits/8:]); err != nil {
 		return nil, nil, fmt.Errorf("ole: AliceStep1 pad: %w", err)
 	}
 

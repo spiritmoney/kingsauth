@@ -129,6 +129,11 @@ func (h *testHost) FindMany(_ context.Context, m string, q hostapi.Query) ([]hos
 	defer h.mu.Unlock()
 	var out []hostapi.Row
 	for _, r := range h.data[m] {
+		if q.Before != nil {
+			if v, ok := r[q.Before.Field].(float64); !ok || int64(v) >= q.Before.Millis {
+				continue
+			}
+		}
 		if matches(r, q.Where) {
 			out = append(out, copyRow(r))
 		}
@@ -248,13 +253,22 @@ type caller struct {
 	t *testing.T
 	s *Service
 	p Principal
+	// procs, when set, are other server processes sharing the store; each
+	// request goes to the next one in turn.
+	procs []*Service
+	n     int
 }
 
 func (c *caller) do(method, route string, body any) (int, map[string]any) {
 	c.t.Helper()
 	b, _ := json.Marshal(body)
 	p := c.p
-	res := c.s.Handle(context.Background(), Request{Method: method, URL: "https://app.example.com/api/auth" + route, Body: string(b), Principal: &p})
+	srv := c.s
+	if len(c.procs) > 0 {
+		srv = c.procs[c.n%len(c.procs)]
+		c.n++
+	}
+	res := srv.Handle(context.Background(), Request{Method: method, URL: "https://app.example.com/api/auth" + route, Body: string(b), Principal: &p})
 	var out map[string]any
 	if err := json.Unmarshal([]byte(res.Body), &out); err != nil {
 		c.t.Fatalf("%s %s: body %q", method, route, res.Body)
@@ -286,6 +300,9 @@ func (c *caller) drive(runID string, run *mpc.Run) {
 	serverDone := false
 	for !(serverDone && run.Done()) {
 		if time.Now().After(deadline) {
+			if len(c.procs) > 0 {
+				c.t.Logf("logs: %v", c.procs[0].host.(*testHost).logs)
+			}
 			c.t.Fatal("run did not finish")
 		}
 		if err := run.Err(); err != nil {
@@ -563,16 +580,16 @@ func TestSealedShares(t *testing.T) {
 	c := &caller{t: t, s: s, p: Principal{UserID: "u1", SessionID: "s1"}}
 	c.createWallet("base-sepolia")
 	w := copyRow(h.data["wallet"][0])
-	if _, err := s.openShare(w); err != nil {
+	if _, err := s.openShare(context.Background(), w); err != nil {
 		t.Fatal(err)
 	}
 	moved := copyRow(w)
 	moved["userId"] = "u2"
-	if _, err := s.openShare(moved); err == nil {
+	if _, err := s.openShare(context.Background(), moved); err == nil {
 		t.Fatal("a share moved to another user opened")
 	}
 	other, _ := New(Config{WalletKey: strings.Repeat("k", 32), Chains: s.cfg.Chains}, h)
-	if _, err := other.openShare(w); err == nil || !strings.Contains(err.Error(), "KINGSAUTH_WALLET_KEY") {
+	if _, err := other.openShare(context.Background(), w); err == nil || !strings.Contains(err.Error(), "KINGSAUTH_WALLET_KEY") {
 		t.Fatalf("another wallet key: %v", err)
 	}
 }

@@ -21,6 +21,7 @@ const relations: Record<string, { field: string; to: string }[]> = {
   account_reset: [{ field: "userId", to: "user" }],
   wallet: [{ field: "userId", to: "user" }],
   wallet_tx: [{ field: "walletId", to: "wallet" }, { field: "userId", to: "user" }],
+  wallet_run: [{ field: "userId", to: "user" }],
 };
 const uniques: Record<string, string[][]> = {
   user: [["email"]],
@@ -32,6 +33,7 @@ const uniques: Record<string, string[][]> = {
   backup_code: [["codeHash"]],
   account_reset: [["userId"], ["tokenHash"]],
   wallet: [["userId", "chain"], ["chain", "address"]],
+  wallet_run: [["userId", "chain"]],
 };
 const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account: [{ name: "account_user_id_idx", fields: ["userId"] }],
@@ -44,6 +46,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   backup_code: [{ name: "backup_code_user_id_idx", fields: ["userId"] }],
   account_reset: [{ name: "account_reset_execute_at_idx", fields: ["executeAt"] }],
   wallet_tx: [{ name: "wallet_tx_wallet_created_idx", fields: ["walletId", "createdAt"] }, { name: "wallet_tx_user_id_idx", fields: ["userId"] }],
+  wallet_run: [{ name: "wallet_run_expires_at_idx", fields: ["expiresAt"] }],
 };
 const defaults: Record<string, Record<string, string>> = {
   user: { name: "''", emailVerified: "false", createdAt: "now()", updatedAt: "now()", lastActiveAt: "now()" },
@@ -58,6 +61,7 @@ const defaults: Record<string, Record<string, string>> = {
   account_reset: { reason: "''", createdAt: "now()" },
   wallet: { createdAt: "now()", updatedAt: "now()" },
   wallet_tx: { createdAt: "now()", updatedAt: "now()" },
+  wallet_run: { createdAt: "now()" },
 };
 
 const pascal = (s: string) => s.replace(/(^|_)([a-z])/g, (_, __, c: string) => c.toUpperCase());

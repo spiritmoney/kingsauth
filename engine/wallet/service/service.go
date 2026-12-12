@@ -90,28 +90,16 @@ type Response struct {
 type Service struct {
 	cfg      Config
 	host     hostapi.Host
-	sealKey  []byte
 	chains   map[string]evm.Chain
 	perTx    *big.Int
 	daily    *big.Int
 	confirm  bool
-	runsMu   sync.Mutex
-	runs     map[string]*pending
 	runLimit time.Duration
-}
 
-// pending is a protocol run between the app party here and the client.
-type pending struct {
-	id        string
-	kind      string // create, send, recover
-	userID    string
-	sessionID string
-	chain     string
-	walletID  string
-	run       *mpc.Run
-	expires   time.Time
-	tx        *evm.Tx
-	txID      string
+	// Runs this process holds in memory; the store has them all (runs.go).
+	liveMu    sync.Mutex
+	live      map[string]*liveRun
+	lastSweep time.Time
 }
 
 const maxRunWait = 10 * time.Second
@@ -131,7 +119,7 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 	if len(cfg.Chains) == 0 {
 		return nil, &ConfigError{"wallets.chains", "Turn on at least one testnet chain, such as \"base-sepolia\", with your RPC address."}
 	}
-	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, runs: map[string]*pending{}, runLimit: mpc.RunTimeout}
+	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, live: map[string]*liveRun{}, runLimit: mpc.RunTimeout}
 	for key, cc := range cfg.Chains {
 		c, ok := evm.ChainByKey(key)
 		if !ok {
@@ -156,7 +144,6 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 		return nil, &ConfigError{"wallets.perTransactionLimit", "It cannot be above the daily limit."}
 	}
 	s.confirm = cfg.ConfirmNewRecipients == nil || *cfg.ConfirmNewRecipients
-	s.sealKey = deriveSealKey(cfg.WalletKey)
 	return s, nil
 }
 
@@ -237,65 +224,6 @@ func (s *Service) newID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-func (s *Service) addRun(p *pending) {
-	s.runsMu.Lock()
-	defer s.runsMu.Unlock()
-	p.expires = s.host.Now().Add(s.runLimit)
-	s.runs[p.id] = p
-}
-
-// takeRun finds a run that belongs to this session.
-func (s *Service) findRun(id string, pr *Principal, kind string) *pending {
-	s.runsMu.Lock()
-	defer s.runsMu.Unlock()
-	p := s.runs[id]
-	if p == nil || p.userID != pr.UserID || p.sessionID != pr.SessionID || (kind != "" && p.kind != kind) {
-		return nil
-	}
-	return p
-}
-
-func (s *Service) dropRun(id string) *pending {
-	s.runsMu.Lock()
-	defer s.runsMu.Unlock()
-	p := s.runs[id]
-	delete(s.runs, id)
-	return p
-}
-
-// busy reports a run in progress for this user and chain.
-func (s *Service) busy(userID, chain string) bool {
-	s.runsMu.Lock()
-	defer s.runsMu.Unlock()
-	for _, p := range s.runs {
-		if p.userID == userID && p.chain == chain {
-			return true
-		}
-	}
-	return false
-}
-
-// sweep closes runs nobody finished. A send that never finished stops
-// counting toward the daily limit.
-func (s *Service) sweep(ctx context.Context) {
-	now := s.host.Now()
-	var stale []*pending
-	s.runsMu.Lock()
-	for id, p := range s.runs {
-		if now.After(p.expires) {
-			stale = append(stale, p)
-			delete(s.runs, id)
-		}
-	}
-	s.runsMu.Unlock()
-	for _, p := range stale {
-		p.run.Close()
-		if p.txID != "" {
-			s.setTxStatus(ctx, p.txID, "failed", "")
-		}
-	}
-}
-
 // POST /wallet/run {runId, messages, waitMs}: deliver the client's
 // messages and answer with the app party's.
 func (s *Service) step(ctx context.Context, req Request, pr *Principal) Response {
@@ -307,30 +235,99 @@ func (s *Service) step(ctx context.Context, req Request, pr *Principal) Response
 	if !decode(req, &body) {
 		return errorResponse(400, "bad_request", "Send runId and messages.")
 	}
-	p := s.findRun(body.RunID, pr, "")
-	if p == nil {
-		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
-	}
-	for _, m := range body.Messages {
-		if err := p.run.Deliver(m); err != nil {
-			p.run.Close()
-			s.dropRun(p.id)
-			if p.txID != "" {
-				s.setTxStatus(ctx, p.txID, "failed", "")
-			}
-			s.host.Log("warn", "wallet run refused a message", map[string]any{"error": err.Error()})
-			return errorResponse(400, "run_failed", "The wallet step failed. Start again.")
+	// Deliver the client's messages and record them. The lock is held only
+	// for this and for taking the answers, not while waiting: the client
+	// sends and long-polls at the same time, often to different servers.
+	// When another server moved the step on first, this one throws away
+	// what it did (nothing of it was sent) and tries again from the store.
+	var run *mpc.Run
+	var wait time.Duration
+	ready := false
+	for attempt := 0; ; attempt++ {
+		p, resp := s.loadRun(ctx, body.RunID, pr, "")
+		if resp != nil {
+			return *resp
 		}
+		run = p.live.run
+		for _, m := range body.Messages {
+			if err := run.Deliver(m); err != nil {
+				s.failRun(ctx, p)
+				p.release()
+				s.host.Log("warn", "wallet run refused a message", map[string]any{"error": err.Error()})
+				return errorResponse(400, "run_failed", "The wallet step failed. Start again.")
+			}
+		}
+		if len(body.Messages) > 0 {
+			if err := s.commitStep(ctx, p, body.Messages, nil); err != nil {
+				if r, retry := s.stepConflict(p, err, attempt); !retry {
+					return r
+				}
+				continue
+			}
+		}
+		wait = min(time.Duration(body.WaitMs)*time.Millisecond, maxRunWait)
+		if p.live.rebuilt {
+			wait = rebuiltWait
+		}
+		ready = len(p.live.extra) > 0
+		p.release()
+		break
 	}
-	if body.WaitMs > 0 {
-		p.run.Wait(ctx, min(time.Duration(body.WaitMs)*time.Millisecond, maxRunWait))
+
+	// Wait for answers, then take them. The answers go out only if this
+	// request moved the step on. A rebuilt party has only just caught up,
+	// so it gets longer to answer (see rebuiltWait).
+	for attempt, waited := 0, false; ; attempt++ {
+		if wait > 0 && !ready {
+			run.Wait(ctx, wait)
+		}
+		p, resp := s.loadRun(ctx, body.RunID, pr, "")
+		if resp != nil {
+			return *resp
+		}
+		run = p.live.run
+		out := append(p.live.extra, run.Take()...)
+		p.live.extra = nil
+		if len(out) == 0 && p.live.rebuilt && !run.Done() && !waited {
+			p.release()
+			wait, ready, waited = rebuiltWait, false, true
+			continue
+		}
+		if len(out) > 0 {
+			if err := s.commitStep(ctx, p, nil, out); err != nil {
+				if r, retry := s.stepConflict(p, err, attempt); !retry {
+					return r
+				}
+				wait, ready = 0, false
+				continue
+			}
+		}
+		res := map[string]any{"messages": nonNil(out), "done": run.Done()}
+		if err := run.Err(); err != nil {
+			s.host.Log("warn", "wallet run failed", map[string]any{"error": err.Error()})
+			res["error"] = "run_failed"
+		}
+		p.release()
+		return jsonResponse(200, res)
 	}
-	out := map[string]any{"messages": nonNil(p.run.Take()), "done": p.run.Done()}
-	if err := p.run.Err(); err != nil {
-		s.host.Log("warn", "wallet run failed", map[string]any{"error": err.Error()})
-		out["error"] = "run_failed"
+}
+
+const maxConflictRetries = 8
+
+// stepConflict drops this process's copy of a run after a failed commit.
+// It reports whether to try again (another server moved the step on).
+func (s *Service) stepConflict(p *pending, err error, attempt int) (Response, bool) {
+	p.live.run.Close()
+	p.live.run = nil
+	p.release()
+	s.dropLive(p.id)
+	if !errors.Is(err, hostapi.ErrNotFound) {
+		return s.storeError(err), false
 	}
-	return jsonResponse(200, out)
+	if attempt+1 < maxConflictRetries {
+		return Response{}, true
+	}
+	return errorResponse(409, "run_conflict", "This wallet step moved on elsewhere or could not be continued. Start again."), false
 }
 
 func nonNil(m []json.RawMessage) []json.RawMessage {
@@ -346,25 +343,28 @@ func (s *Service) cancel(ctx context.Context, req Request, pr *Principal) Respon
 		RunID string `json:"runId"`
 	}
 	decode(req, &body)
-	if p := s.findRun(body.RunID, pr, ""); p != nil {
-		s.dropRun(p.id)
-		p.run.Close()
-		if p.txID != "" {
-			s.setTxStatus(ctx, p.txID, "failed", "")
-		}
+	if p, resp := s.loadRun(ctx, body.RunID, pr, ""); resp == nil {
+		s.failRun(ctx, p)
+		p.release()
 	}
 	return jsonResponse(200, map[string]any{"status": "cancelled"})
 }
 
 // finished waits briefly for the app party to finish, then checks the run.
 func finished(ctx context.Context, p *pending) error {
-	if !p.run.Done() {
-		p.run.Wait(ctx, 2*time.Second)
+	run := p.live.run
+	wait := 2 * time.Second
+	if p.live.rebuilt {
+		wait = rebuiltWait
 	}
-	if err := p.run.Err(); err != nil {
+	for end := time.Now().Add(wait); !run.Done() && run.Err() == nil && time.Now().Before(end); {
+		run.Wait(ctx, time.Until(end))
+		run.Take() // nothing more goes to the client once it asks to finish
+	}
+	if err := run.Err(); err != nil {
 		return err
 	}
-	if !p.run.Done() {
+	if !run.Done() {
 		return errors.New("not finished")
 	}
 	return nil
@@ -489,24 +489,22 @@ func (s *Service) create(ctx context.Context, req Request, pr *Principal) Respon
 	if w != nil {
 		return errorResponse(409, "wallet_exists", "You already have a wallet on this chain.")
 	}
-	if s.busy(pr.UserID, body.Chain) {
-		return errorResponse(409, "wallet_busy", "A wallet step for this chain is already running. Finish or cancel it first.")
+	if busy, err := s.busy(ctx, pr.UserID, body.Chain); err != nil {
+		return s.storeError(err)
+	} else if busy {
+		return busyResponse()
 	}
 	base, err := mpc.NewBase()
 	if err != nil {
 		return s.internal(err)
 	}
 	plan := mpc.Plan{Op: mpc.OpKeygen, Base: base}
-	run, err := mpc.StartKeygen(context.Background(), plan, mpc.App)
-	if err != nil {
-		return s.internal(err)
+	id, resp := s.beginRun(ctx, pr, "create", body.Chain, "", plan, nil, "", func(c context.Context) (*mpc.Run, error) {
+		return mpc.StartKeygen(c, plan, mpc.App)
+	})
+	if resp != nil {
+		return *resp
 	}
-	id, err := s.newID()
-	if err != nil {
-		run.Close()
-		return s.internal(err)
-	}
-	s.addRun(&pending{id: id, kind: "create", userID: pr.UserID, sessionID: pr.SessionID, chain: body.Chain, run: run})
 	return jsonResponse(200, map[string]any{"runId": id, "plan": plan})
 }
 
@@ -520,16 +518,18 @@ func (s *Service) createFinish(ctx context.Context, req Request, pr *Principal) 
 	if !decode(req, &body) || !body.Backup.check() {
 		return errorResponse(400, "bad_request", "Send runId, address and backup {kind: \"prf\" with blob, or \"file\"}.")
 	}
-	p := s.findRun(body.RunID, pr, "create")
-	if p == nil {
-		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	p, resp := s.loadRun(ctx, body.RunID, pr, "create")
+	if resp != nil {
+		return *resp
 	}
+	defer p.release()
 	if err := finished(ctx, p); err != nil {
 		return errorResponse(409, "run_not_finished", "Key generation has not finished yet.")
 	}
-	s.dropRun(p.id)
-	app := p.run.Shares()[mpc.App]
-	p.run.Close()
+	app := p.live.run.Shares()[mpc.App]
+	if !s.endRun(ctx, p) {
+		return runNotFound()
+	}
 	if app == nil {
 		return s.internal(errors.New("no app share"))
 	}
@@ -602,8 +602,10 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 	if strings.EqualFold(toHex, rowString(w, "address")) {
 		return errorResponse(400, "invalid_address", "This is the wallet's own address.")
 	}
-	if s.busy(pr.UserID, body.Chain) {
-		return errorResponse(409, "wallet_busy", "A wallet step for this chain is already running. Finish or cancel it first.")
+	if busy, err := s.busy(ctx, pr.UserID, body.Chain); err != nil {
+		return s.storeError(err)
+	} else if busy {
+		return busyResponse()
 	}
 
 	// Limits. The day is any 24 hours: sends being signed count too.
@@ -639,7 +641,7 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 		}, "reasons": reasons})
 	}
 
-	app, err := s.openShare(w)
+	app, err := s.openShare(ctx, w)
 	if err != nil {
 		return s.internal(err)
 	}
@@ -650,18 +652,8 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 	}
 	digest := tx.SigningHash()
 	plan := mpc.Plan{Op: mpc.OpSign, Digest: hex.EncodeToString(digest[:]), Signers: []string{"device", "app"}, Address: from}
-	run, err := mpc.StartSign(context.Background(), plan, app)
-	if err != nil {
-		return s.internal(err)
-	}
-	runID, err := s.newID()
-	if err != nil {
-		run.Close()
-		return s.internal(err)
-	}
 	txID, err := s.newID()
 	if err != nil {
-		run.Close()
 		return s.internal(err)
 	}
 	now := millis(s.host.Now())
@@ -670,10 +662,15 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 		"to": strings.ToLower(toHex), "value": value.String(), "nonce": int64(tx.Nonce),
 		"status": "signing", "hash": nil, "createdAt": now, "updatedAt": now,
 	}); err != nil {
-		run.Close()
 		return s.storeError(err)
 	}
-	s.addRun(&pending{id: runID, kind: "send", userID: pr.UserID, sessionID: pr.SessionID, chain: body.Chain, walletID: rowString(w, "id"), run: run, tx: tx, txID: txID})
+	runID, resp := s.beginRun(ctx, pr, "send", body.Chain, rowString(w, "id"), plan, tx, txID, func(c context.Context) (*mpc.Run, error) {
+		return mpc.StartSign(c, plan, app)
+	})
+	if resp != nil {
+		s.setTxStatus(ctx, txID, "failed", "")
+		return *resp
+	}
 	return jsonResponse(200, map[string]any{"runId": runID, "plan": plan, "tx": TxToJSON(tx), "transactionId": txID})
 }
 
@@ -708,34 +705,41 @@ func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Re
 	if !decode(req, &body) {
 		return errorResponse(400, "bad_request", "Send runId.")
 	}
-	p := s.findRun(body.RunID, pr, "send")
-	if p == nil {
-		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	p, resp := s.loadRun(ctx, body.RunID, pr, "send")
+	if resp != nil {
+		return *resp
 	}
+	defer p.release()
 	if err := finished(ctx, p); err != nil {
 		return errorResponse(409, "run_not_finished", "Signing has not finished yet.")
 	}
-	s.dropRun(p.id)
-	sig, err := p.run.Signature()
-	p.run.Close()
+	sig, err := p.live.run.Signature()
+	if !s.endRun(ctx, p) {
+		return runNotFound()
+	}
 	if err != nil {
 		s.setTxStatus(ctx, p.txID, "failed", "")
 		return s.internal(err)
 	}
-	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID})
+	tx, err := p.tx()
+	if err != nil {
+		s.setTxStatus(ctx, p.txID, "failed", "")
+		return s.internal(err)
+	}
+	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID()})
 	if err != nil || w == nil {
 		s.setTxStatus(ctx, p.txID, "failed", "")
 		return s.storeError(fmt.Errorf("wallet missing: %v", err))
 	}
 	// The signature must recover to this wallet before anything is sent.
-	sender, err := p.tx.Sender(sig)
+	sender, err := tx.Sender(sig)
 	if err != nil || !strings.EqualFold(evm.ChecksumAddress(sender), rowString(w, "address")) {
 		s.setTxStatus(ctx, p.txID, "failed", "")
 		s.host.Log("error", "wallet signature does not match the wallet", nil)
 		return errorResponse(500, "signature_mismatch", "The signature did not check out, so nothing was sent.")
 	}
-	raw := p.tx.Encode(sig)
-	hash := p.tx.Hash(sig)
+	raw := tx.Encode(sig)
+	hash := tx.Hash(sig)
 	hashHex := "0x" + hex.EncodeToString(hash[:])
 	c := s.chains[p.chain]
 	if _, err := s.rpc(ctx, p.chain, "eth_sendRawTransaction", "0x"+hex.EncodeToString(raw)); err != nil {
@@ -745,7 +749,7 @@ func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Re
 	}
 	s.setTxStatus(ctx, p.txID, "sent", hashHex)
 	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
-		"chain": p.chain, "to": evm.ChecksumAddress(*p.tx.To), "value": FormatUnits(p.tx.Value), "hash": hashHex, "ip": req.IP,
+		"chain": p.chain, "to": evm.ChecksumAddress(*tx.To), "value": FormatUnits(tx.Value), "hash": hashHex, "ip": req.IP,
 	})
 	return jsonResponse(200, map[string]any{"hash": hashHex, "explorerUrl": c.Explorer + "/tx/" + hashHex, "transactionId": p.txID})
 }
@@ -785,10 +789,12 @@ func (s *Service) recoverStart(ctx context.Context, req Request, pr *Principal) 
 	if w == nil {
 		return errorResponse(404, "wallet_not_found", "There is no wallet on this chain yet.")
 	}
-	if s.busy(pr.UserID, body.Chain) {
-		return errorResponse(409, "wallet_busy", "A wallet step for this chain is already running. Finish or cancel it first.")
+	if busy, err := s.busy(ctx, pr.UserID, body.Chain); err != nil {
+		return s.storeError(err)
+	} else if busy {
+		return busyResponse()
 	}
-	app, err := s.openShare(w)
+	app, err := s.openShare(ctx, w)
 	if err != nil {
 		return s.internal(err)
 	}
@@ -797,16 +803,12 @@ func (s *Service) recoverStart(ctx context.Context, req Request, pr *Principal) 
 		return s.internal(err)
 	}
 	plan := mpc.Plan{Op: mpc.OpReshare, Base: base, Signers: []string{"app", "backup"}, Address: rowString(w, "address")}
-	run, err := mpc.StartReshare(context.Background(), plan, []*mpc.Share{app}, mpc.App)
-	if err != nil {
-		return s.internal(err)
+	id, resp := s.beginRun(ctx, pr, "recover", body.Chain, rowString(w, "id"), plan, nil, "", func(c context.Context) (*mpc.Run, error) {
+		return mpc.StartReshare(c, plan, []*mpc.Share{app}, mpc.App)
+	})
+	if resp != nil {
+		return *resp
 	}
-	id, err := s.newID()
-	if err != nil {
-		run.Close()
-		return s.internal(err)
-	}
-	s.addRun(&pending{id: id, kind: "recover", userID: pr.UserID, sessionID: pr.SessionID, chain: body.Chain, walletID: rowString(w, "id"), run: run})
 	return jsonResponse(200, map[string]any{
 		"runId": id, "plan": plan,
 		"backup": map[string]any{"kind": w["backupKind"], "blob": w["backupBlob"]},
@@ -823,17 +825,19 @@ func (s *Service) recoverFinish(ctx context.Context, req Request, pr *Principal)
 	if !decode(req, &body) || !body.Backup.check() {
 		return errorResponse(400, "bad_request", "Send runId, address and the new backup.")
 	}
-	p := s.findRun(body.RunID, pr, "recover")
-	if p == nil {
-		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	p, resp := s.loadRun(ctx, body.RunID, pr, "recover")
+	if resp != nil {
+		return *resp
 	}
+	defer p.release()
 	if err := finished(ctx, p); err != nil {
 		return errorResponse(409, "run_not_finished", "Recovery has not finished yet.")
 	}
-	s.dropRun(p.id)
-	app := p.run.Shares()[mpc.App]
-	p.run.Close()
-	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID})
+	app := p.live.run.Shares()[mpc.App]
+	if !s.endRun(ctx, p) {
+		return runNotFound()
+	}
+	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID()})
 	if err != nil || w == nil {
 		return s.storeError(fmt.Errorf("wallet missing: %v", err))
 	}

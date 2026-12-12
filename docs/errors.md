@@ -63,6 +63,7 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `wallet_exists` | 409 | The person already has a wallet on this chain. One per person, per chain. | Use the one they have. |
 | `wallet_not_found` | 404 | No wallet on this chain yet. | Create one first. |
 | `wallet_busy` | 409 | Another wallet step for this chain is running for this person. | Let it finish, or cancel it with `/wallet/cancel`. |
+| `run_conflict` | 409 | The wallet step moved on in another server and could not be continued here, after several tries. Rare; it means many requests for one step arrived at once. | Start again. |
 | `run_not_found` | 404 | The wallet step has ended, took longer than 3 minutes, or belongs to another session. | Start again. |
 | `run_not_finished` | 409 | Finish was called before the step was done. | Keep calling `/wallet/run` until it answers `done`. |
 | `run_failed` | 400 | A protocol message was refused, so the step ended. Also what an old device gets after a recovery. | Start again. On an old device, recover first. |

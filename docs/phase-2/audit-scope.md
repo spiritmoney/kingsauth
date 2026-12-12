@@ -50,7 +50,7 @@ Things to check:
 | Path | What |
 | --- | --- |
 | `engine/wallet/service/seal.go` | App share at rest: AES-256-GCM, key = HMAC-SHA256(`KINGSAUTH_WALLET_KEY`, label), 96-bit random nonce from the host (Node `crypto.randomBytes`), additional data binding wallet id, user id, chain and address |
-| `engine/wallet/service/service.go` | Routes; runs kept in memory and bound to the user **and** session that started them; one run per user and chain at a time; per-transaction limit, new-recipient check and daily limit; `tx.Sender()` check before broadcast; reshare on recovery |
+| `engine/wallet/service/service.go` | Routes; runs bound to the user **and** session that started them; one run per user and chain at a time; per-transaction limit, new-recipient check and daily limit; `tx.Sender()` check before broadcast; reshare on recovery |
 | `engine/wallet/service/tx.go` | Amount parsing, building EIP-1559 transfers from RPC answers (nonce, base fee, tip, gas estimate, balance) |
 | `engine/wallet/evm/` | Keccak-256, RLP, EIP-1559 signing hash and encoding, EIP-55, signature recovery, low-S |
 | `engine/engine/authorize.go` | How a wallet request gets its user: trusted origin for every `POST`, a live session, not banned, step-up freshness, and the `wallet` rate limit |
@@ -88,7 +88,7 @@ Please try to break each of these.
 - **Transport authentication is the session.** Protocol messages are not signed end to end; they travel over HTTPS in the person's session (cookie, trusted origin). A stolen session cookie lets an attacker drive the server's half of a signing run, but the attacker still needs the device share.
 - **XSS on the developer's site** can call the client in the page, which uses the device share without reading it. The server's limits and step-up checks still apply. Same-origin script is in the trust boundary of any browser wallet; developers should use a strict CSP.
 - **Randomness**: Go's `crypto/rand` under WebAssembly calls `crypto.getRandomValues` (browser) or Node's Web Crypto. The host's `randomBytes` seeds ids and nonces on the server.
-- **In-memory runs** mean one server process per wallet step. With several processes and no sticky sessions, the busy check (one run per user and chain) is per process, so two concurrent sends on two processes could both pass the daily-limit check before either is recorded. The `wallet_tx` row is written before signing starts, which narrows but does not close this window.
+- **Runs in the store** (Phase 3, `engine/wallet/service/runs.go`). Runs are rebuilt in any process from a sealed seed and the client's messages so far (deterministic replay, `mpc.WithSeed`); each answer is released only after a versioned update in the store. One run per user and chain is now a unique key in the database, so it holds across processes: of two sends started at once on one wallet, the second is refused with `wallet_busy` and its `wallet_tx` row is marked failed, so it never counts toward the daily limit. See `docs/phase-3/audit-scope.md`.
 - **Wallet key rotation** is not built yet: changing `KINGSAUTH_WALLET_KEY` makes every stored app share unreadable.
 - **Plain transfers only.** The client refuses any transaction with data, so contract calls are out of scope for now.
 - **CPU cost**: a key generation takes two to three seconds of computing, shared between the device and the server. Starting steps is rate limited (20 a minute per IP address, 30 an hour per account), and one step per user and chain runs at a time.

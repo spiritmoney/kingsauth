@@ -130,7 +130,7 @@ Wallets live in a separate file, `wallet.wasm`, which loads only when `wallets` 
 
 The browser downloads `wallet.wasm` once, when it first creates, sends or recovers. Making a wallet takes about two to three seconds, most of it on the person's device; a send takes well under a second plus the RPC's time.
 
-A wallet step (create, send or recover) is a short conversation between the client and one server process, kept in that process's memory for up to three minutes. If you run several server processes, send each person's `/api/auth/wallet/*` requests to the same one (sticky sessions), or run wallets on one process. Serverless functions that do not keep memory between requests cannot run wallet steps yet.
+A wallet step (create, send or recover) is a short conversation between the client and your server, for up to three minutes. Each step is kept in your database (the `wallet_run` table, sealed with `KINGSAUTH_WALLET_KEY`), so any server process or serverless function can continue it: no sticky sessions are needed. A process that picks up a step it did not start rebuilds it from the database first, which adds a little time to that request. Each step is answered once: if two servers answer the same step at the same moment, one answer is kept and the other is thrown away before it is sent.
 
 ## Deleting
 

@@ -1,11 +1,11 @@
 package service
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"strings"
 
@@ -21,9 +21,10 @@ import (
 
 const sealPrefix = "v1:"
 
-func deriveSealKey(walletKey string) []byte {
+// deriveKey turns the wallet key into a separate AES-256 key per purpose.
+func deriveKey(walletKey, purpose string) []byte {
 	m := hmac.New(sha256.New, []byte(walletKey))
-	m.Write([]byte("kingsauth wallet app share v1"))
+	m.Write([]byte(purpose))
 	return m.Sum(nil)
 }
 
@@ -37,38 +38,14 @@ func (s *Service) sealShare(share *mpc.Share, walletID, userID, chain, address s
 		return "", err
 	}
 	defer clear(plain)
-	gcm, err := newGCM(s.sealKey)
-	if err != nil {
-		return "", err
-	}
-	nonce, err := s.host.RandomBytes(gcm.NonceSize())
-	if err != nil {
-		return "", err
-	}
-	out := gcm.Seal(nonce, nonce, plain, sealAAD(walletID, userID, chain, address))
-	return sealPrefix + base64.StdEncoding.EncodeToString(out), nil
+	return s.seal(purposeShare, plain, sealAAD(walletID, userID, chain, address))
 }
 
-func (s *Service) openShare(w hostapi.Row) (*mpc.Share, error) {
-	raw, ok := strings.CutPrefix(rowString(w, "appShare"), sealPrefix)
-	if !ok {
-		return nil, errors.New("wallet: app share is in an unknown format")
-	}
-	b, err := base64.StdEncoding.DecodeString(raw)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := newGCM(s.sealKey)
-	if err != nil {
-		return nil, err
-	}
-	if len(b) < gcm.NonceSize() {
-		return nil, errors.New("wallet: app share is too short")
-	}
+func (s *Service) openShare(_ context.Context, w hostapi.Row) (*mpc.Share, error) {
 	aad := sealAAD(rowString(w, "id"), rowString(w, "userId"), rowString(w, "chain"), rowString(w, "address"))
-	plain, err := gcm.Open(nil, b[:gcm.NonceSize()], b[gcm.NonceSize():], aad)
+	plain, err := s.open(purposeShare, rowString(w, "appShare"), aad)
 	if err != nil {
-		return nil, errors.New("wallet: the app share does not open with this KINGSAUTH_WALLET_KEY")
+		return nil, err
 	}
 	defer clear(plain)
 	share, err := mpc.UnmarshalShare(plain)
