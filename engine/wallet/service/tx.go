@@ -1,0 +1,240 @@
+package service
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"strings"
+
+	"github.com/kingsauth/kingsauth/engine/hostapi"
+	"github.com/kingsauth/kingsauth/engine/wallet/evm"
+	"github.com/kingsauth/kingsauth/engine/wallet/mpc"
+)
+
+// decimals is the native unit's precision on every supported chain.
+const decimals = 18
+
+var unit = new(big.Int).Exp(big.NewInt(10), big.NewInt(decimals), nil)
+
+// ParseUnits reads a decimal amount in native units ("0.01") as the
+// smallest unit (wei).
+func ParseUnits(s string) (*big.Int, error) {
+	s = strings.TrimSpace(s)
+	whole, frac, _ := strings.Cut(s, ".")
+	if whole == "" && frac == "" || len(frac) > decimals || len(whole) > 30 {
+		return nil, errors.New("bad amount")
+	}
+	for _, r := range whole + frac {
+		if r < '0' || r > '9' {
+			return nil, errors.New("bad amount")
+		}
+	}
+	frac += strings.Repeat("0", decimals-len(frac))
+	n, ok := new(big.Int).SetString(whole+frac, 10)
+	if !ok {
+		return nil, errors.New("bad amount")
+	}
+	return n, nil
+}
+
+// FormatUnits writes wei as a decimal amount in native units.
+func FormatUnits(n *big.Int) string {
+	q, r := new(big.Int).QuoRem(n, unit, new(big.Int))
+	if r.Sign() == 0 {
+		return q.String()
+	}
+	frac := fmt.Sprintf("%0*s", decimals, r.String())
+	return q.String() + "." + strings.TrimRight(frac, "0")
+}
+
+// TxJSON is a transaction as the client sees it before signing. The
+// client rebuilds the signing hash from it and checks the recipient, the
+// amount and the chain against what the person asked for.
+type TxJSON struct {
+	ChainID              string `json:"chainId"`
+	Nonce                uint64 `json:"nonce"`
+	MaxPriorityFeePerGas string `json:"maxPriorityFeePerGas"`
+	MaxFeePerGas         string `json:"maxFeePerGas"`
+	Gas                  uint64 `json:"gas"`
+	To                   string `json:"to"`
+	Value                string `json:"value"` // wei, decimal
+	Data                 string `json:"data"`  // hex, empty for a plain transfer
+}
+
+func TxToJSON(t *evm.Tx) TxJSON {
+	return TxJSON{
+		ChainID: t.ChainID.String(), Nonce: t.Nonce,
+		MaxPriorityFeePerGas: t.MaxPriorityFeePerGas.String(), MaxFeePerGas: t.MaxFeePerGas.String(),
+		Gas: t.Gas, To: evm.ChecksumAddress(*t.To), Value: t.Value.String(), Data: hex.EncodeToString(t.Data),
+	}
+}
+
+func TxFromJSON(j TxJSON) (*evm.Tx, error) {
+	num := func(s string) (*big.Int, error) {
+		n, ok := new(big.Int).SetString(s, 10)
+		if !ok || n.Sign() < 0 {
+			return nil, fmt.Errorf("bad number %q", s)
+		}
+		return n, nil
+	}
+	t := &evm.Tx{Nonce: j.Nonce, Gas: j.Gas}
+	var err error
+	if t.ChainID, err = num(j.ChainID); err != nil {
+		return nil, err
+	}
+	if t.MaxPriorityFeePerGas, err = num(j.MaxPriorityFeePerGas); err != nil {
+		return nil, err
+	}
+	if t.MaxFeePerGas, err = num(j.MaxFeePerGas); err != nil {
+		return nil, err
+	}
+	if t.Value, err = num(j.Value); err != nil {
+		return nil, err
+	}
+	to, err := evm.ParseAddress(j.To)
+	if err != nil {
+		return nil, err
+	}
+	t.To = &to
+	if t.Data, err = hex.DecodeString(strings.TrimPrefix(j.Data, "0x")); err != nil {
+		return nil, err
+	}
+	return t, t.Validate()
+}
+
+func evmAddress(s *mpc.Share) string { return evm.ChecksumAddress(s.Address()) }
+
+// ----- RPC -----
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (s *Service) rpc(ctx context.Context, chain, method string, params ...any) (json.RawMessage, error) {
+	if params == nil {
+		params = []any{}
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	res, err := s.host.HTTP().Do(ctx, hostapi.HTTPRequest{
+		Method: "POST", URL: s.cfg.Chains[chain].RPCURL,
+		Headers: map[string]string{"content-type": "application/json", "accept": "application/json"},
+		Body:    string(body),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: the RPC could not be reached", method)
+	}
+	if res.Status != 200 {
+		return nil, fmt.Errorf("%s: the RPC answered %d", method, res.Status)
+	}
+	var out struct {
+		Result json.RawMessage `json:"result"`
+		Error  *rpcError       `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &out); err != nil {
+		return nil, fmt.Errorf("%s: the RPC answer could not be read", method)
+	}
+	if out.Error != nil {
+		msg := out.Error.Message
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return nil, fmt.Errorf("%s: %s", method, msg)
+	}
+	return out.Result, nil
+}
+
+func (s *Service) rpcQuantity(ctx context.Context, chain, method string, params ...any) (*big.Int, error) {
+	raw, err := s.rpc(ctx, chain, method, params...)
+	if err != nil {
+		return nil, err
+	}
+	var h string
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return nil, fmt.Errorf("%s: expected a number", method)
+	}
+	return parseQuantity(h)
+}
+
+func parseQuantity(h string) (*big.Int, error) {
+	digits, ok := strings.CutPrefix(h, "0x")
+	if !ok || digits == "" || len(digits) > 64 {
+		return nil, fmt.Errorf("bad quantity %q", h)
+	}
+	n, ok := new(big.Int).SetString(digits, 16)
+	if !ok {
+		return nil, fmt.Errorf("bad quantity %q", h)
+	}
+	return n, nil
+}
+
+func quantity(n *big.Int) string { return "0x" + n.Text(16) }
+
+var gwei = big.NewInt(1_000_000_000)
+
+// buildTx asks the chain for the nonce, fees and gas of a plain transfer
+// and checks the balance covers it.
+func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, to [20]byte, value *big.Int) (*evm.Tx, *Response) {
+	fail := func(err error) (*evm.Tx, *Response) {
+		s.host.Log("warn", "wallet RPC failed", map[string]any{"chain": c.Key, "error": err.Error()})
+		r := errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		return nil, &r
+	}
+	nonce, err := s.rpcQuantity(ctx, c.Key, "eth_getTransactionCount", from, "pending")
+	if err != nil {
+		return fail(err)
+	}
+	raw, err := s.rpc(ctx, c.Key, "eth_getBlockByNumber", "latest", false)
+	if err != nil {
+		return fail(err)
+	}
+	var block struct {
+		BaseFee string `json:"baseFeePerGas"`
+	}
+	if json.Unmarshal(raw, &block) != nil || block.BaseFee == "" {
+		return fail(errors.New("latest block has no base fee"))
+	}
+	baseFee, err := parseQuantity(block.BaseFee)
+	if err != nil {
+		return fail(err)
+	}
+	tip, err := s.rpcQuantity(ctx, c.Key, "eth_maxPriorityFeePerGas")
+	if err != nil {
+		tip = new(big.Int).Set(gwei) // not every node has this method
+	}
+	toHex := evm.ChecksumAddress(to)
+	est, err := s.rpcQuantity(ctx, c.Key, "eth_estimateGas", map[string]string{"from": from, "to": toHex, "value": quantity(value)})
+	if err != nil {
+		return fail(err)
+	}
+	if !est.IsUint64() || est.Uint64() > 1_000_000 {
+		return fail(errors.New("gas estimate is out of range"))
+	}
+	gas := est.Uint64() + est.Uint64()/5
+	maxFee := new(big.Int).Add(new(big.Int).Mul(baseFee, big.NewInt(2)), tip)
+	if !nonce.IsUint64() {
+		return fail(errors.New("nonce is out of range"))
+	}
+	tx := &evm.Tx{
+		ChainID: new(big.Int).SetUint64(c.ID), Nonce: nonce.Uint64(),
+		MaxPriorityFeePerGas: tip, MaxFeePerGas: maxFee, Gas: gas, To: &to, Value: value,
+	}
+	if err := tx.Validate(); err != nil {
+		return fail(err)
+	}
+	balance, err := s.rpcQuantity(ctx, c.Key, "eth_getBalance", from, "latest")
+	if err != nil {
+		return fail(err)
+	}
+	cost := new(big.Int).Add(value, new(big.Int).Mul(maxFee, new(big.Int).SetUint64(gas)))
+	if balance.Cmp(cost) < 0 {
+		r := jsonResponse(400, map[string]any{"error": map[string]string{
+			"code": "insufficient_funds", "message": "The wallet does not hold enough to send this and pay the network fee.",
+		}, "balance": FormatUnits(balance), "needed": FormatUnits(cost)})
+		return nil, &r
+	}
+	return tx, nil
+}

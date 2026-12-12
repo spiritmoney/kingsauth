@@ -1,0 +1,908 @@
+// Package service is the server side of KingsAuth wallets. It holds the app
+// share of each wallet, runs the app's party in key generation, signing and
+// recovery, applies the developer's sending limits, and broadcasts signed
+// transactions through the developer's RPC. Like the engine, it does no I/O
+// of its own: everything goes through hostapi.Host.
+//
+// It is built into wallet.wasm, which the host loads only when wallets are
+// turned on. The host resolves the session with the main engine first and
+// passes the result in Request.Principal.
+package service
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kingsauth/kingsauth/engine/hostapi"
+	"github.com/kingsauth/kingsauth/engine/wallet/evm"
+	"github.com/kingsauth/kingsauth/engine/wallet/mpc"
+)
+
+// Version is the wallet module release.
+const Version = "0.1.0-phase2"
+
+// Config is the wallets part of auth.ts.
+type Config struct {
+	BasePath string `json:"basePath"`
+	// WalletKey encrypts app shares at rest. It is separate from the app
+	// secret (KINGSAUTH_WALLET_KEY) and at least 32 characters.
+	WalletKey string `json:"walletKey"`
+	// Chains turns chains on, by key, each with the developer's RPC address.
+	Chains map[string]ChainConfig `json:"chains"`
+	// PerTransactionLimit, in native units (such as "0.1"): sending more
+	// than this needs a fresh step-up. Defaults to 0.1.
+	PerTransactionLimit string `json:"perTransactionLimit"`
+	// DailyLimit, in native units: the most one wallet sends in any 24
+	// hours. Defaults to 1.
+	DailyLimit string `json:"dailyLimit"`
+	// ConfirmNewRecipients asks for a fresh step-up before the first send
+	// to an address. Defaults to true.
+	ConfirmNewRecipients *bool `json:"confirmNewRecipients"`
+}
+
+type ChainConfig struct {
+	RPCURL string `json:"rpcUrl"`
+}
+
+// ConfigError names the setting to fix, like the engine's.
+type ConfigError struct {
+	Field string
+	Fix   string
+}
+
+func (e *ConfigError) Error() string {
+	return fmt.Sprintf("kingsauth: %s is not set correctly. %s", e.Field, e.Fix)
+}
+
+// Principal is the signed-in caller, as the main engine resolved it.
+type Principal struct {
+	UserID      string `json:"userId"`
+	SessionID   string `json:"sessionId"`
+	StepUpFresh bool   `json:"stepUpFresh"`
+}
+
+// Request and Response match the engine's JSON shapes.
+type Request struct {
+	Method    string            `json:"method"`
+	URL       string            `json:"url"`
+	Headers   map[string]string `json:"headers"`
+	Body      string            `json:"body"`
+	IP        string            `json:"ip,omitempty"`
+	Principal *Principal        `json:"principal"`
+}
+
+type Response struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+}
+
+// Service answers the /wallet routes.
+type Service struct {
+	cfg      Config
+	host     hostapi.Host
+	sealKey  []byte
+	chains   map[string]evm.Chain
+	perTx    *big.Int
+	daily    *big.Int
+	confirm  bool
+	runsMu   sync.Mutex
+	runs     map[string]*pending
+	runLimit time.Duration
+}
+
+// pending is a protocol run between the app party here and the client.
+type pending struct {
+	id        string
+	kind      string // create, send, recover
+	userID    string
+	sessionID string
+	chain     string
+	walletID  string
+	run       *mpc.Run
+	expires   time.Time
+	tx        *evm.Tx
+	txID      string
+}
+
+const maxRunWait = 10 * time.Second
+
+// New checks the configuration and fails closed.
+func New(cfg Config, host hostapi.Host) (*Service, error) {
+	if host == nil {
+		return nil, errors.New("kingsauth: wallets need a host")
+	}
+	if len(cfg.WalletKey) < 32 {
+		return nil, &ConfigError{"wallets.walletKey", "Set KINGSAUTH_WALLET_KEY to a random value of at least 32 characters, separate from KINGSAUTH_SECRET. Run `npx kingsauth secret` to make one."}
+	}
+	if len(cfg.Chains) == 0 {
+		return nil, &ConfigError{"wallets.chains", "Turn on at least one testnet chain, such as \"base-sepolia\", with your RPC address."}
+	}
+	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, runs: map[string]*pending{}, runLimit: mpc.RunTimeout}
+	for key, cc := range cfg.Chains {
+		c, ok := evm.ChainByKey(key)
+		if !ok {
+			return nil, &ConfigError{"wallets.chains." + key, "This chain is not supported. See the list in docs/wallets.md."}
+		}
+		if !c.Testnet {
+			return nil, &ConfigError{"wallets.chains." + key, "Wallets work on testnets only until the key-splitting library is audited."}
+		}
+		if !validRPC(cc.RPCURL) {
+			return nil, &ConfigError{"wallets.chains." + key + ".rpcUrl", "Give an https address for this chain's RPC (http is allowed only for localhost)."}
+		}
+		s.chains[key] = c
+	}
+	var err error
+	if s.perTx, err = limit(cfg.PerTransactionLimit, "0.1"); err != nil {
+		return nil, &ConfigError{"wallets.perTransactionLimit", "Give an amount in native units, such as \"0.1\"."}
+	}
+	if s.daily, err = limit(cfg.DailyLimit, "1"); err != nil {
+		return nil, &ConfigError{"wallets.dailyLimit", "Give an amount in native units, such as \"1\"."}
+	}
+	if s.perTx.Cmp(s.daily) > 0 {
+		return nil, &ConfigError{"wallets.perTransactionLimit", "It cannot be above the daily limit."}
+	}
+	s.confirm = cfg.ConfirmNewRecipients == nil || *cfg.ConfirmNewRecipients
+	s.sealKey = deriveSealKey(cfg.WalletKey)
+	return s, nil
+}
+
+func validRPC(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	h := u.Hostname()
+	return u.Scheme == "http" && (h == "localhost" || h == "127.0.0.1" || h == "::1")
+}
+
+func limit(v, def string) (*big.Int, error) {
+	if v == "" {
+		v = def
+	}
+	n, err := ParseUnits(v)
+	if err != nil || n.Sign() <= 0 {
+		return nil, errors.New("bad limit")
+	}
+	return n, nil
+}
+
+// Handle answers one /wallet request.
+func (s *Service) Handle(ctx context.Context, req Request) (resp Response) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.host.Log("error", "wallet panic", map[string]any{"panic": fmt.Sprint(r)})
+			resp = errorResponse(500, "internal_error", "Something went wrong. Try again.")
+		}
+	}()
+	s.sweep(ctx)
+	u, err := url.Parse(req.URL)
+	if err != nil {
+		return errorResponse(400, "bad_request", "The request URL could not be read.")
+	}
+	route := strings.TrimPrefix(strings.TrimSuffix(u.Path, "/"), s.cfg.BasePath)
+	method := strings.ToUpper(req.Method)
+	p := req.Principal
+	if p == nil || p.UserID == "" {
+		return errorResponse(401, "unauthorized", "Sign in first.")
+	}
+	switch {
+	case method == "GET" && route == "/wallets":
+		return s.list(ctx, p)
+	case method == "GET" && route == "/wallet/transactions":
+		return s.transactions(ctx, p, u.Query().Get("chain"))
+	case method == "POST" && route == "/wallet/create":
+		return s.create(ctx, req, p)
+	case method == "POST" && route == "/wallet/create/finish":
+		return s.createFinish(ctx, req, p)
+	case method == "POST" && route == "/wallet/run":
+		return s.step(ctx, req, p)
+	case method == "POST" && route == "/wallet/cancel":
+		return s.cancel(ctx, req, p)
+	case method == "POST" && route == "/wallet/send":
+		return s.send(ctx, req, p)
+	case method == "POST" && route == "/wallet/send/finish":
+		return s.sendFinish(ctx, req, p)
+	case method == "POST" && route == "/wallet/recover":
+		return s.recoverStart(ctx, req, p)
+	case method == "POST" && route == "/wallet/recover/finish":
+		return s.recoverFinish(ctx, req, p)
+	}
+	return errorResponse(404, "not_found", "No KingsAuth route matches this path.")
+}
+
+// ----- runs -----
+
+func (s *Service) newID() (string, error) {
+	b, err := s.host.RandomBytes(16)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func (s *Service) addRun(p *pending) {
+	s.runsMu.Lock()
+	defer s.runsMu.Unlock()
+	p.expires = s.host.Now().Add(s.runLimit)
+	s.runs[p.id] = p
+}
+
+// takeRun finds a run that belongs to this session.
+func (s *Service) findRun(id string, pr *Principal, kind string) *pending {
+	s.runsMu.Lock()
+	defer s.runsMu.Unlock()
+	p := s.runs[id]
+	if p == nil || p.userID != pr.UserID || p.sessionID != pr.SessionID || (kind != "" && p.kind != kind) {
+		return nil
+	}
+	return p
+}
+
+func (s *Service) dropRun(id string) *pending {
+	s.runsMu.Lock()
+	defer s.runsMu.Unlock()
+	p := s.runs[id]
+	delete(s.runs, id)
+	return p
+}
+
+// busy reports a run in progress for this user and chain.
+func (s *Service) busy(userID, chain string) bool {
+	s.runsMu.Lock()
+	defer s.runsMu.Unlock()
+	for _, p := range s.runs {
+		if p.userID == userID && p.chain == chain {
+			return true
+		}
+	}
+	return false
+}
+
+// sweep closes runs nobody finished. A send that never finished stops
+// counting toward the daily limit.
+func (s *Service) sweep(ctx context.Context) {
+	now := s.host.Now()
+	var stale []*pending
+	s.runsMu.Lock()
+	for id, p := range s.runs {
+		if now.After(p.expires) {
+			stale = append(stale, p)
+			delete(s.runs, id)
+		}
+	}
+	s.runsMu.Unlock()
+	for _, p := range stale {
+		p.run.Close()
+		if p.txID != "" {
+			s.setTxStatus(ctx, p.txID, "failed", "")
+		}
+	}
+}
+
+// POST /wallet/run {runId, messages, waitMs}: deliver the client's
+// messages and answer with the app party's.
+func (s *Service) step(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		RunID    string            `json:"runId"`
+		Messages []json.RawMessage `json:"messages"`
+		WaitMs   int               `json:"waitMs"`
+	}
+	if !decode(req, &body) {
+		return errorResponse(400, "bad_request", "Send runId and messages.")
+	}
+	p := s.findRun(body.RunID, pr, "")
+	if p == nil {
+		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	}
+	for _, m := range body.Messages {
+		if err := p.run.Deliver(m); err != nil {
+			p.run.Close()
+			s.dropRun(p.id)
+			if p.txID != "" {
+				s.setTxStatus(ctx, p.txID, "failed", "")
+			}
+			s.host.Log("warn", "wallet run refused a message", map[string]any{"error": err.Error()})
+			return errorResponse(400, "run_failed", "The wallet step failed. Start again.")
+		}
+	}
+	if body.WaitMs > 0 {
+		p.run.Wait(ctx, min(time.Duration(body.WaitMs)*time.Millisecond, maxRunWait))
+	}
+	out := map[string]any{"messages": nonNil(p.run.Take()), "done": p.run.Done()}
+	if err := p.run.Err(); err != nil {
+		s.host.Log("warn", "wallet run failed", map[string]any{"error": err.Error()})
+		out["error"] = "run_failed"
+	}
+	return jsonResponse(200, out)
+}
+
+func nonNil(m []json.RawMessage) []json.RawMessage {
+	if m == nil {
+		return []json.RawMessage{}
+	}
+	return m
+}
+
+// POST /wallet/cancel {runId}
+func (s *Service) cancel(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		RunID string `json:"runId"`
+	}
+	decode(req, &body)
+	if p := s.findRun(body.RunID, pr, ""); p != nil {
+		s.dropRun(p.id)
+		p.run.Close()
+		if p.txID != "" {
+			s.setTxStatus(ctx, p.txID, "failed", "")
+		}
+	}
+	return jsonResponse(200, map[string]any{"status": "cancelled"})
+}
+
+// finished waits briefly for the app party to finish, then checks the run.
+func finished(ctx context.Context, p *pending) error {
+	if !p.run.Done() {
+		p.run.Wait(ctx, 2*time.Second)
+	}
+	if err := p.run.Err(); err != nil {
+		return err
+	}
+	if !p.run.Done() {
+		return errors.New("not finished")
+	}
+	return nil
+}
+
+// ----- wallets -----
+
+func (s *Service) chain(key string) (evm.Chain, bool) {
+	c, ok := s.chains[key]
+	return c, ok
+}
+
+func (s *Service) wallet(ctx context.Context, userID, chain string) (hostapi.Row, error) {
+	return s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"userId": userID, "chain": chain})
+}
+
+func (s *Service) walletJSON(w hostapi.Row) map[string]any {
+	c := s.chains[rowString(w, "chain")]
+	addr := rowString(w, "address")
+	return map[string]any{
+		"id": w["id"], "chain": w["chain"], "address": addr, "backupKind": w["backupKind"],
+		"createdAt": w["createdAt"], "chainId": c.ID, "symbol": c.Symbol,
+		"explorerUrl": c.Explorer + "/address/" + addr,
+	}
+}
+
+func (s *Service) chainsJSON() []map[string]any {
+	keys := make([]string, 0, len(s.chains))
+	for k := range s.chains {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		c := s.chains[k]
+		out = append(out, map[string]any{"key": c.Key, "name": c.Name, "id": c.ID, "symbol": c.Symbol, "testnet": c.Testnet})
+	}
+	return out
+}
+
+// GET /wallets
+func (s *Service) list(ctx context.Context, pr *Principal) Response {
+	rows, err := s.host.Store().FindMany(ctx, "wallet", hostapi.Query{Where: hostapi.Where{"userId": pr.UserID}, OrderBy: "createdAt", Limit: 100})
+	if err != nil {
+		return s.storeError(err)
+	}
+	ws := make([]map[string]any, 0, len(rows))
+	for _, w := range rows {
+		if _, ok := s.chains[rowString(w, "chain")]; ok {
+			ws = append(ws, s.walletJSON(w))
+		}
+	}
+	return jsonResponse(200, map[string]any{
+		"wallets": ws, "chains": s.chainsJSON(),
+		"limits": map[string]any{
+			"perTransaction": FormatUnits(s.perTx), "daily": FormatUnits(s.daily), "confirmNewRecipients": s.confirm,
+		},
+	})
+}
+
+// GET /wallet/transactions?chain=
+func (s *Service) transactions(ctx context.Context, pr *Principal, chain string) Response {
+	w, err := s.wallet(ctx, pr.UserID, chain)
+	if err != nil {
+		return s.storeError(err)
+	}
+	if w == nil {
+		return errorResponse(404, "wallet_not_found", "There is no wallet on this chain yet.")
+	}
+	rows, err := s.host.Store().FindMany(ctx, "wallet_tx", hostapi.Query{Where: hostapi.Where{"walletId": w["id"]}, OrderBy: "createdAt", Desc: true, Limit: 50})
+	if err != nil {
+		return s.storeError(err)
+	}
+	c := s.chains[chain]
+	out := make([]map[string]any, 0, len(rows))
+	for _, t := range rows {
+		item := map[string]any{
+			"id": t["id"], "to": t["to"], "value": FormatUnits(bigOf(rowString(t, "value"))), "status": t["status"],
+			"nonce": t["nonce"], "hash": t["hash"], "createdAt": t["createdAt"],
+		}
+		if h := rowString(t, "hash"); h != "" {
+			item["explorerUrl"] = c.Explorer + "/tx/" + h
+		}
+		out = append(out, item)
+	}
+	return jsonResponse(200, map[string]any{"transactions": out})
+}
+
+type backupBody struct {
+	// Kind is "prf" (sealed with a passkey's PRF output; the blob is kept
+	// here so any signed-in device can fetch it) or "file" (sealed with a
+	// passphrase; the person keeps the file, nothing is stored here).
+	Kind string `json:"kind"`
+	Blob string `json:"blob"`
+}
+
+func (b backupBody) check() bool {
+	switch b.Kind {
+	case "prf":
+		return b.Blob != "" && len(b.Blob) < 64<<10
+	case "file":
+		return true
+	}
+	return false
+}
+
+// POST /wallet/create {chain}
+func (s *Service) create(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		Chain string `json:"chain"`
+	}
+	if !decode(req, &body) {
+		return errorResponse(400, "bad_request", "Send the chain, such as {\"chain\":\"base-sepolia\"}.")
+	}
+	if _, ok := s.chain(body.Chain); !ok {
+		return errorResponse(400, "chain_not_enabled", "This chain is not turned on in wallets.chains.")
+	}
+	w, err := s.wallet(ctx, pr.UserID, body.Chain)
+	if err != nil {
+		return s.storeError(err)
+	}
+	if w != nil {
+		return errorResponse(409, "wallet_exists", "You already have a wallet on this chain.")
+	}
+	if s.busy(pr.UserID, body.Chain) {
+		return errorResponse(409, "wallet_busy", "A wallet step for this chain is already running. Finish or cancel it first.")
+	}
+	base, err := mpc.NewBase()
+	if err != nil {
+		return s.internal(err)
+	}
+	plan := mpc.Plan{Op: mpc.OpKeygen, Base: base}
+	run, err := mpc.StartKeygen(context.Background(), plan, mpc.App)
+	if err != nil {
+		return s.internal(err)
+	}
+	id, err := s.newID()
+	if err != nil {
+		run.Close()
+		return s.internal(err)
+	}
+	s.addRun(&pending{id: id, kind: "create", userID: pr.UserID, sessionID: pr.SessionID, chain: body.Chain, run: run})
+	return jsonResponse(200, map[string]any{"runId": id, "plan": plan})
+}
+
+// POST /wallet/create/finish {runId, address, backup}
+func (s *Service) createFinish(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		RunID   string     `json:"runId"`
+		Address string     `json:"address"`
+		Backup  backupBody `json:"backup"`
+	}
+	if !decode(req, &body) || !body.Backup.check() {
+		return errorResponse(400, "bad_request", "Send runId, address and backup {kind: \"prf\" with blob, or \"file\"}.")
+	}
+	p := s.findRun(body.RunID, pr, "create")
+	if p == nil {
+		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	}
+	if err := finished(ctx, p); err != nil {
+		return errorResponse(409, "run_not_finished", "Key generation has not finished yet.")
+	}
+	s.dropRun(p.id)
+	app := p.run.Shares()[mpc.App]
+	if app == nil {
+		return s.internal(errors.New("no app share"))
+	}
+	addr := evm.ChecksumAddress(app.Address())
+	if !strings.EqualFold(addr, body.Address) {
+		return errorResponse(400, "address_mismatch", "The device and the app agree on different wallets. Start again.")
+	}
+	id, err := s.newID()
+	if err != nil {
+		return s.internal(err)
+	}
+	sealed, err := s.sealShare(app, id, pr.UserID, p.chain, addr)
+	if err != nil {
+		return s.internal(err)
+	}
+	now := millis(s.host.Now())
+	row := hostapi.Row{
+		"id": id, "userId": pr.UserID, "chain": p.chain, "address": addr,
+		"appShare": sealed, "backupKind": body.Backup.Kind, "backupBlob": nil,
+		"createdAt": now, "updatedAt": now,
+	}
+	if body.Backup.Kind == "prf" {
+		row["backupBlob"] = body.Backup.Blob
+	}
+	if w, err := s.wallet(ctx, pr.UserID, p.chain); err != nil {
+		return s.storeError(err)
+	} else if w != nil {
+		return errorResponse(409, "wallet_exists", "You already have a wallet on this chain.")
+	}
+	created, err := s.host.Store().Create(ctx, "wallet", row)
+	if err != nil {
+		return s.storeError(err)
+	}
+	s.audit(ctx, pr.UserID, "wallet.created", map[string]any{"chain": p.chain, "address": addr, "backup": body.Backup.Kind, "ip": req.IP})
+	return jsonResponse(200, map[string]any{"wallet": s.walletJSON(created)})
+}
+
+// ----- sending -----
+
+// POST /wallet/send {chain, to, value}
+func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		Chain string `json:"chain"`
+		To    string `json:"to"`
+		Value string `json:"value"`
+	}
+	if !decode(req, &body) {
+		return errorResponse(400, "bad_request", "Send chain, to and value.")
+	}
+	c, ok := s.chain(body.Chain)
+	if !ok {
+		return errorResponse(400, "chain_not_enabled", "This chain is not turned on in wallets.chains.")
+	}
+	to, err := evm.ParseAddress(body.To)
+	if err != nil || to == ([20]byte{}) {
+		return errorResponse(400, "invalid_address", "The recipient is not a valid address.")
+	}
+	value, err := ParseUnits(body.Value)
+	if err != nil || value.Sign() <= 0 {
+		return errorResponse(400, "invalid_amount", "Give an amount above zero in native units, such as \"0.01\".")
+	}
+	w, err := s.wallet(ctx, pr.UserID, body.Chain)
+	if err != nil {
+		return s.storeError(err)
+	}
+	if w == nil {
+		return errorResponse(404, "wallet_not_found", "There is no wallet on this chain yet.")
+	}
+	toHex := evm.ChecksumAddress(to)
+	if strings.EqualFold(toHex, rowString(w, "address")) {
+		return errorResponse(400, "invalid_address", "This is the wallet's own address.")
+	}
+	if s.busy(pr.UserID, body.Chain) {
+		return errorResponse(409, "wallet_busy", "A wallet step for this chain is already running. Finish or cancel it first.")
+	}
+
+	// Limits. The day is any 24 hours: sends being signed count too.
+	sent, err := s.sentSince(ctx, rowString(w, "id"), s.host.Now().Add(-24*time.Hour))
+	if err != nil {
+		return s.storeError(err)
+	}
+	if new(big.Int).Add(sent, value).Cmp(s.daily) > 0 {
+		left := new(big.Int).Sub(s.daily, sent)
+		if left.Sign() < 0 {
+			left.SetInt64(0)
+		}
+		return jsonResponse(403, map[string]any{"error": map[string]string{
+			"code": "daily_limit_reached", "message": "This would go over the wallet's daily limit.",
+		}, "remaining": FormatUnits(left)})
+	}
+	var reasons []string
+	if value.Cmp(s.perTx) > 0 {
+		reasons = append(reasons, "above_limit")
+	}
+	if s.confirm {
+		known, err := s.host.Store().Count(ctx, "wallet_tx", hostapi.Where{"walletId": w["id"], "to": strings.ToLower(toHex), "status": "sent"})
+		if err != nil {
+			return s.storeError(err)
+		}
+		if known == 0 {
+			reasons = append(reasons, "new_recipient")
+		}
+	}
+	if len(reasons) > 0 && !pr.StepUpFresh {
+		return jsonResponse(403, map[string]any{"error": map[string]string{
+			"code": "step_up_required", "message": "Confirm it's you first: enter your password, a code or use a passkey.",
+		}, "reasons": reasons})
+	}
+
+	app, err := s.openShare(w)
+	if err != nil {
+		return s.internal(err)
+	}
+	from := rowString(w, "address")
+	tx, resp := s.buildTx(ctx, c, from, to, value)
+	if resp != nil {
+		return *resp
+	}
+	digest := tx.SigningHash()
+	plan := mpc.Plan{Op: mpc.OpSign, Digest: hex.EncodeToString(digest[:]), Signers: []string{"device", "app"}, Address: from}
+	run, err := mpc.StartSign(context.Background(), plan, app)
+	if err != nil {
+		return s.internal(err)
+	}
+	runID, err := s.newID()
+	if err != nil {
+		run.Close()
+		return s.internal(err)
+	}
+	txID, err := s.newID()
+	if err != nil {
+		run.Close()
+		return s.internal(err)
+	}
+	now := millis(s.host.Now())
+	if _, err := s.host.Store().Create(ctx, "wallet_tx", hostapi.Row{
+		"id": txID, "walletId": w["id"], "userId": pr.UserID, "chain": body.Chain,
+		"to": strings.ToLower(toHex), "value": value.String(), "nonce": int64(tx.Nonce),
+		"status": "signing", "hash": nil, "createdAt": now, "updatedAt": now,
+	}); err != nil {
+		run.Close()
+		return s.storeError(err)
+	}
+	s.addRun(&pending{id: runID, kind: "send", userID: pr.UserID, sessionID: pr.SessionID, chain: body.Chain, walletID: rowString(w, "id"), run: run, tx: tx, txID: txID})
+	return jsonResponse(200, map[string]any{"runId": runID, "plan": plan, "tx": TxToJSON(tx), "transactionId": txID})
+}
+
+func (s *Service) sentSince(ctx context.Context, walletID string, since time.Time) (*big.Int, error) {
+	total := new(big.Int)
+	for offset := 0; ; offset += hostapi.MaxPage {
+		rows, err := s.host.Store().FindMany(ctx, "wallet_tx", hostapi.Query{
+			Where: hostapi.Where{"walletId": walletID}, OrderBy: "createdAt", Desc: true, Limit: hostapi.MaxPage, Offset: offset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range rows {
+			if rowTime(t, "createdAt").Before(since) {
+				return total, nil
+			}
+			if rowString(t, "status") != "failed" {
+				total.Add(total, bigOf(rowString(t, "value")))
+			}
+		}
+		if len(rows) < hostapi.MaxPage {
+			return total, nil
+		}
+	}
+}
+
+// POST /wallet/send/finish {runId}
+func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		RunID string `json:"runId"`
+	}
+	if !decode(req, &body) {
+		return errorResponse(400, "bad_request", "Send runId.")
+	}
+	p := s.findRun(body.RunID, pr, "send")
+	if p == nil {
+		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	}
+	if err := finished(ctx, p); err != nil {
+		return errorResponse(409, "run_not_finished", "Signing has not finished yet.")
+	}
+	s.dropRun(p.id)
+	sig, err := p.run.Signature()
+	if err != nil {
+		s.setTxStatus(ctx, p.txID, "failed", "")
+		return s.internal(err)
+	}
+	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID})
+	if err != nil || w == nil {
+		s.setTxStatus(ctx, p.txID, "failed", "")
+		return s.storeError(fmt.Errorf("wallet missing: %v", err))
+	}
+	// The signature must recover to this wallet before anything is sent.
+	sender, err := p.tx.Sender(sig)
+	if err != nil || !strings.EqualFold(evm.ChecksumAddress(sender), rowString(w, "address")) {
+		s.setTxStatus(ctx, p.txID, "failed", "")
+		s.host.Log("error", "wallet signature does not match the wallet", nil)
+		return errorResponse(500, "signature_mismatch", "The signature did not check out, so nothing was sent.")
+	}
+	raw := p.tx.Encode(sig)
+	hash := p.tx.Hash(sig)
+	hashHex := "0x" + hex.EncodeToString(hash[:])
+	c := s.chains[p.chain]
+	if _, err := s.rpc(ctx, p.chain, "eth_sendRawTransaction", "0x"+hex.EncodeToString(raw)); err != nil {
+		s.setTxStatus(ctx, p.txID, "failed", "")
+		s.host.Log("warn", "broadcast failed", map[string]any{"chain": p.chain, "error": err.Error()})
+		return errorResponse(502, "broadcast_failed", "The network did not accept the transaction: "+err.Error())
+	}
+	s.setTxStatus(ctx, p.txID, "sent", hashHex)
+	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
+		"chain": p.chain, "to": evm.ChecksumAddress(*p.tx.To), "value": FormatUnits(p.tx.Value), "hash": hashHex, "ip": req.IP,
+	})
+	return jsonResponse(200, map[string]any{"hash": hashHex, "explorerUrl": c.Explorer + "/tx/" + hashHex, "transactionId": p.txID})
+}
+
+func (s *Service) setTxStatus(ctx context.Context, id, status, hash string) {
+	data := hostapi.Row{"status": status, "updatedAt": millis(s.host.Now())}
+	if hash != "" {
+		data["hash"] = hash
+	}
+	if _, err := s.host.Store().Update(ctx, "wallet_tx", hostapi.Where{"id": id}, data); err != nil {
+		s.host.Log("error", "could not record a wallet transaction", map[string]any{"error": err.Error()})
+	}
+}
+
+// ----- recovery -----
+
+// POST /wallet/recover {chain}: start a reshare between the app share and
+// the backup. The device that ran it gets a new device share and backup;
+// the old device share stops working. The address stays the same.
+func (s *Service) recoverStart(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		Chain string `json:"chain"`
+	}
+	if !decode(req, &body) {
+		return errorResponse(400, "bad_request", "Send the chain.")
+	}
+	if _, ok := s.chain(body.Chain); !ok {
+		return errorResponse(400, "chain_not_enabled", "This chain is not turned on in wallets.chains.")
+	}
+	if !pr.StepUpFresh {
+		return errorResponse(403, "step_up_required", "Confirm it's you first: enter your password, a code or use a passkey.")
+	}
+	w, err := s.wallet(ctx, pr.UserID, body.Chain)
+	if err != nil {
+		return s.storeError(err)
+	}
+	if w == nil {
+		return errorResponse(404, "wallet_not_found", "There is no wallet on this chain yet.")
+	}
+	if s.busy(pr.UserID, body.Chain) {
+		return errorResponse(409, "wallet_busy", "A wallet step for this chain is already running. Finish or cancel it first.")
+	}
+	app, err := s.openShare(w)
+	if err != nil {
+		return s.internal(err)
+	}
+	base, err := mpc.NewBase()
+	if err != nil {
+		return s.internal(err)
+	}
+	plan := mpc.Plan{Op: mpc.OpReshare, Base: base, Signers: []string{"app", "backup"}, Address: rowString(w, "address")}
+	run, err := mpc.StartReshare(context.Background(), plan, []*mpc.Share{app}, mpc.App)
+	if err != nil {
+		return s.internal(err)
+	}
+	id, err := s.newID()
+	if err != nil {
+		run.Close()
+		return s.internal(err)
+	}
+	s.addRun(&pending{id: id, kind: "recover", userID: pr.UserID, sessionID: pr.SessionID, chain: body.Chain, walletID: rowString(w, "id"), run: run})
+	return jsonResponse(200, map[string]any{
+		"runId": id, "plan": plan,
+		"backup": map[string]any{"kind": w["backupKind"], "blob": w["backupBlob"]},
+	})
+}
+
+// POST /wallet/recover/finish {runId, address, backup}
+func (s *Service) recoverFinish(ctx context.Context, req Request, pr *Principal) Response {
+	var body struct {
+		RunID   string     `json:"runId"`
+		Address string     `json:"address"`
+		Backup  backupBody `json:"backup"`
+	}
+	if !decode(req, &body) || !body.Backup.check() {
+		return errorResponse(400, "bad_request", "Send runId, address and the new backup.")
+	}
+	p := s.findRun(body.RunID, pr, "recover")
+	if p == nil {
+		return errorResponse(404, "run_not_found", "This wallet step has ended or belongs to another session. Start again.")
+	}
+	if err := finished(ctx, p); err != nil {
+		return errorResponse(409, "run_not_finished", "Recovery has not finished yet.")
+	}
+	s.dropRun(p.id)
+	app := p.run.Shares()[mpc.App]
+	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID})
+	if err != nil || w == nil {
+		return s.storeError(fmt.Errorf("wallet missing: %v", err))
+	}
+	addr := rowString(w, "address")
+	if app == nil || evm.ChecksumAddress(app.Address()) != addr || !strings.EqualFold(body.Address, addr) {
+		return errorResponse(400, "address_mismatch", "Recovery produced a different wallet, so nothing was changed.")
+	}
+	sealed, err := s.sealShare(app, rowString(w, "id"), pr.UserID, p.chain, addr)
+	if err != nil {
+		return s.internal(err)
+	}
+	data := hostapi.Row{"appShare": sealed, "backupKind": body.Backup.Kind, "backupBlob": nil, "updatedAt": millis(s.host.Now())}
+	if body.Backup.Kind == "prf" {
+		data["backupBlob"] = body.Backup.Blob
+	}
+	updated, err := s.host.Store().Update(ctx, "wallet", hostapi.Where{"id": w["id"]}, data)
+	if err != nil {
+		return s.storeError(err)
+	}
+	s.audit(ctx, pr.UserID, "wallet.recovered", map[string]any{"chain": p.chain, "address": addr, "backup": body.Backup.Kind, "ip": req.IP})
+	return jsonResponse(200, map[string]any{"wallet": s.walletJSON(updated)})
+}
+
+// ----- helpers -----
+
+func (s *Service) audit(ctx context.Context, userID, kind string, meta map[string]any) {
+	id, _ := s.newID()
+	m, _ := json.Marshal(meta)
+	_, _ = s.host.Store().Create(ctx, "audit_event", hostapi.Row{
+		"id": id, "userId": userID, "type": kind, "metadata": string(m), "createdAt": millis(s.host.Now()),
+	})
+}
+
+func (s *Service) storeError(err error) Response {
+	s.host.Log("error", "host call failed", map[string]any{"error": err.Error()})
+	return errorResponse(500, "storage_error", "KingsAuth could not reach the database. Run `npx kingsauth doctor`.")
+}
+
+func (s *Service) internal(err error) Response {
+	s.host.Log("error", "wallet error", map[string]any{"error": err.Error()})
+	return errorResponse(500, "internal_error", "Something went wrong. Try again.")
+}
+
+func decode(req Request, v any) bool { return json.Unmarshal([]byte(req.Body), v) == nil }
+
+func jsonResponse(status int, body any) Response {
+	b, _ := json.Marshal(body)
+	return Response{
+		Status:  status,
+		Headers: map[string]string{"content-type": "application/json; charset=utf-8", "cache-control": "no-store"},
+		Body:    string(b),
+	}
+}
+
+func errorResponse(status int, code, message string) Response {
+	return jsonResponse(status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+}
+
+func millis(t time.Time) float64 { return float64(t.UnixMilli()) }
+
+func rowTime(r hostapi.Row, field string) time.Time {
+	if v, ok := r[field].(float64); ok {
+		return time.UnixMilli(int64(v))
+	}
+	return time.Time{}
+}
+
+func rowString(r hostapi.Row, field string) string {
+	s, _ := r[field].(string)
+	return s
+}
+
+func bigOf(s string) *big.Int {
+	n, ok := new(big.Int).SetString(s, 10)
+	if !ok {
+		return new(big.Int)
+	}
+	return n
+}

@@ -84,8 +84,8 @@ func (r *relay) stats() (messages, bytes int) {
 // inbound bytes are decoded and handed to the handler registered for
 // their type, or held until the party registers one.
 type link struct {
-	relay *relay
-	id    *tss.PartyID
+	send func(from *link, msg *tss.JsonMessage) error // to the relay or a Run
+	id   *tss.PartyID
 
 	mu       sync.Mutex
 	cond     *sync.Cond
@@ -97,8 +97,12 @@ type link struct {
 }
 
 func newLink(r *relay, id *tss.PartyID) *link {
+	return newLinkTo(r.send, id)
+}
+
+func newLinkTo(send func(*link, *tss.JsonMessage) error, id *tss.PartyID) *link {
 	l := &link{
-		relay:    r,
+		send:     send,
 		id:       id,
 		handlers: map[string]tss.MessageReceiver{},
 		pending:  map[string][]*tss.JsonMessage{},
@@ -186,7 +190,7 @@ func (l *link) Connect(typ string, dest tss.MessageReceiver) {
 // outbound messages.
 func (l *link) Receive(msg *tss.JsonMessage) error {
 	if msg.From != nil && msg.From.KeyInt().Cmp(l.id.KeyInt()) == 0 {
-		return l.relay.send(l, msg)
+		return l.send(l, msg)
 	}
 	return errors.New("mpc: inbound messages arrive through the relay only")
 }
