@@ -21,7 +21,7 @@ npx kingsauth init --yes
 
 With `--yes` it also installs `kingsauth` and `pg`. Add `--no-install` to skip that.
 
-Starting from an empty folder? Run `npm init -y` first, then `npx kingsauth init --yes --framework node`. It creates a small Node server (`server.js`) with KingsAuth mounted, and a `start` script, so `npm start` runs it.
+Starting from an empty folder? Run `npm init -y` first, then `npm install kingsauth pg` (or the path to a `.tgz` file if you were given one), then `npx kingsauth init --yes --framework node`. It creates a small Node server (`server.js`) with KingsAuth mounted, sets `"type": "module"` in `package.json` and adds a `start` script, so `npm start` runs it.
 
 If your framework is not one of these, `init` writes the auth file and prints the two lines to add by hand:
 
@@ -66,7 +66,7 @@ npx kingsauth doctor
 
 ## 5. Sign up and sign in
 
-Start your app. From your own screens, or with `curl`:
+Start your app (`npm start` for the Node server `init` writes; stop it with Ctrl+C). From your own screens, or with `curl`:
 
 ```sh
 curl -i http://localhost:3000/api/auth/sign-up/email \

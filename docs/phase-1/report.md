@@ -10,9 +10,30 @@ KingsAuth is a framework-agnostic authentication and authorization framework, bu
 | --- | --- |
 | The setup steps themselves, scripted | **2.8 seconds** from an empty folder to a signed-in user (3.3 seconds with an empty npm cache). Far inside 5 minutes |
 | A person, following `docs/setup.md` | **Not run yet.** Needs a person new to KingsAuth, timed |
-| An AI agent, following `docs/llms.txt` | **Not run yet.** Needs a fresh agent session with only the docs, timed |
+| An AI agent, following `docs/llms.txt` | **Passed: 58 seconds**, with one wrong turn unrelated to KingsAuth. See [The agent trial](#the-agent-trial) |
 
-The script shows the tools leave plenty of room: almost all of a person's 5 minutes is left for reading and typing. The gate closes when a person and a fresh agent have each done it within the limit.
+The script shows the tools leave plenty of room: almost all of a person's 5 minutes is left for reading and typing. The agent half of the gate is closed. The gate closes fully when a person has done it within the limit.
+
+## The agent trial
+
+A fresh AI agent with no knowledge of the KingsAuth source was given only four things: the packed `kingsauth` tarball, its `llms.txt`, an empty folder and a Postgres address. Its task: "add sign-in to a new Node app". It was told it was done when a running server let a person sign up, sign in, see who is signed in and sign out, proven with real HTTP requests.
+
+**Time: 58 seconds** from hand-over to a finished report, with the server stopped. The agent wrote no code by hand: `npm init -y`, install, `init --yes --framework node`, `migrate`, `doctor --json`, `npm start`, then sign-up, session, sign-out, sign-in, a wrong password (401 `invalid_credentials`) and a request without an `Origin` header (403 `origin_not_trusted`), each as documented.
+
+**Wrong turns:** one. Stopping a backgrounded `npm start` left the `node server.js` process running, so the agent found it and stopped it by its process id. That comes from how npm runs scripts, not from KingsAuth, but the docs now say how to stop the server.
+
+**Doc gaps it found, and what changed:**
+
+| Gap | Fix |
+| --- | --- |
+| `llms.txt` links to setup.md and the other pages by relative path, but they were not next to it; the agent found them only after installing, in `node_modules/kingsauth/docs/` | `llms.txt` now says up front where the docs live after install |
+| `llms.txt` started with `npx kingsauth init --yes`, which needs a `package.json` and an installed package; the empty-folder order was only in setup.md | `llms.txt` and setup.md now give the full order from an empty folder, including installing from a `.tgz` file |
+| cli.md listed a `config` check that `doctor` printed only on failure | `doctor` now always reports the `config` check |
+| `init` set `"type": "module"` in `package.json` without saying so | `init` now prints what it changed in `package.json`; setup.md and `llms.txt` say so too |
+| "Every POST needs JSON" was unclear for sign-out, which takes no body | routes.md and `llms.txt` say routes with no fields take an empty body |
+| The breach check's host was not named, so its warning looked like a fault in a locked-down network | config.md and `llms.txt` name `api.pwnedpasswords.com` and say the warning is expected offline |
+| The session response shape and the unit of `expiresAt` were not spelled out in `llms.txt` | `llms.txt` shows the shape; routes.md and `llms.txt` say `expiresAt` is milliseconds since the Unix epoch |
+| Nothing said how to stop the server | setup.md and `llms.txt` say so |
 
 ## The setup test
 
@@ -90,7 +111,7 @@ The Phase 0 targets still hold with the larger engine:
 
 ## Still open
 
-- **The gate's two human-and-agent trials**, timed, as above.
+- **The person trial** for the gate, timed, as above.
 - **Phase 0 gate 2**: broadcasting a split-key transaction on a testnet. Unchanged in this phase.
 - **KingsChat sign-in**: needs its OAuth endpoints and test credentials.
 - **Connecting an OAuth provider to an existing account**: `account_exists` tells the person to sign in the way they did before; a signed-in route to connect another provider comes next.

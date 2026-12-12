@@ -112,7 +112,7 @@ email: {
 | Option | Default | What it does |
 | --- | --- | --- |
 | `password.minLength` | `8` | Raise the minimum length. It never goes below 8. The maximum is 256. |
-| `password.breachCheck` | `true` | Refuses passwords that appear in known data breaches. Only the first 5 characters of the password's SHA-1 hash leave your server, with padding so the answer size reveals nothing. If the breach service cannot be reached, the password is allowed and a warning is logged. |
+| `password.breachCheck` | `true` | Refuses passwords that appear in known data breaches. Only the first 5 characters of the password's SHA-1 hash leave your server, with padding so the answer size reveals nothing. The service is `api.pwnedpasswords.com`; allow it in locked-down networks. If it cannot be reached, the password is allowed and `breach check unavailable` is logged as a warning. |
 
 Passwords are hashed on your server with argon2id (scrypt where argon2 is not available).
 

@@ -301,7 +301,9 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
     writeFileSync(join(ctx.cwd, mount.edit.file), mount.edit.content);
     written.push(`${mount.edit.file} (added the /api/auth/* mount)`);
   }
+  let madeRunnable = false;
   if (blankNode && mount.file && written.includes(mount.file)) {
+    madeRunnable = true;
     // Make the new server runnable with `npm start`.
     const fresh = readPackageJson(ctx.cwd);
     fresh.scripts ??= {};
@@ -337,6 +339,7 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
 
   ctx.out("");
   for (const f of written) ctx.out(`Wrote   ${f}`);
+  if (madeRunnable) ctx.out(`Changed package.json: "type": "module" and a start script (npm start runs ${mount.file})`);
   for (const f of skipped) ctx.out(`Kept    ${f} (already there; not changed)`);
   if (envSet.length) ctx.out(`Set     ${envSet.join(", ")} in your env file`);
   if (installed) ctx.out(`Added   ${missing.join(", ")}`);

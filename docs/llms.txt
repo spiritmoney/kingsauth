@@ -4,15 +4,17 @@
 
 Facts an agent needs:
 
-- Install and set up without prompts: `npx kingsauth init --yes [--framework next|sveltekit|nuxt|astro|hono|express|node|other] [--db-url URL] [--base-url URL]`, then `npx kingsauth migrate`, then `npx kingsauth doctor --json`. Exit codes: 0 ok, 1 failed, 2 wrong usage.
+- The full docs ship inside the package. After `npm install kingsauth` they are in `node_modules/kingsauth/docs/`: setup.md, config.md, routes.md, errors.md, cli.md. The links below are relative to that folder.
+- From an empty folder: `npm init -y`, then `npm install kingsauth pg` (or the path to a kingsauth .tgz file you were given), then `npx kingsauth init --yes --framework node --db-url URL`. This writes auth.js and server.js, sets "type": "module" and a start script in package.json, and fills .env. Then `npx kingsauth migrate`, `npx kingsauth doctor`, `npm start` (port 3000, or PORT). Stop the server with Ctrl+C, or by killing the node process itself: killing a backgrounded `npm start` can leave node running.
+- In an existing app, install and set up without prompts: `npx kingsauth init --yes [--framework next|sveltekit|nuxt|astro|hono|express|node|other] [--db-url URL] [--base-url URL]`, then `npx kingsauth migrate`, then `npx kingsauth doctor --json`. Exit codes: 0 ok, 1 failed, 2 wrong usage.
 - Needs Node 22.6+, Postgres, and env values KINGSAUTH_SECRET (32+ random characters; `npx kingsauth secret`), KINGSAUTH_URL, DATABASE_URL.
 - The auth file exports `auth = kingsAuth({ baseURL, secret, trustedOrigins, database: pgAdapter(pool), emailAndPassword: { enabled: true } })`. Mount `auth.handler` (web Request in, Response out) at /api/auth/*. For Node's http module use `toNodeHandler(auth.handler)`.
-- Every POST needs JSON and an `Origin` header listed in trustedOrigins, or it gets 403 origin_not_trusted.
-- Sign up: POST /api/auth/sign-up/email {"email","password","name"} -> 200 {"user"} plus a session cookie. Sign in: POST /api/auth/sign-in/email {"email","password"}. Session: GET /api/auth/session -> {"session","user"} or nulls. Sign out: POST /api/auth/sign-out.
+- Every POST needs an `Origin` header listed in trustedOrigins and, when it has fields, a JSON body with content-type application/json. Sign-out takes no body. Without the Origin header a POST gets 403 origin_not_trusted.
+- Sign up: POST /api/auth/sign-up/email {"email","password","name"} -> 200 {"user"} plus a session cookie. Sign in: POST /api/auth/sign-in/email {"email","password"}. Session: GET /api/auth/session -> {"session":{"id","expiresAt"},"user":{"id","email","name","emailVerified"}} or {"session":null,"user":null}; expiresAt is milliseconds since the Unix epoch. Sign out: POST /api/auth/sign-out.
 - Errors are {"error":{"code","message"}} with stable codes; redirects carry ?error=<code>.
 - On the server: `const { user } = await auth.getSession(request.headers)`.
 - KingsAuth never sends email itself: pass `email: { mailer }` (consoleMailer, resendMailer, smtpMailer from "kingsauth/plugins", or your own `{ name, send(message) }`).
-- Passwords: at least 8 characters, checked against known breaches (fails open with a warning). Rate limits are on by default and stored in the database.
+- Passwords: at least 8 characters, checked against known breaches at api.pwnedpasswords.com (only a 5-character hash prefix is sent; if the host is unreachable the password is allowed and "breach check unavailable" is logged as a warning, which is expected in offline or locked-down environments). Rate limits are on by default and stored in the database.
 
 ## Docs
 

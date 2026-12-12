@@ -240,7 +240,7 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
 
       const json = JSON.parse((await run(app(good), "doctor", "--json")).text);
       assert.equal(json.ok, true);
-      assert.deepEqual(json.checks.map((c: any) => c.name), ["secret", "database", "migrations", "trustedOrigins", "client bundles"]);
+      assert.deepEqual(json.checks.map((c: any) => c.name), ["secret", "database", "migrations", "config", "trustedOrigins", "client bundles"]);
 
       const fails: [string, Record<string, string>, RegExp][] = [
         ["short secret", { ".env": good[".env"].replace(secret, "short") }, /FAIL  secret/],

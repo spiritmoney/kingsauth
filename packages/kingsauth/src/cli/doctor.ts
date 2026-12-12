@@ -114,6 +114,7 @@ function checkOrigins(loaded: { file?: string; options?: any; error?: string }, 
   if (loaded.options) {
     origins = loaded.options.trustedOrigins ?? [];
     baseURL = loaded.options.baseURL;
+    out.push({ name: "config", status: "pass", message: `Loaded ${loaded.file}.` });
   } else {
     out.push({
       name: "config",

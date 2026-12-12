@@ -4,7 +4,7 @@ Every route lives under your `basePath`, `/api/auth` unless you changed it. Your
 
 ## Rules for every route
 
-- `POST` bodies are JSON. Send `content-type: application/json`.
+- `POST` bodies are JSON. Send `content-type: application/json`. Routes with no fields, such as sign-out, take an empty body.
 - Every `POST` needs an `Origin` header listed in `trustedOrigins`, or it gets `403 origin_not_trusted`. Browsers send it on their own; scripts and `curl` must add it.
 - The session travels in a cookie: `kingsauth.session` over `http`, `__Host-kingsauth.session` over `https`. Send requests with `credentials: "include"` when your screens live on another origin.
 - Errors always look like this, with a stable `code` from [errors.md](errors.md) and a `message` you can show to people:
@@ -37,7 +37,7 @@ Checks that KingsAuth is mounted.
 
 ### GET /session
 
-Returns the signed-in user, or nulls when nobody is signed in. Reading the session keeps it alive (refreshed at most once a day).
+Returns the signed-in user, or nulls when nobody is signed in. Reading the session keeps it alive (refreshed at most once a day). `expiresAt` is in milliseconds since the Unix epoch: `new Date(session.expiresAt)` turns it into a date.
 
 ```json
 200 { "session": { "id": "...", "expiresAt": 1767225600000 }, "user": { ... } }
