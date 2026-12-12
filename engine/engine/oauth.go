@@ -133,6 +133,12 @@ func (e *Engine) stateCookie(value string, maxAge int) string {
 
 // GET /sign-in/oauth/{id}: sends the browser to the provider.
 func (e *Engine) startOAuth(ctx context.Context, req Request, p *OAuthProvider, q url.Values) Response {
+	return e.startOAuthFor(ctx, req, p, q, nil)
+}
+
+// startOAuthFor starts a provider round trip; extra is kept with the state
+// (connecting an account to a signed-in user uses it).
+func (e *Engine) startOAuthFor(ctx context.Context, req Request, p *OAuthProvider, q url.Values, extra map[string]string) Response {
 	callback, ok1 := e.safeRedirect(q.Get("callbackURL"), "/")
 	errorCallback, ok2 := e.safeRedirect(q.Get("errorCallbackURL"), callback)
 	if !ok1 || !ok2 {
@@ -145,8 +151,11 @@ func (e *Engine) startOAuth(ctx context.Context, req Request, p *OAuthProvider, 
 	if err != nil {
 		return e.storeError(err)
 	}
-	if err := e.storeVerification(ctx, "oauth-state:"+e.keyedHash("oauth-state-id", state), e.keyedHash("oauth-state", state), oauthStateTTL,
-		map[string]string{"provider": p.ID, "callbackURL": callback, "errorCallbackURL": errorCallback}); err != nil {
+	data := map[string]string{"provider": p.ID, "callbackURL": callback, "errorCallbackURL": errorCallback}
+	for k, v := range extra {
+		data[k] = v
+	}
+	if err := e.storeVerification(ctx, "oauth-state:"+e.keyedHash("oauth-state-id", state), e.keyedHash("oauth-state", state), oauthStateTTL, data); err != nil {
 		return e.storeError(err)
 	}
 	u, _ := url.Parse(p.AuthorizationURL)
@@ -216,6 +225,12 @@ func (e *Engine) finishOAuth(ctx context.Context, req Request, p *OAuthProvider,
 	if err != nil {
 		e.host.Log("warn", "oauth profile request failed", map[string]any{"provider": p.ID, "error": err.Error()})
 		return fail("oauth_profile_failed")
+	}
+
+	if data["linkUserId"] != "" {
+		resp := e.finishLink(ctx, req, p, profile, data, fail)
+		resp.Cookies = append(resp.Cookies, clear)
+		return resp
 	}
 
 	store := e.host.Store()

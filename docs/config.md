@@ -97,7 +97,7 @@ Email kinds and their data:
 | `magic-link` | Sign-in link | `url` |
 | `password-reset` | Reset link | `url` |
 | `existing-account` | Someone tried to sign up with an email that already has an account | none |
-| `security-notice` | Two-step verification was turned on or off, or new backup codes were made | `event`: `two_factor_enabled`, `two_factor_disabled` or `backup_codes_replaced` |
+| `security-notice` | Two-step verification was turned on or off, backup codes were replaced, or a sign-in account was connected or disconnected | `event`: `two_factor_enabled`, `two_factor_disabled`, `backup_codes_replaced`, `account_linked` or `account_unlinked` |
 
 Templates replace any of `subject`, `text` and `html`:
 
@@ -186,7 +186,7 @@ How accounts are matched:
 
 - A returning person is found by the provider's account id, never by email.
 - A new person needs an email from the provider (`email_missing` otherwise).
-- If the email already belongs to an account, KingsAuth does not join them, since the provider might not have checked that the person owns that address. The sign-in ends with `account_exists`, and the person signs in the way they did before.
+- If the email already belongs to an account, KingsAuth does not join them, since the provider might not have checked that the person owns that address. The sign-in ends with `account_exists`, and the person signs in the way they did before. Once signed in, they can [connect the provider](routes.md#connected-accounts) themselves, after confirming.
 - The provider's access token is used once to read the profile and is not stored.
 
 KingsChat sign-in will be added the same way, as configuration, once its endpoints are published for KingsAuth.

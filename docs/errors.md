@@ -39,6 +39,11 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `two_factor_enabled` | 409 | Two-step verification is already on. | To move to a new app, turn it off first, then set it up again. |
 | `two_factor_not_set_up` | 400 | Two-step verification has not been set up for this account. | Call `/two-factor/totp/setup` first. |
 | `step_up_required` | 403 | This action needs the person to confirm it is them, and the last confirmation is older than `stepUpSeconds` (10 minutes). | Ask for a password, a code or a passkey with the [step-up routes](routes.md#step-up), then try again. |
+| `link_expired` | 400 | No account is waiting to be connected for this session, it is older than 10 minutes, or it was confirmed or cancelled. | Start connecting again from your settings screen. |
+| `account_in_use` | 409 | The provider account is already connected to someone else here. | Ask the person to sign in with that account instead. |
+| `already_linked` | 409 | The provider account is already connected to this account. | Nothing to do. |
+| `provider_already_linked` | 409 | Another account from this provider is already connected. | Disconnect it first with `/unlink`. |
+| `last_sign_in_method` | 400 | Disconnecting would leave no way to sign in. | Add a password, a passkey or another provider first. |
 | `no_password` | 400 | Step-up with a password on an account that has none. | Use a code or a passkey. |
 | `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
@@ -56,7 +61,9 @@ These arrive as `?error=<code>` on your page.
 | `oauth_token_failed` | OAuth | The provider refused to exchange the code. Often a wrong client secret or redirect address. | Check the provider settings; the server log has details. |
 | `oauth_profile_failed` | OAuth | The provider's user info could not be read, or had no account id. | Check `userInfoURL` and the `profile` field paths. |
 | `email_missing` | OAuth | The provider did not share an email address. | Ask for the email scope, or offer another way to sign in. |
-| `account_exists` | OAuth | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before. |
+| `account_exists` | OAuth | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before; they can connect the provider afterwards. |
+| `account_in_use`, `already_linked`, `provider_already_linked` | Connecting an account | See the table above. | As above. |
+| `link_session_changed` | Connecting an account | The browser came back from the provider signed out, or signed in as someone else. | Sign in and start again. |
 
 ## Start-up errors
 

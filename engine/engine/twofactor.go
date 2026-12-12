@@ -348,6 +348,8 @@ func (e *Engine) securityNotice(ctx context.Context, user hostapi.Row, event str
 		securityNoticeEnabled:    "Two-step verification was turned on for your account.",
 		securityNoticeDisabled:   "Two-step verification was turned off for your account.",
 		securityNoticeNewBackups: "New backup codes were made for your account. The old ones no longer work.",
+		securityNoticeLinked:     "Another sign-in account was connected to your account.",
+		securityNoticeUnlinked:   "A sign-in account was disconnected from your account.",
 	}[event]
 	if what == "" {
 		what = "A security setting on your account was changed."

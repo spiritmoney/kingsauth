@@ -382,3 +382,47 @@ The provider sends the browser back here. Register `{baseURL}{basePath}/callback
 - Success: sets the session cookie and redirects to `callbackURL`.
 - A problem after the person reached the provider: redirects to `errorCallbackURL?error=<code>`, where the code is one of `access_denied` (or another code from the provider), `oauth_token_failed`, `oauth_profile_failed`, `email_missing`, `account_exists`.
 - The sign-in did not start in this browser, has expired (10 minutes), or was already used: `400 state_mismatch`.
+
+## Connected accounts
+
+A signed-in person can connect another OAuth provider to their account, so they can sign in with either. KingsAuth never connects accounts because an email address matches. Connecting takes three things: a fresh [step-up](#step-up), a round trip to the provider that comes back to the same session, and the person saying yes on your screen.
+
+1. Your settings screen calls `POST /link/oauth/{id}` and sends the browser to the `url` it answers with.
+2. The provider sends the browser back to `GET /callback/{id}`, which redirects to your `callbackURL` with `?link={id}` added, and sets a short-lived `kingsauth.link` cookie (10 minutes).
+3. Your screen reads `GET /link/pending`, asks "Connect this account?", and calls `POST /link/confirm` or `POST /link/cancel`.
+
+Problems at the callback redirect to `errorCallbackURL?error=<code>`: the usual OAuth codes, or `account_in_use` (the provider account belongs to someone else here), `already_linked` (it is already connected to this account), `provider_already_linked` (another account from this provider is connected; remove it first), or `link_session_changed` (the browser came back signed in as someone else, or signed out).
+
+### POST /link/oauth/{id}
+
+Signed in, with a fresh step-up. `{ "callbackURL": "/settings", "errorCallbackURL": "/settings" }`, both optional. Answers `200 { "url": "https://provider.example/authorize?..." }` and sets the state cookie. It is a `POST`, so another site cannot start it for the person.
+
+### GET /link/pending
+
+Signed in, with the `kingsauth.link` cookie. What is waiting, for your confirmation screen:
+
+```json
+200 { "link": { "providerId": "acme", "email": "ada@provider.example", "name": "Ada" } }
+```
+
+`400 link_expired` when nothing is waiting for this session, or it is older than 10 minutes.
+
+### POST /link/confirm
+
+Signed in, with the `kingsauth.link` cookie. Empty body. Connects the account: `200 { "account": { "providerId": "acme", "createdAt": 1767225600000 } }`. The person is emailed. `400 link_expired` when nothing is waiting, and `409` with `account_in_use`, `already_linked` or `provider_already_linked` if something changed in the meantime.
+
+### POST /link/cancel
+
+Empty body. Throws away what is waiting: `200 { "status": "cancelled" }`.
+
+### GET /accounts
+
+Signed in. The ways this person signs in, oldest first. `credential` is a password.
+
+```json
+200 { "accounts": [{ "providerId": "credential", "createdAt": 1767225600000 }, { "providerId": "acme", "createdAt": 1767312000000 }] }
+```
+
+### POST /unlink
+
+Signed in, with a fresh step-up. `{ "providerId": "acme" }`. Disconnects that provider: `200 { "status": "unlinked" }`, and the person is emailed. `400 last_sign_in_method` when it is the only way left to sign in (no password, passkey or email sign-in), `404 not_found` when it is not connected. Passwords are not removed here.
