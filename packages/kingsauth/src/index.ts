@@ -39,11 +39,35 @@ export interface KingsAuthConfig {
    * header your proxy sets, such as ["x-forwarded-for"] or ["cf-connecting-ip"].
    */
   ipAddress?: { headers?: string[] };
+  /**
+   * Sign-in with OAuth 2.0 providers. Authorization code with PKCE and
+   * state, checked against a cookie in the person's browser. The provider's
+   * redirect URL is {baseURL}{basePath}/callback/{id}.
+   */
+  oauthProviders?: OAuthProviderConfig[];
   /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
   fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
   basePath?: string;
   logger?: (level: string, message: string, fields: Row) => void;
+}
+
+export interface OAuthProviderConfig {
+  /** Lowercase letters, digits and dashes. Used in the sign-in and callback URLs. */
+  id: string;
+  name?: string;
+  clientId: string;
+  clientSecret?: string;
+  authorizationURL: string;
+  tokenURL: string;
+  userInfoURL: string;
+  scopes?: string[];
+  /** How the client secret reaches the token endpoint. Defaults to client_secret_post. */
+  tokenAuth?: "client_secret_post" | "client_secret_basic";
+  /** Extra query parameters for the authorization URL. */
+  authorizationParams?: Record<string, string>;
+  /** Where each field sits in the user info response. Dotted paths, such as "data.email". */
+  profile?: { id?: string; email?: string; emailVerified?: string; name?: string; image?: string };
 }
 
 export interface KingsAuth {
@@ -135,6 +159,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
         disableBreachCheck: config.password?.breachCheck === false,
       },
       rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
+      oauthProviders: config.oauthProviders ?? [],
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
@@ -158,7 +183,9 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     const body = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
     const ip = clientIP(request);
     const out = JSON.parse(await e.handle(JSON.stringify({ method: request.method, url: request.url, headers, body, ip })));
-    return new Response(out.body, { status: out.status, headers: out.headers });
+    const responseHeaders = new Headers(out.headers);
+    for (const c of out.cookies ?? []) responseHeaders.append("set-cookie", c);
+    return new Response(out.body, { status: out.status, headers: responseHeaders });
   }
 
   async function getSession(headers: Headers) {

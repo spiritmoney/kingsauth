@@ -24,7 +24,9 @@ export function toNodeHandler(handler: (request: Request) => Promise<Response>) 
     rememberClientIP(request, req.socket.remoteAddress);
     const response = await handler(request);
     res.statusCode = response.status;
-    response.headers.forEach((v, k) => res.setHeader(k, v));
+    response.headers.forEach((v, k) => { if (k !== "set-cookie") res.setHeader(k, v); });
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) res.setHeader("set-cookie", cookies);
     res.end(Buffer.from(await response.arrayBuffer()));
   };
 }

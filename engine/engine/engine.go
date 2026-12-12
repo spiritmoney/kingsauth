@@ -39,6 +39,8 @@ type Config struct {
 
 	RateLimit RateLimitConfig `json:"rateLimit"`
 	Password  PasswordConfig  `json:"password"`
+
+	OAuthProviders []OAuthProvider `json:"oauthProviders"`
 }
 
 type EmailVerificationConfig struct {
@@ -74,6 +76,9 @@ type Response struct {
 	Status  int               `json:"status"`
 	Headers map[string]string `json:"headers"`
 	Body    string            `json:"body"`
+	// Cookies are extra Set-Cookie values, for responses that set more
+	// than one cookie.
+	Cookies []string `json:"cookies,omitempty"`
 }
 
 // Engine handles requests for one configured app.
@@ -125,6 +130,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	needsMail := cfg.EmailOTP.Enabled || cfg.MagicLink.Enabled || cfg.EmailVerification.SendOnSignUp || cfg.EmailVerification.Required
 	if needsMail && !cfg.Mailer {
 		return nil, &ConfigError{"email.mailer", "Email codes, magic links and verification need your mailer. Add email: { mailer: ... } to auth.ts, for example consoleMailer() while developing."}
+	}
+	if err := checkProviders(cfg.OAuthProviders); err != nil {
+		return nil, err
 	}
 	if cfg.BasePath == "" {
 		cfg.BasePath = defaultBasePath
@@ -184,6 +192,16 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		return e.signInEmail(ctx, req)
 	case method == "POST" && route == "/sign-out":
 		return e.signOut(ctx, req)
+	}
+	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {
+		if p := e.provider(id); p != nil {
+			return e.startOAuth(ctx, req, p, u.Query())
+		}
+	}
+	if id, ok := strings.CutPrefix(route, "/callback/"); ok && method == "GET" {
+		if p := e.provider(id); p != nil {
+			return e.finishOAuth(ctx, req, p, u.Query())
+		}
 	}
 	if e.cfg.Mailer {
 		q := u.Query()
