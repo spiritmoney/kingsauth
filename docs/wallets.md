@@ -1,0 +1,137 @@
+# Wallets
+
+KingsAuth is a framework-agnostic authentication and authorization framework, built first for Loveworld Kingdom developers and then for everyone. Its wallets give each signed-in person one wallet per chain in your app, with no seed phrase to write down and no single place where the whole key lives.
+
+Wallets run on **testnets only** for now. The key-splitting library has not been audited yet; mainnets come after that audit. Wallets that facilitate Espees transactions will use the same design once the Espees network's testnet is available.
+
+## How the key is split
+
+Every wallet key is made in three pieces, and any two of them can sign. The whole key is never put together, not even while signing.
+
+| Piece | Who holds it | Kept how |
+| --- | --- | --- |
+| Device | The person's browser or app, through `kingsauth/client` | In the browser, IndexedDB, sealed with a key the browser will not let scripts read out |
+| App | Your server, through KingsAuth | In your database, sealed with `KINGSAUTH_WALLET_KEY` |
+| Backup | The person | Sealed with their passkey (the passkey's PRF output), or in a file sealed with a passphrase |
+
+Sending uses the device and app pieces. If the device is lost, the app and backup pieces make a fresh set of three, and the wallet keeps its address. The old device piece and the old backup stop working at that moment.
+
+Your server cannot sign alone: it holds one piece. Nor can a stolen phone: it holds one piece and needs your server to agree.
+
+One moment needs care: while a wallet is being made or recovered, the person's device holds its own piece and the backup piece together, until the backup is sealed a moment later. Both belong to the person, and neither reaches your server unsealed.
+
+## Set up
+
+1. Make a wallet key and keep it apart from `KINGSAUTH_SECRET`. Losing it means losing every app piece, so back it up the way you back up your database.
+
+   ```sh
+   npx kingsauth secret   # put the value in KINGSAUTH_WALLET_KEY
+   ```
+
+2. Turn wallets on in your auth file, with your own RPC address for each chain:
+
+   ```js
+   wallets: {
+     chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
+     // walletKey: defaults to process.env.KINGSAUTH_WALLET_KEY
+     perTransactionLimit: "0.1",  // more than this needs a fresh step-up
+     dailyLimit: "1",             // the most one wallet sends in any 24 hours
+     confirmNewRecipients: true,  // a fresh step-up before the first send to an address
+   },
+   ```
+
+3. Run `npx kingsauth migrate` to add the wallet tables.
+
+4. Serve `node_modules/kingsauth/dist/wallet.wasm` to the browser if your bundler does not pick it up by itself (bundlers that understand `new URL("...", import.meta.url)`, such as Vite, do). Pass its address as `walletWasm` to `createClient`. The client checks its checksum before running it.
+
+KingsAuth will not start with wallets on and no `KINGSAUTH_WALLET_KEY`, or with one equal to `KINGSAUTH_SECRET`. A chain that is not a testnet, or an RPC address that is not `https` (except on `localhost`), stops every request with a message naming the setting.
+
+### Chains
+
+| Key | Network | Native unit |
+| --- | --- | --- |
+| `ethereum-sepolia` | Ethereum Sepolia | ETH |
+| `base-sepolia` | Base Sepolia | ETH |
+| `arbitrum-sepolia` | Arbitrum Sepolia | ETH |
+| `optimism-sepolia` | OP Sepolia | ETH |
+| `polygon-amoy` | Polygon Amoy | POL |
+| `bnb-testnet` | BNB Chain Testnet | tBNB |
+
+Amounts are always written in native units as text, such as `"0.01"`, never as floating-point numbers.
+
+## Use it from your screens
+
+`kingsauth/client` works in the browser and in Node. It calls your KingsAuth routes with the person's session cookie and runs the device and backup pieces itself.
+
+```js
+import { createClient } from "kingsauth/client";
+
+const client = createClient(); // in a browser: same origin, /api/auth
+
+// Make a wallet, with the backup sealed by a passkey...
+const { wallet } = await client.wallet.create({ chain: "base-sepolia", backup: { kind: "prf" } });
+
+// ...or in a file sealed with a passphrase (12 characters or more).
+const { wallet, backupFile } = await client.wallet.create({
+  chain: "base-sepolia",
+  backup: { kind: "file", passphrase },
+});
+// Offer backupFile (JSON) as a download. KingsAuth does not keep it.
+
+// Send. confirm lets the person see the most the network fee can be.
+const { hash, explorerUrl } = await client.wallet.send({
+  chain: "base-sepolia", to: "0x...", value: "0.01",
+  confirm: async ({ value, maxFee }) => window.confirm(`Send ${value}? Fee at most ${maxFee}.`),
+});
+
+// A new or replacement device. Needs a fresh step-up.
+await client.wallet.recover({
+  chain: "base-sepolia",
+  backup: { kind: "file", file: backupFile, passphrase },  // or { kind: "prf" }
+  newBackup: { kind: "prf" },
+});
+
+await client.wallet.list();                               // wallets, chains, limits
+await client.wallet.transactions({ chain: "base-sepolia" });
+```
+
+Errors are `KingsAuthError` with a stable `code`, listed in [errors.md](errors.md#wallet-errors).
+
+### Backups
+
+- **Passkey (`prf`).** The client asks a passkey for its PRF output (a secret only that passkey can produce) and seals the backup piece with it. The sealed backup is stored on your server so any signed-in device can fetch it, but your server cannot open it. Most current platform passkeys support PRF. If one does not, the client throws and you can offer a file instead. In Node, pass the PRF output yourself as `secret`.
+- **File (`file`).** The backup piece is sealed with the passphrase (PBKDF2-SHA256 with 600,000 rounds, then AES-GCM) into a JSON file of about 160 KB. Nothing is stored on your server. Ask the person to keep the file and the passphrase in different places.
+
+The client never sends the passphrase, the PRF output or an unsealed backup piece to your server.
+
+### The device piece
+
+In a browser the device piece is kept in IndexedDB, sealed with an AES key the browser marks as not readable by scripts. Clearing site data removes it; the person then recovers with their backup. Pass `storage` to `createClient` to keep it elsewhere, for example in a native app's secure storage. `memoryStorage()` keeps it in memory only, for tests.
+
+## Checks on every send
+
+Your server builds the transaction: it asks the chain for the nonce, fees and gas, and checks that the balance covers the amount and the most the fee can be. Then:
+
+- **The client checks it.** Before signing, the client rebuilds the transaction's signing hash and checks the chain, the recipient and the amount against what the person asked for. If anything differs it signs nothing (`transaction_mismatch`).
+- **Limits.** Sending more than `perTransactionLimit`, or to an address this wallet has never sent to, needs a fresh [step-up](routes.md#step-up). The answer is `403 step_up_required` with `reasons`: `above_limit`, `new_recipient` or both. Sending more than `dailyLimit` in any 24 hours is refused (`daily_limit_reached`, with `remaining`). Sends being signed count straight away; sends that failed do not.
+- **The signature is checked before broadcast.** The signed transaction must recover to the wallet's own address (`tx.Sender()`), or nothing is sent.
+- **Broadcast through your RPC.** KingsAuth calls `eth_sendRawTransaction` on your `rpcUrl` and records the hash.
+
+Every create, send and recovery is in the audit log (`wallet.created`, `wallet.sent`, `wallet.recovered`).
+
+## Where it runs
+
+Wallets live in a separate file, `wallet.wasm`, which loads only when `wallets` is set. The main engine stays as small as before.
+
+| File | Size | Compressed (gzip) |
+| --- | --- | --- |
+| `engine.wasm` | 5.8 MB | 1.6 MB |
+| `wallet.wasm` | 7.5 MB | 2.4 MB |
+
+The browser downloads `wallet.wasm` once, when it first creates, sends or recovers. Making a wallet takes about two to three seconds, most of it on the person's device; a send takes well under a second plus the RPC's time.
+
+A wallet step (create, send or recover) is a short conversation between the client and one server process, kept in that process's memory for up to three minutes. If you run several server processes, send each person's `/api/auth/wallet/*` requests to the same one (sticky sessions), or run wallets on one process. Serverless functions that do not keep memory between requests cannot run wallet steps yet.
+
+## Deleting
+
+Deleting an account (including the [inactive-account clean-up](config.md#keeping-user-data)) deletes its wallets and their history. The funds stay on the chain, but nobody can sign for them afterwards. Ask people to move what they hold first; on testnets this matters little.

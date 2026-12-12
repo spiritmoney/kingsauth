@@ -5,12 +5,16 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 ## Layout
 
 - `engine/` Go engine, compiled to WebAssembly. It does no I/O; everything goes through `hostapi.Host`.
-  - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check. `docs_test.go` fails when a route or error code is missing from `docs/`.
-  - `engine/hostapi` the host contract, v0.4.0. Bump the version when the interface changes.
+  - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check, passkeys (WebAuthn, ES256 and RS256 by hand in `p256.go`), two-step verification and step-up, session lists, connecting accounts, admin API, retention and maintenance, `Authorize` for wallet routes. `docs_test.go` fails when a route or error code is missing from `docs/`.
+  - `engine/hostapi` the host contract, v0.6.0. Bump the version when the interface changes.
   - `engine/wallet/evm` EVM transactions: Keccak-256, RLP, EIP-1559, EIP-55, signer recovery. Standard library only.
-  - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23 from `KarpelesLab/tss-lib/v2` v2.5.0. `SignTx` checks `tx.Sender()` before returning.
+  - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23. `party.go` runs a protocol across two sides (server and client) through a message relay: keygen, sign, reshare. `SignTx` checks `tx.Sender()` before returning.
+  - `engine/wallet/service` the server side of wallets: app share sealed with `KINGSAUTH_WALLET_KEY`, limits, transaction building over host HTTP, broadcast, recovery.
+  - `engine/third_party/tss-lib` `KarpelesLab/tss-lib/v2` v2.5.0 trimmed to DKLs23, no logging or protobuf (`KINGSAUTH.md` lists every change). `go.mod` replaces the module with it.
+  - `engine/cmd/engine-wasm` builds `engine.wasm`; `engine/cmd/wallet-wasm` builds `wallet.wasm` (the service plus the party functions the client uses); `engine/internal/jsbridge` is shared by both.
   - `engine/cmd/testnet-send` creates a split-key wallet and broadcasts a signed transaction on a testnet.
-- `packages/kingsauth/` npm package: WebAssembly loader with checksum check, `(Request) => Response` handler, Node adapter, native password hashing, in-memory store for tests, benchmarks.
+- `packages/kingsauth/` npm package: WebAssembly loader with checksum check (`wallet.wasm` only when `wallets` is set), `(Request) => Response` handler, Node adapter, native password hashing, in-memory store for tests, benchmarks.
+  - `src/client` (`kingsauth/client`): typed client for browser and Node. Runs the device and backup parties, checks the server's transaction before signing, seals backups (passkey PRF or passphrase file), keeps the device share in IndexedDB.
   - `src/adapters` (`kingsauth/adapters`): pg, Prisma, Drizzle, TypeORM over one `StoreAdapter` contract; `test/adapters.test.ts` is the shared suite every adapter must pass.
   - `src/plugins` (`kingsauth/plugins`): console, Resend and SMTP mailers.
   - `src/cli`: `npx kingsauth init | migrate | generate | doctor | secret`.
@@ -19,13 +23,15 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 - `mpc/` Rust contract for key splitting. Superseded by `engine/wallet/mpc`; kept as a reference until Phase 2.
 - `docs/` user docs (setup, config, routes, errors, cli) and `llms.txt`; copied into the package at build. Keep them in step with the code.
 - `docs/phase-0/` Phase 0 report, threat model, key-splitting library choice.
-- `docs/phase-1/` Phase 1 report with the setup timing.
+- `docs/phase-1/` Phase 1 report with the setup timing and the agent trial.
+- `docs/phase-2/` Phase 2 report and the audit scope for key splitting.
 
 ## Commands
 
 ```sh
 cd engine && go vet ./... && go test -race ./...
-cd packages/kingsauth && ./scripts/build-engine.sh && node --test test/*.test.ts
+cd engine/third_party/tss-lib && go test -short ./dklstss   # the trimmed library's own tests (slow)
+cd packages/kingsauth && ./scripts/build-engine.sh && node --test test/*.test.ts   # builds engine.wasm and wallet.wasm
 export KINGSAUTH_TEST_DATABASE_URL=$(./scripts/test-db.sh)   # Postgres tests skip without it
 node scripts/setup-test.ts   # empty app to working sign-in, timed
 node bench/bench.ts      # size, cold start, per-request cost
@@ -45,23 +51,29 @@ Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), N
 - The breach check fails open: if the service is down, the password is allowed and a warning logged.
 - Wallets are created only through `wallet.create()`; one per user, per chain, per app.
 - Key splitting: 2-of-3 (device, app, backup). DKLs23 for ECDSA, FROST for Solana, both from `github.com/KarpelesLab/tss-lib/v2` (MIT, pure Go, pre-audit: testnets only until audited). See `docs/phase-0/key-splitting.md`.
+- App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret; KingsAuth refuses to start with wallets on and no wallet key. The server never sees the backup unsealed.
+- The main `engine.wasm` stays under 6 MB; wallets live in `wallet.wasm`.
+- Change `engine/third_party/tss-lib` only to trim it, never its protocol code, and record every change in its `KINGSAUTH.md`.
 
-## Current phase: Phase 1
+## Current phase: Phase 2
 
-Phase 0 gate 1 (WebAssembly or native) passed: 4.1 MB installed, 66 ms cold start, 0.22 ms per request. At the end of Phase 1 the numbers are 5.1 MB, 74 ms and 0.25 ms.
+Phase 2 part 1 (account protection: passkeys, two-step verification, sessions, connecting accounts, admin API, retention, `doctor` for OAuth secrets) and part 2 (testnet wallets: `wallet.wasm`, create, send, recovery, audit scope) are built and tested. See `docs/phase-2/report.md`.
 
-Phase 0 gate 2 (split keys sign a testnet transaction) is open on one step: the funded testnet broadcast, which the project owner runs. Library chosen, 2-of-3 key generation and signing built and tested, every pair of shares signs a transaction whose sender checks out. Don't touch `engine/wallet/*` or the WebAssembly size work without being asked.
+Numbers at the end of Phase 2: `engine.wasm` 5.85 MB (79 ms cold start, 0.26 ms per request), `wallet.wasm` 7.45 MB (52 ms cold start), 13.5 MB installed. A wallet is created in about 2 to 3 seconds.
 
-Phase 1 gate (a person and an AI agent each go from an empty app to working sign-in in under 5 minutes): the sign-in core is built (store and adapters, CLI, email methods, protection, OAuth core, docs). The scripted setup takes 2.8 seconds. The two timed trials, one person and one fresh agent, have not been run. See `docs/phase-1/report.md`.
+Phase 1 gate: the agent half passed in 58 seconds. The person half has not been run. Phase 0 gate 2 is open on the funded testnet broadcast, which the project owner runs.
 
 ### Next steps
 
-1. Run the two timed trials for the Phase 1 gate: a person following `docs/setup.md`, and a fresh AI agent session given only `docs/llms.txt`. Record both times in `docs/phase-1/report.md`.
+1. The person half of the Phase 1 gate: a person following `docs/setup.md`, timed. Record it in `docs/phase-1/report.md`.
 2. Close Phase 0 gate 2: `cd engine && go run ./cmd/testnet-send -rpc <Base Sepolia RPC>`, fund the printed address, run again, put the explorer link in `docs/phase-0/report.md`.
-3. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
-4. A signed-in route to connect another OAuth provider to an existing account (today `account_exists` ends the sign-in).
-5. Extend `doctor`'s client bundle check to OAuth client secrets.
-6. Size before Phase 2: key splitting alone builds to 12.6 MB of WebAssembly. Plan a separate wallet file and trim the library's logging and protobuf dependencies.
+3. Hand `docs/phase-2/audit-scope.md` to the external auditors. Mainnets wait for the audit.
+4. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
+5. Wallet steps across several server processes and on serverless: keep runs somewhere shared, or document sticky sessions as the only way (today they live in one process's memory).
+6. Rotating `KINGSAUTH_WALLET_KEY` without losing app shares.
+7. Decide where the backup party runs during wallet creation and recovery (today the device holds device and backup for a moment). Wait for the auditors' view.
+8. Contract calls from wallets (today plain transfers only), and wallets that facilitate Espees transactions once the Espees network's testnet is available.
+9. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer small hand-written code over large standard packages.
 
 ## Writing rules for docs and user-facing text
 

@@ -429,7 +429,62 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled` and `admin.reset_completed`.
+Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent` and `wallet.recovered`.
+
+## Wallets
+
+Needs `wallets` in your auth file, and a signed-in user. Most apps use [`kingsauth/client`](wallets.md) instead of calling these routes by hand: a wallet step is a conversation that the client runs for you. Amounts are text in native units (`"0.01"`); `chain` is a key from [wallets.md](wallets.md#chains).
+
+### GET /wallets
+
+```json
+200 { "wallets": [{ "id": "...", "chain": "base-sepolia", "address": "0x...", "chainId": 84532, "symbol": "ETH", "backupKind": "prf", "createdAt": 1767225600000, "explorerUrl": "https://sepolia.basescan.org/address/0x..." }],
+      "chains": [{ "key": "base-sepolia", "name": "Base Sepolia", "id": 84532, "symbol": "ETH", "testnet": true }],
+      "limits": { "perTransaction": "0.1", "daily": "1", "confirmNewRecipients": true } }
+```
+
+### GET /wallet/transactions?chain=...
+
+The wallet's last 50 sends, newest first: `{ "transactions": [{ "id", "to", "value", "status", "nonce", "hash", "explorerUrl", "createdAt" }] }`. `status` is `signing`, `sent` or `failed`.
+
+### POST /wallet/create
+
+`{ "chain": "base-sepolia" }`. Starts making the wallet: answers `200 { "runId": "...", "plan": { "op": "keygen", "base": "..." } }`. `409 wallet_exists` when the person already has one on this chain, `409 wallet_busy` while another step for this chain is running.
+
+### POST /wallet/run
+
+`{ "runId": "...", "messages": [...], "waitMs": 5000 }`. Carries the device's protocol messages to your server's piece and brings back its answers: `200 { "messages": [...], "done": false }`. With `waitMs` (up to 10000) the server waits that long for something to say. `404 run_not_found` when the step has ended, timed out (3 minutes) or belongs to another session; `400 run_failed` when a message is refused, which ends the step.
+
+### POST /wallet/create/finish
+
+`{ "runId": "...", "address": "0x...", "backup": { "kind": "prf", "blob": "..." } }`, or `"backup": { "kind": "file" }` for a file backup (nothing is stored). Checks that both sides made the same wallet, then saves it: `200 { "wallet": { ... } }`. `409 run_not_finished`, `400 address_mismatch`.
+
+### POST /wallet/send
+
+`{ "chain": "base-sepolia", "to": "0x...", "value": "0.01" }`. Applies the limits, builds the transaction through your RPC and starts signing:
+
+```json
+200 { "runId": "...", "transactionId": "...", "plan": { "op": "sign", "digest": "...", "signers": ["device", "app"], "address": "0x..." },
+      "tx": { "chainId": "84532", "nonce": 7, "maxPriorityFeePerGas": "100000000", "maxFeePerGas": "2100000000", "gas": 25200, "to": "0x...", "value": "10000000000000000", "data": "" } }
+```
+
+`403 step_up_required` with `"reasons": ["above_limit", "new_recipient"]`, `403 daily_limit_reached` with `"remaining"`, `400 insufficient_funds` with `"balance"` and `"needed"`, `400 invalid_address`, `400 invalid_amount`, `404 wallet_not_found`, `502 rpc_failed`.
+
+### POST /wallet/send/finish
+
+`{ "runId": "..." }`. Checks that the signature recovers to the wallet's address, then broadcasts: `200 { "hash": "0x...", "explorerUrl": "...", "transactionId": "..." }`. `502 broadcast_failed` when the chain refuses it; the send is then marked `failed` and stops counting toward the daily limit.
+
+### POST /wallet/recover
+
+`{ "chain": "base-sepolia" }`. Needs a fresh [step-up](#step-up). Starts making a fresh set of pieces from your server's piece and the backup: `200 { "runId": "...", "plan": { "op": "reshare", ... }, "backup": { "kind": "prf", "blob": "..." } }`. `blob` is the sealed passkey backup, or `null` for a file backup.
+
+### POST /wallet/recover/finish
+
+`{ "runId": "...", "address": "0x...", "backup": { "kind": "file" } }`, with the new backup as in `/wallet/create/finish`. Saves your server's new piece: `200 { "wallet": { ... } }`. The old device piece and old backup no longer work.
+
+### POST /wallet/cancel
+
+`{ "runId": "..." }`. Ends a step early. A send that was being signed is marked `failed`. Always `200 { "status": "cancelled" }`.
 
 ## OAuth
 

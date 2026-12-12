@@ -145,14 +145,15 @@ On by default and stored in your database, so they hold across server restarts a
 | `rateLimit.enabled` | Set to `false` to turn every limit off. |
 | `rateLimit.rules` | Replace the rule for an action. |
 
-| Action | Per IP address | Per account (email) |
+| Action | Per IP address | Per account |
 | --- | --- | --- |
 | `sign-in` | 10 a minute | 10 failed tries in 15 minutes |
 | `sign-up` | 5 a minute | none |
 | `send-email` | 5 a minute | 5 in 15 minutes |
 | `oauth` | 20 a minute | none |
+| `wallet` | 20 a minute | 30 an hour |
 
-`sign-in` covers password and code sign-in; its account limit counts only failed tries. `send-email` covers codes, links, password resets and verification emails. A rule looks like this (seconds; a `max` of 0 turns that half off):
+`sign-in` covers password and code sign-in; its account limit counts only failed tries. `send-email` covers codes, links, password resets and verification emails. `wallet` covers starting a wallet create, send or recovery (the messages in between are not counted). A rule looks like this (seconds; a `max` of 0 turns that half off):
 
 ```js
 rateLimit: { rules: { "sign-in": { window: 60, max: 20, accountWindow: 900, accountMax: 10 } } },
@@ -304,6 +305,26 @@ What admins can do:
 
 Reading needs an admin session. Every change also needs a fresh [step-up](routes.md#step-up) and is written to the audit log with the admin's id under `by`. Every route is in [routes.md](routes.md#admin).
 
+## Wallets
+
+One wallet per person, per chain, in your app, with the key split three ways. Testnets only for now. The full guide is [wallets.md](wallets.md).
+
+```js
+wallets: {
+  chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
+},
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `chains` | none | The chains to turn on, by key, each with your own `rpcUrl`. Testnets only. |
+| `walletKey` | `process.env.KINGSAUTH_WALLET_KEY` | Seals your server's piece of each key. At least 32 characters, different from `secret`. Required. Back it up: without it, your server's pieces cannot be opened. |
+| `perTransactionLimit` | `"0.1"` | Sending more than this, in native units, needs a fresh step-up. |
+| `dailyLimit` | `"1"` | The most one wallet sends in any 24 hours, in native units. |
+| `confirmNewRecipients` | `true` | A fresh step-up before the first send to an address. |
+
+Wallets live in `wallet.wasm`, loaded only when `wallets` is set. Wallet RPC calls go through the `fetch` option like every other outbound call.
+
 ## Keeping user data
 
 KingsAuth keeps user data only as long as it needs to. These are the defaults; each can be changed.
@@ -320,7 +341,7 @@ KingsAuth keeps user data only as long as it needs to. These are the defaults; e
 retention: { auditLogDays: 365, inactiveAccountDays: 730, inactiveWarningDays: 30 },
 ```
 
-`0` for `auditLogDays` or `inactiveAccountDays` means no limit. An account counts as used whenever its owner signs in or opens your app while signed in. Thirty days before an unused account is deleted, its owner is emailed (`account-inactive`); signing in before then keeps it. An account is never deleted without that warning, even if maintenance did not run for a while. Deleting an account removes its sessions, sign-in accounts, passkeys and two-step settings; its audit events stay until they are old enough to go. At most 500 accounts are warned or deleted in one run, so the first run on an old database does not send a flood of email.
+`0` for `auditLogDays` or `inactiveAccountDays` means no limit. An account counts as used whenever its owner signs in or opens your app while signed in. Thirty days before an unused account is deleted, its owner is emailed (`account-inactive`); signing in before then keeps it. An account is never deleted without that warning, even if maintenance did not run for a while. Deleting an account removes its sessions, sign-in accounts, passkeys, two-step settings and wallets; its audit events stay until they are old enough to go. At most 500 accounts are warned or deleted in one run, so the first run on an old database does not send a flood of email.
 
 Codes, links and sessions that have expired are removed too. All of this happens during [maintenance](#maintenance).
 
@@ -366,7 +387,7 @@ Create the tables with `npx kingsauth migrate`, or print them for your schema to
 
 | Option | What it does |
 | --- | --- |
-| `fetch` | The `fetch` used for outbound calls (breach check, OAuth). Defaults to the global `fetch`. Handy in tests. |
+| `fetch` | The `fetch` used for outbound calls (breach check, OAuth, wallet RPC). Defaults to the global `fetch`. Handy in tests. |
 | `logger` | `(level, message, fields) => void`. Defaults to the console. KingsAuth never logs passwords, codes or tokens. |
 
 ## What the instance gives you

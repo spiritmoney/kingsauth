@@ -62,7 +62,7 @@ npx kingsauth generate --orm prisma --out prisma/kingsauth.prisma
 npx kingsauth doctor
 ```
 
-`doctor` checks the secret, the database connection, the migrations, `trustedOrigins`, and that neither your secret nor any OAuth client secret appears in a client bundle. It exits with 1 when a check fails, so you can run it in CI. Add `--json` for machine-readable output.
+`doctor` checks the secret, the database connection, the migrations, `trustedOrigins`, and that neither your secret, your wallet key nor any OAuth client secret appears in a client bundle. It exits with 1 when a check fails, so you can run it in CI. Add `--json` for machine-readable output.
 
 ## 5. Sign up and sign in
 

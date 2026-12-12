@@ -1,6 +1,6 @@
 # KingsAuth threat model, v0
 
-This is the first threat model for KingsAuth. It covers sessions, sign-in with KingsChat, and key splitting for wallets. It will be revised at the end of each phase and handed to the external auditors.
+This is the threat model for KingsAuth. It covers sessions, sign-in, account protection and key splitting for wallets. It is revised at the end of each phase and handed to the external auditors; this revision is from the end of Phase 2. The scope for the key-splitting audit is in [../phase-2/audit-scope.md](../phase-2/audit-scope.md).
 
 ## What we protect
 
@@ -61,7 +61,23 @@ The generic OAuth 2.0 core is built in Phase 1. KingsChat will use it as configu
 | Stolen provider tokens | Provider tokens are used once to read the profile and never stored | Built |
 | Token swapped from another app | Check the token's audience is this app before trusting an ID token | Applies when ID tokens are used; the core reads the user info endpoint over TLS instead |
 | Provider being down | The sign-in ends at the app's error page with a clear code; no weaker fallback | Built and tested |
-| Leaked client secrets | Kept only on the server; `doctor` checks client bundles for the KingsAuth secret | Open: extend the bundle check to OAuth client secrets |
+| Leaked client secrets | Kept only on the server; `doctor` checks client bundles and public env names for the KingsAuth secret, the wallet key and every OAuth client secret | Built and tested |
+
+## Account protection
+
+Added in Phase 2.
+
+| Threat | How KingsAuth handles it | Status |
+| --- | --- | --- |
+| Phished or replayed passkey response | WebAuthn checked in the engine: single-use challenge (5 minutes), origin in `trustedOrigins`, rpId hash, user presence and verification, signature (ES256 or RS256), and a signature counter that must go up | Built and tested |
+| Stolen password alone | Two-step verification: authenticator code (RFC 6238, 30 seconds, one step either side), 10 single-use backup codes stored as keyed hashes, or a passkey | Built and tested |
+| Replaying an authenticator code | Each time step is accepted once per account, even under concurrent requests | Built and tested |
+| A session left open on someone else's computer | People list their sessions with device names and end one or all others | Built and tested |
+| A stolen session used for sensitive changes | Step-up: revoking other sessions, connecting or disconnecting accounts, admin changes, large or new-recipient wallet sends and wallet recovery need a sign-in, password, code or passkey within the last 10 minutes | Built and tested |
+| Account takeover by connecting an attacker's OAuth account | Connecting needs step-up, the same session at the callback, and an explicit confirmation; never by email match | Built and tested |
+| Locking yourself out | The last way to sign in cannot be disconnected | Built and tested |
+| A rogue admin | Admin is a role the developer gives on the server. Admin changes need step-up and are audit-logged with the admin's id; admins cannot ban admins; an admin-assisted reset waits 24 hours, emails the person and can be cancelled by them | Built and tested |
+| Keeping user data longer than needed | Sessions 7 days idle and 30 days at most, audit log 1 year, unused accounts deleted after 2 years with a warning 30 days before, all configurable | Built and tested |
 
 ## Sign-in with KingsChat
 
@@ -81,11 +97,15 @@ The design must meet these rules before it ships.
 | --- | --- | --- |
 | One party stealing funds | Keys are created as three shares by distributed key generation; any two sign, no one alone can | Built and tested on testnets |
 | The developer's server is compromised | It holds only the app share; it cannot sign without the device or backup | By design |
-| Lost device | Backup and app shares sign together; shares are then refreshed so the lost share is useless | Signing built and tested; refresh in Phase 2 |
-| Weak backup | The backup share is encrypted with a key derived from the user's passkey (WebAuthn PRF) or a backup file with a strong passphrase | Phase 2 |
+| Lost device | App and backup reshare into three fresh shares for the same address; the lost device share no longer works with them | Built and tested |
+| Weak backup | The backup share is sealed on the device with a key from the person's passkey (WebAuthn PRF, HKDF, AES-GCM) or in a file with a passphrase of 12 or more characters (PBKDF2 600,000 rounds, AES-GCM). The server never sees the passphrase or PRF output | Built and tested |
+| A copy of the database | App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret, and bound to their wallet, user, chain and address; KingsAuth refuses to start with wallets and no wallet key | Built and tested |
+| The server tricking the device into signing something else | The client rebuilds the signing hash from the transaction and checks chain, recipient, amount and that it is a plain transfer before its share signs | Built and tested |
+| Draining a wallet through a stolen session | Sends above a per-transaction limit or to a new recipient need step-up; a daily limit per wallet; the device share is still needed | Built and tested |
+| The device holding two shares during creation and recovery | The backup is sealed straight away and never reaches the server unsealed; running the backup party elsewhere is an open question for the audit | Open |
 | Share material in logs | Share types never print their contents | Built and tested |
 | Bugs in the protocol code | Pinned, checksum-verified libraries (DKLs23 and FROST); every signature checked by the engine's own code before use; testnets only until an external audit of the library and our integration | Library pinned; audit before real funds |
-| A party pretending to be another | Each message is bound to the link it arrived on and rejected if its sender does not match; across the network every message must be authenticated by the session that carries it | In-process check built; network transport in Phase 2 |
+| A party pretending to be another | Each side refuses messages from a party outside the run or claiming to be one of its own; a run belongs to the user and session that started it, and its messages travel in that session over HTTPS | Built and tested |
 | A wrong signature being broadcast | The engine recovers the sender of every signed transaction and refuses to return it unless it is the wallet itself | Built and tested |
 | Bugs in smart accounts | Audited account contracts; upgrades need a KingsAuth multisig and a 7-day timelock, and users can opt out | Phase 3 |
 | The wallet service misbehaving | It never holds keys or funds; it relays and sponsors only, and has a kill switch | Phase 3 |
@@ -100,6 +120,8 @@ The design must meet these rules before it ships.
 
 ## Open questions for the next revision
 
-- Rate limit storage: in the app's database, or in memory with a warning for apps running on many servers.
-- How the app share is encrypted at rest: with the app secret, or with a separate key the developer supplies.
-- Whether to bind sessions to a device key once passkeys ship.
+- Whether to bind sessions to a device key now that passkeys ship.
+- Where the backup party should run during wallet creation and recovery (see the audit scope).
+- How to rotate `KINGSAUTH_WALLET_KEY` without losing app shares.
+
+Settled since the first revision: rate limits are kept in the app's database (Phase 1), and app shares are sealed with a separate wallet key the developer supplies (Phase 2).

@@ -53,6 +53,35 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
 | `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
 
+## Wallet errors
+
+From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with the same `code`. See [wallets.md](wallets.md).
+
+| Code | Status | What happened | What to do |
+| --- | --- | --- | --- |
+| `chain_not_enabled` | 400 | The chain is not in `wallets.chains`. | Use a chain you turned on, or add it. |
+| `wallet_exists` | 409 | The person already has a wallet on this chain. One per person, per chain. | Use the one they have. |
+| `wallet_not_found` | 404 | No wallet on this chain yet. | Create one first. |
+| `wallet_busy` | 409 | Another wallet step for this chain is running for this person. | Let it finish, or cancel it with `/wallet/cancel`. |
+| `run_not_found` | 404 | The wallet step has ended, took longer than 3 minutes, or belongs to another session. | Start again. |
+| `run_not_finished` | 409 | Finish was called before the step was done. | Keep calling `/wallet/run` until it answers `done`. |
+| `run_failed` | 400 | A protocol message was refused, so the step ended. Also what an old device gets after a recovery. | Start again. On an old device, recover first. |
+| `address_mismatch` | 400 | The device and your server made different wallets. Nothing was saved. | Start again. |
+| `invalid_address` | 400 | The recipient is not a valid address, is the zero address, or is the wallet itself. | Ask for the address again. |
+| `invalid_amount` | 400 | The amount is not a positive number in native units with at most 18 decimals. | Send text such as `"0.01"`. |
+| `daily_limit_reached` | 403 | This send would go over `wallets.dailyLimit` for the last 24 hours. `remaining` says how much is left. | Wait, or send less. |
+| `insufficient_funds` | 400 | The balance does not cover the amount plus the most the fee can be. `balance` and `needed` say how much. | Add funds from a testnet faucet. |
+| `rpc_failed` | 502 | Your RPC did not answer as expected while the transaction was being built. | Check `rpcUrl`; try again. |
+| `broadcast_failed` | 502 | The chain refused the signed transaction. The message says why. | Check the message; try again. |
+| `signature_mismatch` | 500 | The signature did not recover to the wallet's address, so nothing was sent. It is logged. | Try again; report it if it repeats. |
+| `transaction_mismatch` | client | The server's transaction differs from what the person asked to send, so the device signed nothing. | Treat it as a warning sign; check your server. |
+| `device_share_missing` | client | This device does not hold the wallet's device piece. | Recover the wallet on this device. |
+| `backup_not_opened` | client | The passphrase, file or passkey did not open the backup, or the backup is for another wallet. | Try again with the right one. |
+| `weak_passphrase` | client | A file backup passphrase is shorter than 12 characters. | Ask for a longer one. |
+| `cancelled` | client | `confirm` returned false. | Nothing to do. |
+| `run_timeout` | client | A wallet step took longer than 3 minutes. | Try again. |
+| `wallet_wasm_missing`, `wallet_wasm_mismatch` | client | `wallet.wasm` could not be loaded, or is not the file this release shipped. | Serve the file from the same package version, and pass its address as `walletWasm`. |
+
 ## Redirect errors
 
 These arrive as `?error=<code>` on your page.
@@ -92,3 +121,7 @@ kingsauth: secret is not set correctly. Set secret to at least 32 random charact
 | `twoFactor.page` | Not a path on your site or a trusted origin. |
 | `oauthProviders` | An `id` is not lowercase letters, digits and dashes, is repeated, a `clientId` is missing, an endpoint is not `https`, or `tokenAuth` is not supported. |
 | `database` | Missing. KingsAuth does not run without a database. |
+| `KINGSAUTH_WALLET_KEY` | Wallets are on and it is not set, or it equals `KINGSAUTH_SECRET`. |
+| `wallets.walletKey` | Shorter than 32 characters. |
+| `wallets.chains.*` | Empty, an unknown chain, a chain that is not a testnet, or an `rpcUrl` that is not `https` (`http` only for `localhost`). |
+| `wallets.perTransactionLimit`, `wallets.dailyLimit` | Not a positive amount in native units, or the per-transaction limit is above the daily limit. |
