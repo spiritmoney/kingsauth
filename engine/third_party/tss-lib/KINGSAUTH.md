@@ -31,5 +31,25 @@ messages as they were.
   wallet service rebuild a run in another process
   (`engine/wallet/mpc/seed.go`).
 
-`dklstss` tests run against this copy: `cd engine && go test ./third_party/tss-lib/dklstss`.
-To compare with upstream: `diff -r` against the module cache copy of v2.5.0.
+`dklstss` tests run against this copy: `cd engine/third_party/tss-lib && go test -short ./dklstss`.
+
+## Keeping track of upstream
+
+- `UPSTREAM`: the release this copy comes from: module, version, git commit
+  (`ba7ec6d79437e9ecf12101560d27619c10cfdaf0` for v2.5.0) and the module
+  checksum.
+- `kept-files.txt`: every upstream file kept. Everything else upstream is
+  left out (the trim).
+- `kingsauth.patch`: every change to the kept files, as a unified diff
+  against the release (`patch -p1`).
+- `reapply.sh <version>`: fetches a release through the Go module proxy with
+  checksum verification, copies the kept files, applies the patch, swaps
+  the copy in, records the release in `UPSTREAM` and `engine/go.mod`, and
+  builds and tests (restoring the old copy if anything fails). It lists
+  upstream files left out, so new ones can be reviewed, and stops without
+  changing anything if a hunk no longer applies.
+- `reapply.sh --refresh-patch`: after changing this copy by hand, rewrites
+  `kingsauth.patch` and `kept-files.txt` against `UPSTREAM`. Run it with
+  every change here, and add the change to the list above.
+
+`./reapply.sh v2.5.0` reproduces this copy byte for byte.

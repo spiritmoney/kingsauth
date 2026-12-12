@@ -1,0 +1,443 @@
+diff -ruN a/common/logger.go b/common/logger.go
+--- a/common/logger.go
++++ b/common/logger.go
+@@ -6,9 +6,21 @@
+ 
+ package common
+ 
+-import (
+-	"github.com/ipfs/go-log"
+-)
++// KingsAuth change: the upstream logger (github.com/ipfs/go-log, with zap
++// and opentracing) is replaced by one that discards everything. The
++// library only logs round progress and a few errors that are also
++// returned; dropping it removes those dependencies from WebAssembly.
+ 
+-// Logger is the package-level logger for tss-lib.
+-var Logger = log.Logger("tss-lib")
++type discardLogger struct{}
++
++func (discardLogger) Debugf(string, ...any) {}
++func (discardLogger) Infof(string, ...any)  {}
++func (discardLogger) Warnf(string, ...any)  {}
++func (discardLogger) Errorf(string, ...any) {}
++func (discardLogger) Debug(...any)          {}
++func (discardLogger) Info(...any)           {}
++func (discardLogger) Warn(...any)           {}
++func (discardLogger) Error(...any)          {}
++
++// Logger is the package-level logger for tss-lib. It discards everything.
++var Logger discardLogger
+diff -ruN a/crypto/ot/ole/mul.go b/crypto/ot/ole/mul.go
+--- a/crypto/ot/ole/mul.go
++++ b/crypto/ot/ole/mul.go
+@@ -4,6 +4,7 @@
+ 	"crypto/rand"
+ 	"errors"
+ 	"fmt"
++	"io"
+ 	"math/big"
+ 
+ 	"github.com/KarpelesLab/tss-lib/v2/crypto/ot/otext"
+@@ -64,6 +65,13 @@
+ // fresh random bits (see PadBits for why). Returns the OT extension message
+ // to send to Bob and Alice's per-session state.
+ func AliceStep1(sid []byte, extReceiver *otext.ExtReceiver, alpha *big.Int) (*otext.ExtendMsg1, *AliceState, error) {
++	return AliceStep1WithRand(sid, extReceiver, alpha, rand.Reader)
++}
++
++// AliceStep1WithRand is AliceStep1 with the pad bits drawn from rng (the
++// party's own random source) instead of crypto/rand. KingsAuth change: see
++// KINGSAUTH.md.
++func AliceStep1WithRand(sid []byte, extReceiver *otext.ExtReceiver, alpha *big.Int, rng io.Reader) (*otext.ExtendMsg1, *AliceState, error) {
+ 	if extReceiver == nil {
+ 		return nil, nil, errors.New("ole: AliceStep1 nil ExtReceiver")
+ 	}
+@@ -81,7 +89,7 @@
+ 	copy(choice, alphaBits)
+ 	clear(alphaBits)
+ 	defer clear(choice)
+-	if _, err := rand.Read(choice[ScalarBits/8:]); err != nil {
++	if _, err := io.ReadFull(rng, choice[ScalarBits/8:]); err != nil {
+ 		return nil, nil, fmt.Errorf("ole: AliceStep1 pad: %w", err)
+ 	}
+ 
+diff -ruN a/dklstss/signing_party.go b/dklstss/signing_party.go
+--- a/dklstss/signing_party.go
++++ b/dklstss/signing_party.go
+@@ -364,12 +364,12 @@
+ 		sidK := signMulSid(sp.ssid, "kxrho", Pi.KeyInt(), Pj.KeyInt())
+ 		sidX := signMulSid(sp.ssid, "xxrho", Pi.KeyInt(), Pj.KeyInt())
+ 
+-		msgK, stK, err := ole.AliceStep1(sidK, alicePair.AsAlice, sp.k_i)
++		msgK, stK, err := ole.AliceStep1WithRand(sidK, alicePair.AsAlice, sp.k_i, sp.params.Rand())
+ 		if err != nil {
+ 			sendOnce(&sp.errOnce, sp.Err, fmt.Errorf("ΠMul-k Alice1 to %s: %w", Pj, err))
+ 			return
+ 		}
+-		msgX, stX, err := ole.AliceStep1(sidX, alicePair.AsAlice, sp.sxBySubsetIdx[sp.myPos])
++		msgX, stX, err := ole.AliceStep1WithRand(sidX, alicePair.AsAlice, sp.sxBySubsetIdx[sp.myPos], sp.params.Rand())
+ 		if err != nil {
+ 			sendOnce(&sp.errOnce, sp.Err, fmt.Errorf("ΠMul-x Alice1 to %s: %w", Pj, err))
+ 			return
+diff -ruN a/go.mod b/go.mod
+--- a/go.mod
++++ b/go.mod
+@@ -5,28 +5,15 @@
+ require (
+ 	github.com/KarpelesLab/base58 v1.1.1
+ 	github.com/KarpelesLab/edwards25519 v1.1.7
+-	github.com/KarpelesLab/mldsa v0.2.1
+ 	github.com/KarpelesLab/secp256k1 v0.2.8
+-	github.com/gtank/ristretto255 v0.2.0
+-	github.com/hashicorp/go-multierror v1.1.1
+-	github.com/ipfs/go-log v1.0.5
+ 	github.com/stretchr/testify v1.8.4
+ 	golang.org/x/crypto v0.49.0
+-	google.golang.org/protobuf v1.33.0
+ )
+ 
+ require (
+-	filippo.io/edwards25519 v1.1.1 // indirect
+ 	github.com/davecgh/go-spew v1.1.1 // indirect
+-	github.com/gogo/protobuf v1.3.2 // indirect
+-	github.com/hashicorp/errwrap v1.0.0 // indirect
+-	github.com/ipfs/go-log/v2 v2.1.3 // indirect
+-	github.com/opentracing/opentracing-go v1.2.0 // indirect
++	github.com/kr/pretty v0.1.0 // indirect
+ 	github.com/pmezard/go-difflib v1.0.0 // indirect
+-	go.uber.org/atomic v1.7.0 // indirect
+-	go.uber.org/multierr v1.6.0 // indirect
+-	go.uber.org/zap v1.16.0 // indirect
+-	golang.org/x/sys v0.42.0 // indirect
+-	gopkg.in/yaml.v2 v2.3.0 // indirect
++	gopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 // indirect
+ 	gopkg.in/yaml.v3 v3.0.1 // indirect
+ )
+diff -ruN a/go.sum b/go.sum
+--- a/go.sum
++++ b/go.sum
+@@ -1,116 +1,26 @@
+-filippo.io/edwards25519 v1.1.1 h1:YpjwWWlNmGIDyXOn8zLzqiD+9TyIlPhGFG96P39uBpw=
+-filippo.io/edwards25519 v1.1.1/go.mod h1:BxyFTGdWcka3PhytdK4V28tE5sGfRvvvRV7EaN4VDT4=
+-github.com/BurntSushi/toml v0.3.1 h1:WXkYYl6Yr3qBf1K79EBnL4mak0OimBfB0XUf9Vl28OQ=
+-github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
+ github.com/KarpelesLab/base58 v1.1.1 h1:TYKMYotRAygpr57rzMHYIriPTwRcNOV/QH5+wJ7wr2s=
+ github.com/KarpelesLab/base58 v1.1.1/go.mod h1:QXHyIAfZqjiLAMC9MQTwvgFAlO0R5noDPr29bWYXhH4=
+ github.com/KarpelesLab/blake256 v1.0.1 h1:nX2AhNgz2YRAlTdLlapEnOIyKxT7Le22OntKtDXr5v0=
+ github.com/KarpelesLab/blake256 v1.0.1/go.mod h1:DgAiY5aPPMQGqb5zlsM2aLVwAaWoTbkLS6HISDb3gCA=
+ github.com/KarpelesLab/edwards25519 v1.1.7 h1:03Yr0HxxIvzuupdqLKRjC9P6Em3rl+CpgDZEA/xqkVs=
+ github.com/KarpelesLab/edwards25519 v1.1.7/go.mod h1:NikirayExusFY4vgi5ENCCMxOjkcF8uD6yA/y+a2iJ8=
+-github.com/KarpelesLab/mldsa v0.2.1 h1:SAieI8lgjpDXDIdHBTbLHR53jPhG3MvVXNGYbNEMG10=
+-github.com/KarpelesLab/mldsa v0.2.1/go.mod h1:x1T4Gyd86wpLwnk1LafWJCqD3EwvhZKXK+0QfHgqZBk=
+ github.com/KarpelesLab/secp256k1 v0.2.8 h1:VNkim4pC82SliqHgpFESGVB1o27F+HYgbTq6z/7xHew=
+ github.com/KarpelesLab/secp256k1 v0.2.8/go.mod h1:M2Gltf+zSqq2h164eczlRLdydwZgPDoM0GkTqi+Ep3s=
+-github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
+ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
+ github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
+-github.com/gogo/protobuf v1.3.2 h1:Ov1cvc58UF3b5XjBnZv7+opcTcQFZebYjWzi34vdm4Q=
+-github.com/gogo/protobuf v1.3.2/go.mod h1:P1XiOD3dCwIKUDQYPy72D8LYyHL2YPYrpS2s69NZV8Q=
+-github.com/google/go-cmp v0.5.5 h1:Khx7svrCpmxxtHBq5j2mp/xVjsi8hQMfNLvJFAlrGgU=
+-github.com/google/go-cmp v0.5.5/go.mod h1:v8dTdLbMG2kIc/vJvl+f65V22dbkXbowE6jgT/gNBxE=
+-github.com/google/renameio v0.1.0/go.mod h1:KWCgfxg9yswjAJkECMjeO8J8rahYeXnNhOm40UhjYkI=
+-github.com/gtank/ristretto255 v0.2.0 h1:LeOuWr6giplWkkMizx2emfG03SRPJqKt1nfIHLVHQ/0=
+-github.com/gtank/ristretto255 v0.2.0/go.mod h1:OJ1ox/dWcp7sJ5grYDcZ+kkHYuj5nelW5aaL7ESVXBw=
+-github.com/hashicorp/errwrap v1.0.0 h1:hLrqtEDnRye3+sgx6z4qVLNuviH3MR5aQ0ykNJa/UYA=
+-github.com/hashicorp/errwrap v1.0.0/go.mod h1:YH+1FKiLXxHSkmPseP+kNlulaMuP3n2brvKWEqk/Jc4=
+-github.com/hashicorp/go-multierror v1.1.1 h1:H5DkEtf6CXdFp0N0Em5UCwQpXMWke8IA0+lD48awMYo=
+-github.com/hashicorp/go-multierror v1.1.1/go.mod h1:iw975J/qwKPdAO1clOe2L8331t/9/fmwbPZ6JB6eMoM=
+-github.com/ipfs/go-log v1.0.5 h1:2dOuUCB1Z7uoczMWgAyDck5JLb72zHzrMnGnCNNbvY8=
+-github.com/ipfs/go-log v1.0.5/go.mod h1:j0b8ZoR+7+R99LD9jZ6+AJsrzkPbSXbZfGakb5JPtIo=
+-github.com/ipfs/go-log/v2 v2.1.3 h1:1iS3IU7aXRlbgUpN8yTTpJ53NXYjAe37vcI5+5nYrzk=
+-github.com/ipfs/go-log/v2 v2.1.3/go.mod h1:/8d0SH3Su5Ooc31QlL1WysJhvyOTDCjcCZ9Axpmri6g=
+-github.com/kisielk/errcheck v1.5.0/go.mod h1:pFxgyoBC7bSaBwPgfKdkLd5X25qrDl4LWUI2bnpBCr8=
+-github.com/kisielk/gotool v1.0.0/go.mod h1:XhKaO+MFFWcvkIS/tQcRk01m1F5IRFswLeQ+oQHNcck=
+ github.com/kr/pretty v0.1.0 h1:L/CwN0zerZDmRFUapSPitk6f+Q3+0za1rQkzVuMiMFI=
+ github.com/kr/pretty v0.1.0/go.mod h1:dAy3ld7l9f0ibDNOQOHHMYYIIbhfbHSm3C4ZsoJORNo=
+ github.com/kr/pty v1.1.1/go.mod h1:pFQYn66WHrOpPYNljwOMqo10TkYh1fy3cYio2l3bCsQ=
+ github.com/kr/text v0.1.0 h1:45sCR5RtlFHMR4UwH9sdQ5TC8v0qDQCHnXt+kaKSTVE=
+ github.com/kr/text v0.1.0/go.mod h1:4Jbv+DJW3UT/LiOwJeYQe1efqtUx/iVham/4vfdArNI=
+-github.com/opentracing/opentracing-go v1.2.0 h1:uEJPy/1a5RIPAJ0Ov+OIO8OxWu77jEv+1B0VhjKrZUs=
+-github.com/opentracing/opentracing-go v1.2.0/go.mod h1:GxEUsuufX4nBwe+T+Wl9TAgYrxe9dPLANfrWvHYVTgc=
+-github.com/pkg/errors v0.8.1 h1:iURUrRGxPUNPdy5/HRSm+Yj6okJ6UtLINN0Q9M4+h3I=
+-github.com/pkg/errors v0.8.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
+ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
+ github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
+-github.com/rogpeppe/go-internal v1.3.0/go.mod h1:M8bDsm7K2OlrFYOpmOWEs/qY81heoFRclV5y23lUDJ4=
+-github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
+-github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
+-github.com/stretchr/testify v1.4.0/go.mod h1:j7eGeouHqKxXV5pUuKE4zz7dFj8WfuZ+81PSLYec5m4=
+ github.com/stretchr/testify v1.8.4 h1:CcVxjf3Q8PM0mHUKJCdn+eZZtm5yQwehR5yeSVQQcUk=
+ github.com/stretchr/testify v1.8.4/go.mod h1:sz/lmYIOXD/1dqDmKjjqLyZ2RngseejIcXlSw2iwfAo=
+-github.com/yuin/goldmark v1.1.27/go.mod h1:3hX8gzYuyVAZsxl0MRgGTJEmQBFcNTphYh9decYSb74=
+-github.com/yuin/goldmark v1.2.1/go.mod h1:3hX8gzYuyVAZsxl0MRgGTJEmQBFcNTphYh9decYSb74=
+-go.uber.org/atomic v1.6.0/go.mod h1:sABNBOSYdrvTF6hTgEIbc7YasKWGhgEQZyfxyTvoXHQ=
+-go.uber.org/atomic v1.7.0 h1:ADUqmZGgLDDfbSL9ZmPxKTybcoEYHgpYfELNoN+7hsw=
+-go.uber.org/atomic v1.7.0/go.mod h1:fEN4uk6kAWBTFdckzkM89CLk9XfWZrxpCo0nPH17wJc=
+-go.uber.org/multierr v1.5.0/go.mod h1:FeouvMocqHpRaaGuG9EjoKcStLC43Zu/fmqdUMPcKYU=
+-go.uber.org/multierr v1.6.0 h1:y6IPFStTAIT5Ytl7/XYmHvzXQ7S3g/IeZW9hyZ5thw4=
+-go.uber.org/multierr v1.6.0/go.mod h1:cdWPpRnG4AhwMwsgIHip0KRBQjJy5kYEpYjJxpXp9iU=
+-go.uber.org/tools v0.0.0-20190618225709-2cfd321de3ee/go.mod h1:vJERXedbb3MVM5f9Ejo0C68/HhF8uaILCdgjnY+goOA=
+-go.uber.org/zap v1.16.0 h1:uFRZXykJGK9lLY4HtgSw44DnIcAM+kRBP7x5m+NpAOM=
+-go.uber.org/zap v1.16.0/go.mod h1:MA8QOfq0BHJwdXa996Y4dYkAqRKB8/1K1QMMZVaNZjQ=
+-golang.org/x/crypto v0.0.0-20190308221718-c2843e01d9a2/go.mod h1:djNgcEr1/C05ACkg1iLfiJU5Ep61QUkGW8qpdssI0+w=
+-golang.org/x/crypto v0.0.0-20190510104115-cbcb75029529/go.mod h1:yigFU9vqHzYiE8UmvKecakEJjdnWj3jj499lnFckfCI=
+-golang.org/x/crypto v0.0.0-20191011191535-87dc89f01550/go.mod h1:yigFU9vqHzYiE8UmvKecakEJjdnWj3jj499lnFckfCI=
+-golang.org/x/crypto v0.0.0-20200622213623-75b288015ac9/go.mod h1:LzIPMQfyMNhhGPhUkYOs5KpL4U8rLKemX1yGLhDgUto=
+ golang.org/x/crypto v0.49.0 h1:+Ng2ULVvLHnJ/ZFEq4KdcDd/cfjrrjjNSXNzxg0Y4U4=
+ golang.org/x/crypto v0.49.0/go.mod h1:ErX4dUh2UM+CFYiXZRTcMpEcN8b/1gxEuv3nODoYtCA=
+-golang.org/x/lint v0.0.0-20190930215403-16217165b5de h1:5hukYrvBGR8/eNkX5mdUezrA6JiaEZDtJb9Ei+1LlBs=
+-golang.org/x/lint v0.0.0-20190930215403-16217165b5de/go.mod h1:6SW0HCj/g11FgYtHlgUYUwCkIfeOF89ocIRzGO/8vkc=
+-golang.org/x/mod v0.0.0-20190513183733-4bf6d317e70e/go.mod h1:mXi4GBBbnImb6dmsKGUJ2LatrhH/nqhxcFungHvyanc=
+-golang.org/x/mod v0.2.0/go.mod h1:s0Qsj1ACt9ePp/hMypM3fl4fZqREWJwdYDEqhRiZZUA=
+-golang.org/x/mod v0.3.0 h1:RM4zey1++hCTbCVQfnWeKs9/IEsaBLA8vTkd0WVtmH4=
+-golang.org/x/mod v0.3.0/go.mod h1:s0Qsj1ACt9ePp/hMypM3fl4fZqREWJwdYDEqhRiZZUA=
+-golang.org/x/net v0.0.0-20190311183353-d8887717615a/go.mod h1:t9HGtf8HONx5eT2rtn7q6eTqICYqUVnKs3thJo3Qplg=
+-golang.org/x/net v0.0.0-20190404232315-eb5bcb51f2a3/go.mod h1:t9HGtf8HONx5eT2rtn7q6eTqICYqUVnKs3thJo3Qplg=
+-golang.org/x/net v0.0.0-20190620200207-3b0461eec859/go.mod h1:z5CRVTTTmAJ677TzLLGU+0bjPO0LkuOLi4/5GtJWs/s=
+-golang.org/x/net v0.0.0-20200226121028-0de0cce0169b/go.mod h1:z5CRVTTTmAJ677TzLLGU+0bjPO0LkuOLi4/5GtJWs/s=
+-golang.org/x/net v0.0.0-20201021035429-f5854403a974/go.mod h1:sp8m0HH+o8qH0wwXwYZr8TS3Oi6o0r6Gce1SSxlDquU=
+-golang.org/x/sync v0.0.0-20190423024810-112230192c58/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
+-golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
+-golang.org/x/sync v0.0.0-20201020160332-67f06af15bc9/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
+-golang.org/x/sys v0.0.0-20190215142949-d0b11bdaac8a/go.mod h1:STP8DvDyc/dI5b8T5hshtkjS+E42TnysNCUPdjciGhY=
+-golang.org/x/sys v0.0.0-20190412213103-97732733099d/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
+-golang.org/x/sys v0.0.0-20200930185726-fdedc70b468f/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
+-golang.org/x/sys v0.42.0 h1:omrd2nAlyT5ESRdCLYdm3+fMfNFE/+Rf4bDIQImRJeo=
+-golang.org/x/sys v0.42.0/go.mod h1:4GL1E5IUh+htKOUEOaiffhrAeqysfVGipDYzABqnCmw=
+-golang.org/x/text v0.3.0/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=
+-golang.org/x/text v0.3.3/go.mod h1:5Zoc/QRtKVWzQhOtBMvqHzDpF6irO9z98xDceosuGiQ=
+-golang.org/x/tools v0.0.0-20180917221912-90fa682c2a6e/go.mod h1:n7NCudcB/nEzxVGmLbDWY5pfWTLqBcC2KZ6jyYvM4mQ=
+-golang.org/x/tools v0.0.0-20190311212946-11955173bddd/go.mod h1:LCzVGOaR6xXOjkQ3onu1FJEFr0SW1gC7cKk1uF8kGRs=
+-golang.org/x/tools v0.0.0-20190621195816-6e04913cbbac/go.mod h1:/rFqwRUd4F7ZHNgwSSTFct+R/Kf4OFW1sUzUTQQTgfc=
+-golang.org/x/tools v0.0.0-20191029041327-9cc4af7d6b2c/go.mod h1:b+2E5dAYhXwXZwtnZ6UAqBI28+e2cm9otk0dWdXHAEo=
+-golang.org/x/tools v0.0.0-20191029190741-b9c20aec41a5/go.mod h1:b+2E5dAYhXwXZwtnZ6UAqBI28+e2cm9otk0dWdXHAEo=
+-golang.org/x/tools v0.0.0-20191119224855-298f0cb1881e/go.mod h1:b+2E5dAYhXwXZwtnZ6UAqBI28+e2cm9otk0dWdXHAEo=
+-golang.org/x/tools v0.0.0-20200619180055-7c47624df98f/go.mod h1:EkVYQZoAsY45+roYkvgYkIh4xh/qjgUK9TdY2XT94GE=
+-golang.org/x/tools v0.0.0-20210106214847-113979e3529a h1:CB3a9Nez8M13wwlr/E2YtwoU+qYHKfC+JrDa45RXXoQ=
+-golang.org/x/tools v0.0.0-20210106214847-113979e3529a/go.mod h1:emZCQorbCU4vsT4fOWvOPXz4eW1wZW4PmDk9uLelYpA=
+-golang.org/x/xerrors v0.0.0-20190717185122-a985d3407aa7/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=
+-golang.org/x/xerrors v0.0.0-20191011141410-1b5146add898/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=
+-golang.org/x/xerrors v0.0.0-20191204190536-9bdfabe68543/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=
+-golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1 h1:go1bK/D/BFZV2I8cIQd1NKEZ+0owSTG1fDTci4IqFcE=
+-golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=
+-google.golang.org/protobuf v1.33.0 h1:uNO2rsAINq/JlFpSdYEKIZ0uKD/R9cpdv0T+yoGwGmI=
+-google.golang.org/protobuf v1.33.0/go.mod h1:c6P6GXX6sHbq/GpV6MGZEdwhWPcYBgnhAHhKbcUYpos=
+ gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
+ gopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 h1:qIbj1fsPNlZgppZ+VLlY7N33q108Sa+fhmuc+sWQYwY=
+ gopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
+-gopkg.in/errgo.v2 v2.1.0/go.mod h1:hNsd1EY+bozCKY1Ytp96fpM3vjJbqLJn88ws8XvfDNI=
+-gopkg.in/yaml.v2 v2.2.2/go.mod h1:hI93XBmqTisBFMUTm0b8Fm+jr3Dg1NNxqwp+5A1VGuI=
+-gopkg.in/yaml.v2 v2.3.0 h1:clyUAQHOM3G0M3f5vQj7LuJrETvjVot3Z5el9nffUtU=
+-gopkg.in/yaml.v2 v2.3.0/go.mod h1:hI93XBmqTisBFMUTm0b8Fm+jr3Dg1NNxqwp+5A1VGuI=
+ gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
+ gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
+-honnef.co/go/tools v0.0.1-2019.2.3 h1:3JgtbtFHMiCmsznwGVTUWbgGov+pVqnlf1dEJTNAXeM=
+-honnef.co/go/tools v0.0.1-2019.2.3/go.mod h1:a3bituU0lyd329TUQxRnasdCoJDkEUEAqEt0JzvZhAg=
+diff -ruN a/tss/message.go b/tss/message.go
+--- a/tss/message.go
++++ b/tss/message.go
+@@ -6,174 +6,71 @@
+ 
+ package tss
+ 
+-import (
+-	"fmt"
+-
+-	"google.golang.org/protobuf/proto"
+-	"google.golang.org/protobuf/types/known/anypb"
+-)
++// KingsAuth change: the protobuf message wrapper (message.pb.go, wire.go)
++// is removed. The DKLs23 protocol used here exchanges JSON messages
++// (json.go) and never builds protobuf ones, so only the interfaces the
++// party and round code refer to are kept, without protobuf.
+ 
+ type (
+ 	// Message describes the interface of the TSS Message for all protocols
+ 	Message interface {
+-		// Type is encoded in the protobuf Any structure
+ 		Type() string
+-		// The set of parties that this message should be sent to
+ 		GetTo() []*PartyID
+-		// The party that this message is from
+ 		GetFrom() *PartyID
+-		// Indicates whether the message should be broadcast to other participants
+ 		IsBroadcast() bool
+-		// Indicates whether the message is to the old committee during re-sharing; used mainly in tests
+ 		IsToOldCommittee() bool
+-		// Indicates whether the message is to both committees during re-sharing; used mainly in tests
+ 		IsToOldAndNewCommittees() bool
+-		// Returns the encoded inner message bytes to send over the wire along with metadata about how the message should be delivered
+-		WireBytes() ([]byte, *MessageRouting, error)
+-		// Returns the protobuf message wrapper struct
+-		// Only its inner content should be sent over the wire, not this struct itself
+-		WireMsg() *MessageWrapper
+ 		String() string
+ 	}
+ 
+-	// ParsedMessage represents a message with inner ProtoBuf message content
++	// ParsedMessage represents a message with validated content
+ 	ParsedMessage interface {
+ 		Message
+ 		Content() MessageContent
+ 		ValidateBasic() bool
+ 	}
+ 
+-	// MessageContent represents a ProtoBuf message with validation logic
++	// MessageContent represents message content with validation logic
+ 	MessageContent interface {
+-		proto.Message
+ 		ValidateBasic() bool
+ 	}
+ 
+ 	// MessageRouting holds the full routing information for the message, consumed by the transport
+ 	MessageRouting struct {
+-		// which participant this message came from
+-		From *PartyID
+-		// when `nil` the message should be broadcast to all parties
+-		To []*PartyID
+-		// whether the message should be broadcast to other participants
+-		IsBroadcast bool
+-		// whether the message should be sent to old committee participants rather than the new committee
+-		IsToOldCommittee bool
+-		// whether the message should be sent to both old and new committee participants
++		From                    *PartyID
++		To                      []*PartyID
++		IsBroadcast             bool
++		IsToOldCommittee        bool
+ 		IsToOldAndNewCommittees bool
+ 	}
+-
+-	// Implements ParsedMessage; this is a concrete implementation of what messages produced by a LocalParty look like
+-	MessageImpl struct {
+-		MessageRouting
+-		content MessageContent
+-		wire    *MessageWrapper
+-	}
+ )
+ 
+-var (
+-	_ Message       = (*MessageImpl)(nil)
+-	_ ParsedMessage = (*MessageImpl)(nil)
+-)
+-
+-// ----- //
+-
+-// NewMessageWrapper constructs a MessageWrapper from routing metadata and content
+-func NewMessageWrapper(routing MessageRouting, content MessageContent) *MessageWrapper {
+-	// marshal the content to the ProtoBuf Any type
+-	any, _ := anypb.New(content)
+-	// convert given PartyIDs to the wire format
+-	var to []*MessageWrapper_PartyID
+-	if routing.To != nil {
+-		to = make([]*MessageWrapper_PartyID, len(routing.To))
+-		for i := range routing.To {
+-			to[i] = routing.To[i].MessageWrapper_PartyID
+-		}
+-	}
+-	return &MessageWrapper{
+-		IsBroadcast:             routing.IsBroadcast,
+-		IsToOldCommittee:        routing.IsToOldCommittee,
+-		IsToOldAndNewCommittees: routing.IsToOldAndNewCommittees,
+-		From:                    routing.From.MessageWrapper_PartyID,
+-		To:                      to,
+-		Message:                 any,
+-	}
++// MessageWrapper_PartyID identifies a participant. KingsAuth change: a
++// plain struct in place of the generated protobuf type, with the same JSON
++// field names, so saved keys read and write exactly as before.
++type MessageWrapper_PartyID struct {
++	Id      string `json:"id,omitempty"`
++	Moniker string `json:"moniker,omitempty"`
++	Key     []byte `json:"key,omitempty"`
+ }
+ 
+-// ----- //
+-
+-// NewMessage creates a new ParsedMessage from the given routing metadata, content, and wire wrapper.
+-func NewMessage(meta MessageRouting, content MessageContent, wire *MessageWrapper) ParsedMessage {
+-	return &MessageImpl{
+-		MessageRouting: meta,
+-		content:        content,
+-		wire:           wire,
++func (x *MessageWrapper_PartyID) GetId() string {
++	if x != nil {
++		return x.Id
+ 	}
++	return ""
+ }
+ 
+-// Type returns the protobuf message type name of the inner content.
+-func (mm *MessageImpl) Type() string {
+-	return string(proto.MessageName(mm.content))
+-}
+-
+-// GetTo returns the list of destination party IDs for this message, or nil for broadcast.
+-func (mm *MessageImpl) GetTo() []*PartyID {
+-	return mm.To
+-}
+-
+-// GetFrom returns the PartyID of the sender of this message.
+-func (mm *MessageImpl) GetFrom() *PartyID {
+-	return mm.From
+-}
+-
+-// IsBroadcast returns true if this message should be broadcast to all parties.
+-func (mm *MessageImpl) IsBroadcast() bool {
+-	return mm.wire.IsBroadcast
+-}
+-
+-// only `true` in DGRound2Message (resharing)
+-func (mm *MessageImpl) IsToOldCommittee() bool {
+-	return mm.wire.IsToOldCommittee
+-}
+-
+-// only `true` in DGRound4Message (resharing)
+-func (mm *MessageImpl) IsToOldAndNewCommittees() bool {
+-	return mm.wire.IsToOldAndNewCommittees
+-}
+-
+-// WireBytes returns the marshaled inner message bytes and routing metadata for wire transmission.
+-func (mm *MessageImpl) WireBytes() ([]byte, *MessageRouting, error) {
+-	bz, err := proto.Marshal(mm.wire.Message)
+-	if err != nil {
+-		return nil, nil, err
++func (x *MessageWrapper_PartyID) GetMoniker() string {
++	if x != nil {
++		return x.Moniker
+ 	}
+-	return bz, &mm.MessageRouting, nil
+-}
+-
+-// WireMsg returns the protobuf MessageWrapper struct for this message.
+-func (mm *MessageImpl) WireMsg() *MessageWrapper {
+-	return mm.wire
+-}
+-
+-// Content returns the inner protobuf MessageContent of this message.
+-func (mm *MessageImpl) Content() MessageContent {
+-	return mm.content
+-}
+-
+-// ValidateBasic validates the inner message content.
+-func (mm *MessageImpl) ValidateBasic() bool {
+-	return mm.content.ValidateBasic()
++	return ""
+ }
+ 
+-// String returns a human-readable representation of the message including type, sender, and recipients.
+-func (mm *MessageImpl) String() string {
+-	toStr := "all"
+-	if mm.To != nil {
+-		toStr = fmt.Sprintf("%v", mm.To)
+-	}
+-	extraStr := ""
+-	if mm.IsToOldCommittee() {
+-		extraStr = " (To Old Committee)"
++func (x *MessageWrapper_PartyID) GetKey() []byte {
++	if x != nil {
++		return x.Key
+ 	}
+-	return fmt.Sprintf("Type: %s, From: %s, To: %s%s", mm.Type(), mm.From.String(), toStr, extraStr)
++	return nil
+ }

@@ -1,0 +1,5 @@
+module  github.com/KarpelesLab/tss-lib/v2
+version v2.5.0
+commit  ba7ec6d79437e9ecf12101560d27619c10cfdaf0
+source  https://github.com/KarpelesLab/tss-lib (tag v2.5.0)
+sum     h1:uxrawcqTDXAtuPadI5cBGHwDa5ZeyDGPNgeKgkt22Oo=
