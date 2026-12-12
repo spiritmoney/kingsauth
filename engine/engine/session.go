@@ -66,6 +66,7 @@ func (e *Engine) signUpEmail(ctx context.Context, req Request) Response {
 	if _, err := store.Create(ctx, "account", hostapi.Row{
 		"id": accountID, "userId": userID, "providerId": "credential",
 		"providerAccountId": userID, "passwordHash": hash,
+		"createdAt": millis(now), "updatedAt": millis(now),
 	}); err != nil {
 		return e.storeError(err)
 	}
@@ -111,7 +112,8 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 	}
 	if result.NeedsRehash {
 		if fresh, err := e.host.Passwords().Hash(ctx, body.Password); err == nil {
-			_, _ = e.host.Store().Update(ctx, "account", hostapi.Where{"id": rowString(account, "id")}, hostapi.Row{"passwordHash": fresh})
+			_, _ = e.host.Store().Update(ctx, "account", hostapi.Where{"id": rowString(account, "id")},
+				hostapi.Row{"passwordHash": fresh, "updatedAt": millis(e.host.Now())})
 		}
 	}
 	return e.startSession(ctx, req, user, 200)

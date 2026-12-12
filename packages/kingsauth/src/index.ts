@@ -6,16 +6,9 @@ import { randomBytes } from "node:crypto";
 import { loadEngine, type EngineInstance } from "./engine.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 
-export type Row = Record<string, unknown>;
+import type { Row, StoreAdapter } from "./store.ts";
 
-/** The storage contract every database adapter implements. */
-export interface StoreAdapter {
-  name: string;
-  create(model: string, data: Row): Promise<Row>;
-  findOne(model: string, where: Row): Promise<Row | null>;
-  update(model: string, where: Row, data: Row): Promise<Row | null>;
-  delete(model: string, where: Row): Promise<void>;
-}
+export type { Row, StoreAdapter } from "./store.ts";
 
 export interface KingsAuthConfig {
   baseURL: string;
@@ -56,6 +49,13 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       return row ? JSON.stringify(row) : null;
     },
     delete: async (m: string, w: string) => { await db.delete(m, JSON.parse(w)); },
+    consume: async (m: string, w: string) => {
+      const row = await db.consume(m, JSON.parse(w));
+      return row ? JSON.stringify(row) : null;
+    },
+    increment: async (m: string, id: string, field: string, c: string) =>
+      JSON.stringify(await db.increment(m, id, field, JSON.parse(c))),
+    deleteExpired: (m: string, before: number) => db.deleteExpired(m, before),
     passwordHash: (pw: string) => hashPassword(pw),
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
     now: () => Date.now(),
@@ -97,4 +97,5 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
 }
 
 export { memoryAdapter } from "./memory.ts";
+export { migrate, migrationStatus, listMigrations } from "./migrate.ts";
 export { toNodeHandler } from "./node.ts";

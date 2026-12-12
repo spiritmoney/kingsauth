@@ -180,6 +180,30 @@ func (h *jsHost) Delete(_ context.Context, model string, where hostapi.Where) er
 	return err
 }
 
+func (h *jsHost) Consume(_ context.Context, model string, where hostapi.Where) (hostapi.Row, error) {
+	v, err := h.call("consume", model, toJSON(where))
+	if err != nil {
+		return nil, err
+	}
+	return rowFrom(v)
+}
+
+func (h *jsHost) Increment(_ context.Context, model, id, field string, create hostapi.Row) (hostapi.Row, error) {
+	v, err := h.call("increment", model, id, field, toJSON(create))
+	if err != nil {
+		return nil, err
+	}
+	return rowFrom(v)
+}
+
+func (h *jsHost) DeleteExpired(_ context.Context, model string, before time.Time) (int, error) {
+	v, err := h.call("deleteExpired", model, float64(before.UnixMilli()))
+	if err != nil {
+		return 0, err
+	}
+	return v.Int(), nil
+}
+
 func (h *jsHost) Now() time.Time {
 	return time.UnixMilli(int64(h.obj.Call("now").Float()))
 }

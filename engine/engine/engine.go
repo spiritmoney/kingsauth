@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the engine release.
-const Version = "0.0.1-phase0"
+const Version = "0.1.0-phase1"
 
 // Config is the part of auth.ts the engine needs.
 type Config struct {

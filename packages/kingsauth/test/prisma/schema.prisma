@@ -1,0 +1,10 @@
+// Minimal schema for the adapter tests. KingsAuth tables come from its own
+// SQL migrations; the adapter only needs a client to run queries.
+generator client {
+  provider = "prisma-client"
+  output   = "./client"
+}
+
+datasource db {
+  provider = "postgresql"
+}

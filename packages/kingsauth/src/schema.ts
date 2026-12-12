@@ -1,0 +1,105 @@
+// The KingsAuth data model, in one place. The SQL adapters, the migrations
+// test and `npx kingsauth generate` all read it, so they cannot drift apart.
+//
+// Field names are what the engine uses (camelCase). Column names are what
+// Postgres stores (snake_case). Times travel through the engine as Unix
+// milliseconds and are stored as timestamptz.
+
+export type FieldType = "string" | "boolean" | "integer" | "timestamp" | "json";
+
+export interface Field {
+  column: string;
+  type: FieldType;
+  /** Can be empty (NULL). */
+  optional?: boolean;
+}
+
+export interface Model {
+  table: string;
+  fields: Record<string, Field>;
+}
+
+const f = (column: string, type: FieldType, optional = false): Field => ({ column, type, optional });
+
+export const schema: Record<string, Model> = {
+  user: {
+    table: "user",
+    fields: {
+      id: f("id", "string"),
+      email: f("email", "string"),
+      name: f("name", "string"),
+      emailVerified: f("email_verified", "boolean"),
+      image: f("image", "string", true),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  account: {
+    table: "account",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      providerId: f("provider_id", "string"),
+      providerAccountId: f("provider_account_id", "string"),
+      passwordHash: f("password_hash", "string", true),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  session: {
+    table: "session",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      tokenHash: f("token_hash", "string"),
+      userAgent: f("user_agent", "string", true),
+      ipAddress: f("ip_address", "string", true),
+      createdAt: f("created_at", "timestamp"),
+      lastActiveAt: f("last_active_at", "timestamp"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
+  verification: {
+    table: "verification",
+    fields: {
+      id: f("id", "string"),
+      identifier: f("identifier", "string"),
+      value: f("value", "string"),
+      data: f("data", "json", true),
+      attempts: f("attempts", "integer"),
+      createdAt: f("created_at", "timestamp"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
+  audit_event: {
+    table: "audit_event",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string", true),
+      type: f("type", "string"),
+      ipAddress: f("ip_address", "string", true),
+      metadata: f("metadata", "json", true),
+      createdAt: f("created_at", "timestamp"),
+    },
+  },
+  rate_limit: {
+    table: "rate_limit",
+    fields: {
+      id: f("id", "string"),
+      count: f("count", "integer"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
+};
+
+export function modelOf(name: string): Model {
+  const m = Object.hasOwn(schema, name) ? schema[name] : undefined;
+  if (!m) throw new Error(`kingsauth: unknown model "${name}"`);
+  return m;
+}
+
+export function fieldOf(model: Model, name: string): Field {
+  const fd = Object.hasOwn(model.fields, name) ? model.fields[name] : undefined;
+  if (!fd) throw new Error(`kingsauth: unknown field "${name}" on ${model.table}`);
+  return fd;
+}

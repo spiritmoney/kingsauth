@@ -96,6 +96,54 @@ func (h *fakeHost) Delete(_ context.Context, m string, w hostapi.Where) error {
 	return nil
 }
 
+func (h *fakeHost) Consume(_ context.Context, m string, w hostapi.Where) (hostapi.Row, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, r := range h.data[m] {
+		if matches(r, w) {
+			h.data[m] = append(h.data[m][:i:i], h.data[m][i+1:]...)
+			return r, nil
+		}
+	}
+	return nil, nil
+}
+
+func (h *fakeHost) Increment(_ context.Context, m, id, field string, create hostapi.Row) (hostapi.Row, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.data[m] {
+		if r["id"] == id {
+			n, _ := r[field].(float64)
+			r[field] = n + 1
+			return r, nil
+		}
+	}
+	c := hostapi.Row{"id": id, field: float64(1)}
+	for k, v := range create {
+		if k != "id" && k != field {
+			c[k] = v
+		}
+	}
+	h.data[m] = append(h.data[m], c)
+	return c, nil
+}
+
+func (h *fakeHost) DeleteExpired(_ context.Context, m string, before time.Time) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rows := h.data[m][:0]
+	n := 0
+	for _, r := range h.data[m] {
+		if exp, ok := r["expiresAt"].(float64); ok && exp < float64(before.UnixMilli()) {
+			n++
+			continue
+		}
+		rows = append(rows, r)
+	}
+	h.data[m] = rows
+	return n, nil
+}
+
 const origin = "https://app.example.com"
 
 func testEngine(t *testing.T) (*Engine, *fakeHost) {

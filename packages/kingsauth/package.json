@@ -1,14 +1,53 @@
 {
   "name": "kingsauth",
-  "version": "0.0.1-phase0",
+  "version": "0.1.0-phase1",
   "description": "Framework-agnostic authentication and authorization.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
-  "exports": { ".": "./src/index.ts" },
-  "files": ["src", "dist"],
-  "engines": { "node": ">=22.6" },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./adapters": {
+      "types": "./lib/adapters/index.d.ts",
+      "default": "./lib/adapters/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "dist",
+    "migrations",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
   "scripts": {
+    "build": "tsc -p . && ./scripts/build-engine.sh",
     "build:engine": "./scripts/build-engine.sh",
-    "test": "node --test test/*.test.ts"
+    "prepack": "npm run build",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "devDependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "prisma": "^7.10.1",
+    "typeorm": "^1.1.4",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "pg": ">=8"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
   }
 }

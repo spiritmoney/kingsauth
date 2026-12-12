@@ -5,3 +5,5 @@ third_party/
 *.test
 .env*
 .testnet-shares/
+packages/kingsauth/lib/
+packages/kingsauth/test/prisma/client/

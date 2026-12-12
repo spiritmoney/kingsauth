@@ -15,13 +15,15 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
 type Row map[string]any
 
-// Where matches records whose fields equal every given value.
+// Where matches records whose fields equal every given value. A nil value
+// matches a missing (NULL) field. An empty Where is refused by hosts, so a
+// bug can never update or delete a whole table.
 type Where map[string]any
 
 // ErrNotFound is never returned by FindOne; a missing record is (nil, nil).
@@ -35,6 +37,20 @@ type Store interface {
 	FindOne(ctx context.Context, model string, where Where) (Row, error)
 	Update(ctx context.Context, model string, where Where, data Row) (Row, error)
 	Delete(ctx context.Context, model string, where Where) error
+
+	// Consume removes one matching record and returns it, atomically: when
+	// two requests race for the same record, only one gets it. Used for
+	// single-use codes and links. Returns (nil, nil) when nothing matched.
+	Consume(ctx context.Context, model string, where Where) (Row, error)
+
+	// Increment adds one to an integer field of the record with this id,
+	// creating the record from create (with the field set to 1) when it
+	// does not exist yet. Atomic. Returns the record after the change.
+	Increment(ctx context.Context, model, id, field string, create Row) (Row, error)
+
+	// DeleteExpired removes every record of the model whose expiresAt is
+	// before the given time, and reports how many were removed.
+	DeleteExpired(ctx context.Context, model string, before time.Time) (int, error)
 }
 
 // HTTPRequest and HTTPResponse describe outbound calls, such as validating a
