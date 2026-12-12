@@ -4,7 +4,7 @@
 //
 // It installs one global, __kingsauthEngine, with:
 //
-//	create(configJSON, host) -> { handle, authorize, can, maintain }
+//	create(configJSON, host) -> { handle, authorize, can, verifyApiKey, maintain }
 //
 // handle(requestJSON) and authorize(requestJSON) return Promises of JSON.
 //
@@ -89,6 +89,18 @@ func create(_ js.Value, args []js.Value) any {
 					return nil, err
 				}
 				b, err := json.Marshal(d)
+				return string(b), err
+			})
+		}),
+		// verifyApiKey(key) -> Promise<info JSON or "null">.
+		"verifyApiKey": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			key := a[0].String()
+			return jsbridge.NewPromise(func() (any, error) {
+				info, err := e.VerifyAPIKey(context.Background(), key)
+				if err != nil {
+					return nil, err
+				}
+				b, err := json.Marshal(info)
 				return string(b), err
 			})
 		}),

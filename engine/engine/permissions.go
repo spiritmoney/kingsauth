@@ -69,6 +69,8 @@ func (e *Engine) checkPermissionsConfig() error {
 // with one, their memberships in that organization.
 type CanQuery struct {
 	UserID string `json:"userId"`
+	// APIKey, instead of UserID, asks about an API key.
+	APIKey string `json:"apiKey,omitempty"`
 	Action string `json:"action"`
 	OrgID  string `json:"orgId,omitempty"`
 	UnitID string `json:"unitId,omitempty"`
@@ -90,6 +92,12 @@ func (e *Engine) Can(ctx context.Context, q CanQuery) (Decision, error) {
 	if len(q.Resource) > maxResourceFields {
 		return Decision{}, fmt.Errorf("kingsauth: describe the resource in at most %d fields", maxResourceFields)
 	}
+	if q.APIKey != "" {
+		if !e.cfg.APIKeys.Enabled {
+			return Decision{}, fmt.Errorf("kingsauth: API keys are not turned on; add apiKeys: { enabled: true } to the auth file")
+		}
+		return e.canWithKey(ctx, q.APIKey, q)
+	}
 	user, err := e.host.Store().FindOne(ctx, "user", hostapi.Where{"id": q.UserID})
 	if err != nil {
 		return Decision{}, err
@@ -100,17 +108,17 @@ func (e *Engine) Can(ctx context.Context, q CanQuery) (Decision, error) {
 	if e.banned(user) {
 		return Decision{Reason: "the user is banned"}, nil
 	}
-	return e.decide(ctx, user, q, "server")
+	return e.decide(ctx, user, nil, q, "server")
 }
 
 // decide checks roles, then the policy function, for a user known to
 // exist.
-func (e *Engine) decide(ctx context.Context, user hostapi.Row, q CanQuery, via string) (Decision, error) {
+func (e *Engine) decide(ctx context.Context, user, key hostapi.Row, q CanQuery, via string) (Decision, error) {
 	role, err := e.byRole(ctx, user, q)
 	if err != nil {
 		return Decision{}, err
 	}
-	return e.judge(ctx, user, q, role, via), nil
+	return e.judge(ctx, user, key, q, role, via), nil
 }
 
 // byRole is the answer from roles alone.
@@ -155,7 +163,7 @@ func (e *Engine) canRoute(ctx context.Context, req Request) Response {
 	if !decodeBody(req, &body) || !validPermission(body.Action) || strings.Contains(body.Action, "*") || len(body.Resource) > maxResourceFields {
 		return errorResponse(400, "bad_request", "Send JSON with action, such as \"post:delete\", and optionally orgId and unitId.")
 	}
-	d, err := e.decide(ctx, user, CanQuery{UserID: rowString(session, "userId"), Action: body.Action, OrgID: body.OrgID, UnitID: body.UnitID, Resource: body.Resource}, "route")
+	d, err := e.decide(ctx, user, nil, CanQuery{UserID: rowString(session, "userId"), Action: body.Action, OrgID: body.OrgID, UnitID: body.UnitID, Resource: body.Resource}, "route")
 	if err != nil {
 		return e.storeError(err)
 	}
@@ -166,18 +174,31 @@ func (e *Engine) canRoute(ctx context.Context, req Request) Response {
 // roles have answered. "allow" and "deny" win over roles and are written
 // to the audit log with the policy's reason. A policy that fails or
 // answers something else denies: it fails closed.
-func (e *Engine) judge(ctx context.Context, user hostapi.Row, q CanQuery, role Decision, via string) Decision {
+//
+// user is nil for an organization's API key; key is nil unless an API key
+// is in use.
+func (e *Engine) judge(ctx context.Context, user, key hostapi.Row, q CanQuery, role Decision, via string) Decision {
 	p := e.host.Policies()
 	if p == nil {
 		return role
 	}
-	userID := rowString(user, "id")
-	v, err := p.Decide(ctx, hostapi.PolicyQuery{
-		User:   map[string]any{"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]},
+	pq := hostapi.PolicyQuery{
 		Action: q.Action, OrgID: q.OrgID, UnitID: q.UnitID, Resource: q.Resource,
 		AllowedByRole: role.Allowed, RoleReason: role.Reason, Via: via,
-	})
+	}
+	userID := rowString(user, "id")
+	if user != nil {
+		pq.User = map[string]any{"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}
+	}
 	meta := map[string]any{"action": q.Action, "orgId": q.OrgID, "unitId": q.UnitID, "allowedByRole": role.Allowed, "via": via}
+	if key != nil {
+		pq.APIKey = map[string]any{"id": key["id"], "name": key["name"], "orgId": nilIfEmpty(rowString(key, "orgId"))}
+		meta["apiKeyId"] = key["id"]
+		if userID == "" {
+			userID = rowString(key, "createdBy")
+		}
+	}
+	v, err := p.Decide(ctx, pq)
 	if err != nil {
 		e.host.Log("error", "the policy function failed, so the action is denied", map[string]any{"action": q.Action, "error": err.Error()})
 		meta["reason"] = "the policy function failed"

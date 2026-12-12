@@ -105,6 +105,11 @@ export interface KingsAuthConfig {
     policy?: (input: PolicyInput) => PolicyResult | Promise<PolicyResult>;
   };
   /**
+   * API keys for people and organizations, made with POST
+   * /api/auth/api-key/create and checked with auth.can({ apiKey }, ...).
+   */
+  apiKeys?: { enabled: boolean };
+  /**
    * Wallets: one per person, per chain, in this app, with the key split
    * three ways (the person's device, this app, a backup). Testnets only
    * for now. Loads wallet.wasm, separately from the main engine.
@@ -183,9 +188,11 @@ export interface KingsAuth {
    * app-wide role decides; with it, their roles in that organization (and
    * unitId, when given). Server-side only.
    */
-  can(user: string | { id: string }, action: string, resource?: Resource): Promise<boolean>;
+  can(who: Who, action: string, resource?: Resource): Promise<boolean>;
   /** Like can, with the reason. */
-  check(user: string | { id: string }, action: string, resource?: Resource): Promise<Decision>;
+  check(who: Who, action: string, resource?: Resource): Promise<Decision>;
+  /** What an API key is, or null when it is wrong, expired or revoked. Server-side only. */
+  verifyApiKey(key: string): Promise<ApiKeyInfo | null>;
   /**
    * Seals every wallet's app piece with the current KINGSAUTH_WALLET_KEY.
    * Run by `npx kingsauth rotate-wallet-key`. Server-side only.
@@ -202,7 +209,10 @@ export interface Resource {
 
 /** What your policy function is asked. */
 export interface PolicyInput {
-  user: { id: string; email: string; name: string; role: string | null };
+  /** Null for an organization's API key. */
+  user: { id: string; email: string; name: string; role: string | null } | null;
+  /** The API key in use, if any. */
+  apiKey?: { id: string; name: string; orgId: string | null };
   action: string;
   orgId?: string;
   unitId?: string;
@@ -216,6 +226,19 @@ export interface PolicyInput {
 
 /** Decide with { allow, reason }, or return nothing to let roles decide. */
 export type PolicyResult = { allow: boolean; reason?: string } | boolean | null | undefined | void;
+
+/** Who auth.can asks about: a user (or their id), or an API key. */
+export type Who = string | { id: string } | { apiKey: string };
+
+/** A live API key. A person's key has userId; an organization's has orgId. */
+export interface ApiKeyInfo {
+  id: string;
+  name: string;
+  userId?: string;
+  orgId?: string;
+  permissions: string[];
+  expiresAt: number | null;
+}
 
 /** auth.check's answer. */
 export interface Decision {
@@ -241,7 +264,8 @@ const socketAddresses = new WeakMap<Request, string>();
 async function runPolicy(policy: NonNullable<NonNullable<KingsAuthConfig["permissions"]>["policy"]>, json: string): Promise<string> {
   const q = JSON.parse(json);
   const input: PolicyInput = {
-    user: { id: q.user?.id, email: q.user?.email, name: q.user?.name ?? "", role: q.user?.role ?? null },
+    user: q.user ? { id: q.user.id, email: q.user.email, name: q.user.name ?? "", role: q.user.role ?? null } : null,
+    ...(q.apiKey ? { apiKey: q.apiKey } : {}),
     action: q.action, orgId: q.orgId || undefined, unitId: q.unitId || undefined, resource: q.resource ?? {},
     allowedByRole: !!q.allowedByRole, roleReason: q.roleReason ?? "", via: q.via,
   };
@@ -358,7 +382,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       admin: config.admin ?? {},
       retention: config.retention ?? {},
       organizations: config.organizations ?? {},
-      permissions: config.permissions ?? {},
+      permissions: { roles: config.permissions?.roles, creatorRole: config.permissions?.creatorRole },
+      apiKeys: config.apiKeys ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;
@@ -460,15 +485,22 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return JSON.parse(await (await walletReady()).rotate());
   }
 
-  async function check(user: string | { id: string }, action: string, resource: Resource = {}): Promise<Decision> {
+  async function check(who: Who, action: string, resource: Resource = {}): Promise<Decision> {
     const e = await ready();
     const { orgId, unitId, ...rest } = resource;
-    const userId = typeof user === "string" ? user : user?.id;
-    return JSON.parse(await e.can(JSON.stringify({ userId: userId ?? "", action, orgId, unitId, resource: rest })));
+    const asker = typeof who === "string" ? { userId: who }
+      : who && "apiKey" in who ? { apiKey: String(who.apiKey ?? "") || "-" }
+      : { userId: who?.id ?? "" };
+    return JSON.parse(await e.can(JSON.stringify({ ...asker, action, orgId, unitId, resource: rest })));
   }
-  const can = async (user: string | { id: string }, action: string, resource?: Resource) => (await check(user, action, resource)).allowed;
+  const can = async (who: Who, action: string, resource?: Resource) => (await check(who, action, resource)).allowed;
+  async function verifyApiKey(key: string): Promise<ApiKeyInfo | null> {
+    const e = await ready();
+    const info = JSON.parse(await e.verifyApiKey(String(key ?? "")));
+    return info ? { ...info, expiresAt: info.expiresAt ?? null } : null;
+  }
 
-  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, rotateWalletKey, options };
+  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, options };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and
   // from JSON; nothing is sent anywhere.

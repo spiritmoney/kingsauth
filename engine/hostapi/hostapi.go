@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.8.0"
+const Version = "0.9.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -174,8 +174,11 @@ type Policies interface {
 
 // PolicyQuery is what the policy function is asked.
 type PolicyQuery struct {
-	// User is the person acting: id, email, name, role.
-	User   map[string]any `json:"user"`
+	// User is the person acting: id, email, name, role. Nil for an
+	// organization's API key.
+	User map[string]any `json:"user"`
+	// APIKey is the key in use (id, name, orgId), or nil. Added in 0.9.0.
+	APIKey map[string]any `json:"apiKey,omitempty"`
 	Action string         `json:"action"`
 	OrgID  string         `json:"orgId,omitempty"`
 	UnitID string         `json:"unitId,omitempty"`

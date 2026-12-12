@@ -11,6 +11,7 @@ export interface EngineInstance {
   handle(requestJSON: string): Promise<string>;
   authorize(requestJSON: string): Promise<string>;
   can(queryJSON: string): Promise<string>;
+  verifyApiKey(key: string): Promise<string>;
   maintain(): Promise<string>;
 }
 

@@ -232,6 +232,23 @@ export const schema: Record<string, Model> = {
       createdAt: f("created_at", "timestamp"),
     },
   },
+  api_key: {
+    table: "api_key",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      orgId: f("org_id", "string"),
+      name: f("name", "string"),
+      prefix: f("prefix", "string"),
+      keyHash: f("key_hash", "string"),
+      permissions: f("permissions", "string"),
+      createdBy: f("created_by", "string"),
+      expiresAt: f("expires_at", "timestamp", true),
+      lastUsedAt: f("last_used_at", "timestamp", true),
+      revokedAt: f("revoked_at", "timestamp", true),
+      createdAt: f("created_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

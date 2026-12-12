@@ -6,7 +6,7 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 
 - `engine/` Go engine, compiled to WebAssembly. It does no I/O; everything goes through `hostapi.Host`.
   - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check, passkeys (WebAuthn; ES256 and RS256 signatures checked by the host through `hostapi.Signatures`, vectors in `engine/engine/testdata/signatures.json`), two-step verification and step-up, session lists, connecting accounts, admin API, retention and maintenance, `Authorize` for wallet routes. `docs_test.go` fails when a route or error code is missing from `docs/`.
-  - `engine/hostapi` the host contract, v0.8.0. Bump the version when the interface changes.
+  - `engine/hostapi` the host contract, v0.9.0. Bump the version when the interface changes.
   - `engine/wallet/evm` EVM transactions: Keccak-256, RLP, EIP-1559, EIP-55, signer recovery. Standard library only.
   - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23. `party.go` runs a protocol across two sides (server and client) through a message relay: keygen, sign, reshare. `SignTx` checks `tx.Sender()` before returning.
   - `engine/wallet/service` the server side of wallets: app share sealed with `KINGSAUTH_WALLET_KEY`, limits, transaction building over host HTTP, broadcast, recovery. `runs.go` keeps wallet steps in the store (`wallet_run`): sealed seed plus the client's messages, rebuilt anywhere by deterministic replay (`mpc.WithSeed`), one answer per step by a version check.

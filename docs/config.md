@@ -398,6 +398,35 @@ KingsAuth's own organization routes check these permissions:
 | `unit:create`, `unit:update`, `unit:delete` | Add, rename or move, and remove units |
 | `member:read`, `member:update`, `member:remove` | See members, change their roles, remove them |
 | `invitation:create`, `invitation:read`, `invitation:revoke` | Invite people, see invitations, cancel them |
+| `api-key:create`, `api-key:read`, `api-key:revoke` | Make, see and revoke the organization's [API keys](#api-keys) |
+
+## API keys
+
+API keys let scripts, other servers and partners call your API without a browser session. Turn them on, then people make keys with [the API key routes](routes.md#api-keys) from your settings screens:
+
+```js
+apiKeys: { enabled: true },
+```
+
+On your server, read the key from the request and ask about it like a user:
+
+```js
+const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+if (!(await auth.can({ apiKey: key }, "report:read", { orgId }))) {
+  return new Response("Not allowed", { status: 403 });
+}
+```
+
+- **A person's key** carries a list of permissions, and can do only what is on that list and what the person may still do. Take a role away and their keys lose it too; ban or delete the person and their keys stop.
+- **An organization's key** belongs to the organization, not to whoever made it, so it keeps working when people come and go. It can do what is on its list, inside that organization only. Whoever makes it must hold every permission they give it.
+- The list is a hard limit: not even your policy function can reach past it. Within it, your policy function is asked as usual, with `via: "api-key"` and the key's id, name and organization.
+- Keys look like `ka_7hq2mxpa_...`. KingsAuth shows the whole key once and stores only a keyed hash made with your app `secret`, so changing the secret stops every key. Lists show the first part (`ka_7hq2mxpa`) so people can tell their keys apart.
+- A key can expire (up to two years) and can be revoked at any time. When it was last used is noted, at most once a minute. Making and revoking keys is written to the audit log.
+- `auth.verifyApiKey(key)` tells you which key it is (`id`, `name`, `userId` or `orgId`, `permissions`), or `null`.
+
+## Wallets
+
+One wallet per person
 
 ## Wallets
 

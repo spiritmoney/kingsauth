@@ -30,7 +30,7 @@ A user in a response looks like this:
 Checks that KingsAuth is mounted.
 
 ```json
-200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.8.0" }
+200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.9.0" }
 ```
 
 ## Sessions
@@ -429,7 +429,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 
@@ -513,6 +513,32 @@ The organizations the caller belongs to, each with the caller's `memberships`.
 ### POST /org/invitation/accept
 
 `{ "token": "..." }`. The signed-in person's email must be the invited one (`403 invitation_email_mismatch`) and verified (`403 email_not_verified`). Works once. Answers `200 { "member": { ... } }`, or `409 already_member` when they already have a membership at that place.
+
+## API keys
+
+Needs `apiKeys.enabled` and a signed-in user. Your server checks keys with `auth.can({ apiKey }, action)`; see [config.md](config.md#api-keys). A key looks like this in answers; the key itself appears only once, when it is made:
+
+```json
+{ "id": "...", "name": "CI", "prefix": "ka_7hq2mxpa", "permissions": ["post:read"], "userId": "...", "orgId": null, "createdBy": "...", "expiresAt": null, "lastUsedAt": null, "revokedAt": null, "createdAt": 1767225600000 }
+```
+
+### POST /api-key/create
+
+`{ "name": "CI", "permissions": ["post:read"], "expiresInSeconds": 7776000, "orgId": "..." }`. Needs a fresh [step-up](#step-up). Leave out `orgId` for a key of your own, which can do what its permissions say and you still may. With `orgId`, the key belongs to the organization: it needs `api-key:create` there, and you must hold every permission you give it (`403 role_too_high`). `expiresInSeconds` is optional (up to two years; none means it does not expire). At most 50 keys per person or organization (`400 api_key_limit`).
+
+```json
+200 { "apiKey": { ... }, "key": "ka_7hq2mxpa_..." }
+```
+
+Show `key` once and tell the person to keep it safe. KingsAuth stores only a keyed hash and cannot show it again.
+
+### GET /api-key/list
+
+`?orgId=...` lists an organization's keys (needs `api-key:read`); without it, your own. Newest first, revoked ones included.
+
+### POST /api-key/revoke
+
+`{ "id": "..." }`. Your own key, or an organization's with `api-key:revoke`. It stops working at once. Answers `200 { "status": "revoked" }`, or `404 api_key_not_found`.
 
 ## Wallets
 

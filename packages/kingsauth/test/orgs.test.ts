@@ -146,3 +146,55 @@ test("a policy function can allow or deny anything, and is audited", async () =>
   const audit = await db.findMany("audit_event", { where: { type: "policy.deny" }, limit: 10 });
   assert.ok(audit.some((a: any) => JSON.stringify(a.metadata).includes("frozen")));
 });
+
+async function apiKeys(database: StoreAdapter) {
+  const auth = kingsAuth({
+    baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database,
+    emailAndPassword: { enabled: true }, password: { breachCheck: false },
+    email: { mailer: { send: async () => {} } },
+    organizations: { enabled: true }, apiKeys: { enabled: true }, maintenance: false,
+    permissions: { roles: { owner: ["*"], editor: ["post:*"] } },
+  });
+  const res = await auth.handler(new Request(origin + "/api/auth/sign-up/email", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: "ed@example.com", password: "a long passphrase" }),
+  }));
+  const user = (await res.json()).user;
+  const cookie = res.headers.getSetCookie()[0].split(";")[0];
+  const post = async (path: string, body: object) => (await auth.handler(new Request(origin + "/api/auth" + path, {
+    method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(body),
+  }))).json();
+  await auth.setRole(user.id, "editor");
+  const mine = await post("/api-key/create", { name: "CI", permissions: ["post:read"], expiresInSeconds: 3600 });
+  assert.match(mine.key, /^ka_[a-z2-9]{8}_/);
+  assert.equal(await auth.can({ apiKey: mine.key }, "post:read"), true);
+  assert.equal(await auth.can({ apiKey: mine.key }, "post:delete"), false);
+  assert.equal(await auth.can({ apiKey: "" }, "post:read"), false);
+  const info = await auth.verifyApiKey(mine.key);
+  assert.equal(info?.userId, user.id);
+  assert.equal(typeof info?.expiresAt, "number");
+
+  const org = (await post("/org/create", { name: "Choir" })).organization;
+  const orgKey = await post("/api-key/create", { name: "Sync", orgId: org.id, permissions: ["report:read"] });
+  assert.equal(await auth.can({ apiKey: orgKey.key }, "report:read"), true);
+  assert.equal((await auth.verifyApiKey(orgKey.key))?.orgId, org.id);
+  assert.equal((await post("/api-key/revoke", { id: orgKey.apiKey.id })).status, "revoked");
+  assert.equal(await auth.can({ apiKey: orgKey.key }, "report:read"), false);
+  assert.equal(await auth.verifyApiKey(orgKey.key), null);
+}
+
+test("API keys, memory store", () => apiKeys(memoryAdapter()));
+
+test("API keys, Postgres", { skip: skipWithoutPostgres }, async () => {
+  const db = await freshDatabase();
+  const pool = new pg.Pool({ connectionString: db.url });
+  try {
+    await apiKeys(pgAdapter(pool));
+    const { rows } = await pool.query(`SELECT prefix, key_hash, revoked_at FROM "api_key" ORDER BY created_at`);
+    assert.equal(rows.length, 2);
+    assert.ok(rows[1].revoked_at instanceof Date);
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
+});

@@ -151,7 +151,7 @@ func (e *Engine) needPerms(ctx context.Context, c *orgCall, action, unitID strin
 		role.Reason = "not allowed by role in the organization"
 	}
 	q := CanQuery{UserID: c.userID, Action: action, OrgID: rowString(c.org, "id"), UnitID: unitID, Resource: resource}
-	if e.judge(ctx, c.user, q, role, "route").Allowed {
+	if e.judge(ctx, c.user, nil, q, role, "route").Allowed {
 		return nil
 	}
 	r := orgForbidden()
@@ -429,7 +429,7 @@ func (e *Engine) deleteOrg(ctx context.Context, req Request) Response {
 // removeOrgData deletes an organization and everything that hangs off it.
 func (e *Engine) removeOrgData(ctx context.Context, orgID string) error {
 	store := e.host.Store()
-	for _, model := range []string{"org_invitation", "org_member", "org_unit"} {
+	for _, model := range []string{"api_key", "org_invitation", "org_member", "org_unit"} {
 		if err := store.Delete(ctx, model, hostapi.Where{"orgId": orgID}); err != nil {
 			return err
 		}

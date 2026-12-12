@@ -83,7 +83,7 @@ func (h *fakeHost) Policies() hostapi.Policies {
 	}
 	return h.policy
 }
-func (h *fakeHost) Now() time.Time                 { return h.now }
+func (h *fakeHost) Now() time.Time { return h.now }
 func (h *fakeHost) Log(level, msg string, _ map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

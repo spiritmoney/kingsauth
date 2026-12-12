@@ -22,12 +22,13 @@ var builtinActions = []string{
 	"unit:create", "unit:update", "unit:delete",
 	"member:read", "member:update", "member:remove",
 	"invitation:create", "invitation:read", "invitation:revoke",
+	"api-key:create", "api-key:read", "api-key:revoke",
 }
 
 // defaultRoles are used when auth.ts names none.
 var defaultRoles = map[string][]string{
 	"owner":  {"*"},
-	"admin":  {"org:read", "org:update", "unit:*", "member:*", "invitation:*"},
+	"admin":  {"org:read", "org:update", "unit:*", "member:*", "invitation:*", "api-key:*"},
 	"member": {"org:read", "member:read"},
 }
 

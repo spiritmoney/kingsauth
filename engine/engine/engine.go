@@ -53,6 +53,7 @@ type Config struct {
 
 	Organizations OrganizationsConfig `json:"organizations"`
 	Permissions   PermissionsConfig   `json:"permissions"`
+	APIKeys       APIKeysConfig       `json:"apiKeys"`
 }
 
 type EmailVerificationConfig struct {
@@ -251,6 +252,11 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	}
 	if e.cfg.Organizations.Enabled {
 		if r, ok := e.orgRoute(ctx, req, method, route, u.Query()); ok {
+			return r
+		}
+	}
+	if e.cfg.APIKeys.Enabled {
+		if r, ok := e.apiKeyRoute(ctx, req, method, route, u.Query()); ok {
 			return r
 		}
 	}

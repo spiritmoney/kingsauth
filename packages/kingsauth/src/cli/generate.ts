@@ -25,6 +25,7 @@ const relations: Record<string, { field: string; to: string }[]> = {
   org_unit: [{ field: "orgId", to: "organization" }],
   org_member: [{ field: "orgId", to: "organization" }, { field: "userId", to: "user" }],
   org_invitation: [{ field: "orgId", to: "organization" }],
+  api_key: [{ field: "userId", to: "user" }],
 };
 const uniques: Record<string, string[][]> = {
   user: [["email"]],
@@ -40,6 +41,7 @@ const uniques: Record<string, string[][]> = {
   organization: [["slug"]],
   org_member: [["orgId", "userId", "unitId"]],
   org_invitation: [["tokenHash"]],
+  api_key: [["keyHash"]],
 };
 const indexes: Record<string, { name: string; fields: string[] }[]> = {
   account: [{ name: "account_user_id_idx", fields: ["userId"] }],
@@ -56,6 +58,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   org_unit: [{ name: "org_unit_org_id_idx", fields: ["orgId"] }],
   org_member: [{ name: "org_member_user_id_idx", fields: ["userId"] }],
   org_invitation: [{ name: "org_invitation_org_id_idx", fields: ["orgId"] }, { name: "org_invitation_expires_at_idx", fields: ["expiresAt"] }],
+  api_key: [{ name: "api_key_user_id_idx", fields: ["userId"] }, { name: "api_key_org_id_idx", fields: ["orgId"] }],
 };
 const defaults: Record<string, Record<string, string>> = {
   user: { name: "''", emailVerified: "false", createdAt: "now()", updatedAt: "now()", lastActiveAt: "now()" },
@@ -75,6 +78,7 @@ const defaults: Record<string, Record<string, string>> = {
   org_unit: { createdAt: "now()", updatedAt: "now()" },
   org_member: { unitId: "''", createdAt: "now()", updatedAt: "now()" },
   org_invitation: { unitId: "''", createdAt: "now()" },
+  api_key: { orgId: "''", createdAt: "now()" },
 };
 
 const pascal = (s: string) => s.replace(/(^|_)([a-z])/g, (_, __, c: string) => c.toUpperCase());

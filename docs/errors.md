@@ -53,7 +53,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
 | `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
 
-## Organization errors
+## Organization and API key errors
 
 | Code | Status | What happened | What to do |
 | --- | --- | --- | --- |
@@ -71,6 +71,9 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `unit_not_empty` | 409 | The unit has units under it. | Move or delete them first. |
 | `invalid_parent` | 400 | A unit cannot move under itself or one of its own units. | Pick another place. |
 | `invitation_email_mismatch` | 403 | The signed-in person's email is not the invited one. | Sign in with the invited address. |
+| `invalid_permissions` | 400 | An API key's permissions are missing, more than 100, or not written as `resource:action`, `resource:*` or `*`. | Fix the list. |
+| `api_key_limit` | 400 | The person or organization already has 50 keys. | Revoke keys no longer used. |
+| `api_key_not_found` | 404 | No key with this id that the caller can see. | Check the id. |
 | `already_member` | 409 | The person already has a membership at that place. | Change their role instead. |
 
 ## Wallet errors
