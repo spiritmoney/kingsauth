@@ -66,7 +66,7 @@ Things to check:
 | `engine/wallet/service/sessions.go` | Creating a session (step-up, limits, expiry, gas float counted against the daily limit), sealing the key with `KINGSAUTH_WALLET_KEY`, sending with it (asset, daily limit, on-chain allowance left), revoking, and deleting expired keys |
 | `engine/wallet/service/seal.go` | Sealing and rotation; session keys use their own purpose label |
 
-Things to check: the key never leaves the server unsealed and is never logged; an expired or revoked key cannot sign (the sealed key is deleted); the key's gas float is the only native coin it holds. Expiry and revoking happen on the server, by deleting the sealed key: the delegate and its allowance stay in the Safe, held by a key nobody has any more, and what is left of the gas float stays at the key's address.
+Things to check: the key never leaves the server unsealed and is never logged; an expired or revoked key cannot sign (the sealed key is deleted); the key's gas float is the only native coin it holds. Ended keys are queued for removal from the account (`engine/wallet/service/removal.go`): the next operation the device signs carries `removeDelegate(delegate, true)` for each, and `CheckUserOp` and `CheckRemovalOp` accept those calls and no others. Expiry and revoking happen on the server, by deleting the sealed key: the delegate and its allowance stay in the Safe, held by a key nobody has any more, and what is left of the gas float stays at the key's address.
 
 ### 5. Bundler and paymaster
 
@@ -99,7 +99,7 @@ Please try to break each of these.
 
 ## What we already know
 
-- **Session keys are held by the developer's server.** Within its allowance and expiry, a compromised server can spend with a session key. That is the trade the person accepts when they create one; the limit is enforced on chain, but the expiry is not: the AllowanceModule has no expiry of its own, so a key copied from the server before it was deleted keeps its allowance until the person removes the delegate (no route for that yet).
+- **Session keys are held by the developer's server.** Within its allowance and expiry, a compromised server can spend with a session key. That is the trade the person accepts when they create one; the limit is enforced on chain, but the expiry is not: the AllowanceModule has no expiry of its own, so a key copied from the server before it was deleted keeps its allowance until the delegate is removed, which the next operation the person's device signs does (or `removeOnChain` at once).
 - **Bundlers and paymasters can refuse or delay.** A paymaster that refuses sponsorship stops sends that rely on it. A token-fee paymaster can always take up to `maxFee` per operation.
 - **Fork run not done here.** Tests ran on a local chain with the real runtime code. The run against Base Sepolia's own state needs an RPC (`engine/wallet/scripts/fork-test.sh`).
 - **Pre-audit library.** Phase 2's notes on the key-splitting library still apply.

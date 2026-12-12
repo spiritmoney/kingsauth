@@ -368,7 +368,13 @@ func opCost(op *safe.UserOp) *big.Int {
 
 // sendFromAccount is POST /wallet/send for a wallet with a smart account.
 func (s *Service) sendFromAccount(ctx context.Context, c evm.Chain, w hostapi.Row, pr *Principal, r *resolved, app *mpc.Share) Response {
-	op, fee, resp := s.buildUserOp(ctx, c, w, []safe.Call{{To: r.call.To, Value: r.call.Value, Data: r.call.Data}})
+	// Session keys that ended leave a delegate on the account. The next
+	// operation the device signs takes them off, in the same operation.
+	removed, removeCalls, err := s.queuedRemovals(ctx, c, w)
+	if err != nil {
+		return s.storeError(err)
+	}
+	op, fee, resp := s.buildUserOp(ctx, c, w, append(removeCalls, safe.Call{To: r.call.To, Value: r.call.Value, Data: r.call.Data}))
 	if resp != nil {
 		return *resp
 	}
@@ -404,13 +410,13 @@ func (s *Service) sendFromAccount(ctx context.Context, c evm.Chain, w hostapi.Ro
 	}
 	runID, resp := s.beginRun(ctx, pr, "send", c.Key, rowString(w, "id"), plan, nil, op, txID, func(cx context.Context) (*mpc.Run, error) {
 		return mpc.StartSign(cx, plan, app)
-	}, "")
+	}, "", withRemovals(removed))
 	if resp != nil {
 		s.setTxStatus(ctx, txID, "failed", "")
 		return *resp
 	}
 	return jsonResponse(200, map[string]any{
-		"runId": runID, "plan": plan, "userOp": op.ToJSON(), "intent": r.intent, "transactionId": txID,
+		"runId": runID, "plan": plan, "userOp": op.ToJSON(), "intent": r.intent, "transactionId": txID, "removals": removalDelegates(removed),
 		"account": map[string]any{"kind": "safe", "address": from, "owner": rowString(w, "address"), "deployed": op.Factory == nil},
 		"maxFee":  maxFeeText(op, fee), "fee": fee, "sponsored": op.Paymaster != nil && fee == nil,
 	})
@@ -495,9 +501,14 @@ func (s *Service) finishUserOp(ctx context.Context, req Request, pr *Principal, 
 	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
 		"chain": p.chain, "account": rowString(w, "accountAddress"), "userOpHash": opHash, "deployed": op.Factory != nil, "ip": req.IP,
 	})
+	s.markRemovalsSent(ctx, p.state.Removals, p.txID)
 	if id := p.state.SessionID; id != "" {
-		if _, err := s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": id, "status": "pending"}, hostapi.Row{"status": "active", "updatedAt": millis(s.host.Now())}); err != nil {
+		if got, err := s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": id, "status": "pending"}, hostapi.Row{"status": "active", "updatedAt": millis(s.host.Now())}); err != nil {
 			s.host.Log("error", "could not turn a session key on", map[string]any{"error": err.Error()})
+		} else if got == nil {
+			// The session ended while its setup was being signed: the
+			// delegate is on the account now, so it must come off.
+			_, _ = s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": id, "removal": "none"}, hostapi.Row{"removal": "queued"})
 		}
 		s.audit(ctx, pr.UserID, "wallet.session.created", map[string]any{"chain": p.chain, "session": id, "ip": req.IP})
 	}
@@ -513,12 +524,52 @@ func (s *Service) finishUserOp(ctx context.Context, req Request, pr *Principal, 
 // fee, when the server says fees are paid in a token, must be what the
 // person is shown: the operation then first approves the paymaster for
 // exactly that much of that token, and nothing else.
-func CheckUserOp(intent Intent, chainID uint64, owner string, j safe.JSON, fee *FeeApproval) (string, error) {
+//
+// removals are the session keys the server says the operation takes off the
+// account first. The operation may carry those calls and no others, and
+// each is checked to be exactly removeDelegate(delegate, true) on the
+// chain's AllowanceModule: it can only take power away.
+func CheckUserOp(intent Intent, chainID uint64, owner string, j safe.JSON, fee *FeeApproval, removals ...string) (string, error) {
 	call, err := intent.Call()
 	if err != nil {
 		return "", err
 	}
-	return checkOp(chainID, owner, j, fee, []safe.Call{{To: call.To, Value: call.Value, Data: call.Data}})
+	pre, err := removalCallsFor(chainID, removals)
+	if err != nil {
+		return "", err
+	}
+	return checkOp(chainID, owner, j, fee, append(pre, safe.Call{To: call.To, Value: call.Value, Data: call.Data}))
+}
+
+// CheckRemovalOp is what the client runs before signing an operation that
+// only removes ended session keys from the account.
+func CheckRemovalOp(chainID uint64, owner string, j safe.JSON, fee *FeeApproval, removals []string) (string, error) {
+	pre, err := removalCallsFor(chainID, removals)
+	if err != nil || len(pre) == 0 {
+		return "", errMismatch
+	}
+	return checkOp(chainID, owner, j, fee, pre)
+}
+
+func removalCallsFor(chainID uint64, delegates []string) ([]safe.Call, error) {
+	if len(delegates) == 0 {
+		return nil, nil
+	}
+	module, ok := safe.AllowanceModules[chainID]
+	if !ok || len(delegates) > maxRemovals {
+		return nil, errMismatch
+	}
+	calls := make([]safe.Call, 0, len(delegates)+1)
+	seen := map[[20]byte]bool{}
+	for _, d := range delegates {
+		a, err := evm.ParseAddress(d)
+		if err != nil || seen[a] {
+			return nil, errMismatch
+		}
+		seen[a] = true
+		calls = append(calls, safe.RemoveDelegateCall(module, a))
+	}
+	return calls, nil
 }
 
 // checkOp checks an operation makes exactly one of the given sets of

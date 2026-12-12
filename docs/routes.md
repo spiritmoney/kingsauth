@@ -600,7 +600,7 @@ For a [smart account](wallets.md#smart-accounts), `tx` is replaced by `userOp` (
 
 ### POST /wallet/session/create
 
-Pro, smart accounts, a chain with `sessionKeys` on. `{ "chain": "ethereum-sepolia", "limit": "0.05", "token": "USDC", "resetMinutes": 0, "seconds": 3600 }`; leave `token` out for the native coin. Needs a fresh [step-up](#step-up) (`reasons: ["session_key"]`). The limit may not be above the asset's daily limit; `seconds` is between 60 and `maxSeconds` (default a day). Makes the session key and starts signing its setup operation, as `/wallet/send` does for a smart account:
+Pro, smart accounts, a chain with `sessionKeys` on. `{ "chain": "ethereum-sepolia", "limit": "0.05", "token": "USDC", "resetMinutes": 0, "seconds": 3600 }`; leave `token` out for the native coin. Leave `limit` out for the small allowance: the asset's `perTransactionLimit`. Needs a fresh [step-up](#step-up) (`reasons: ["session_key"]`). The limit may not be above the asset's daily limit; `seconds` is between 60 and `maxSeconds` (default a day). Makes the session key and starts signing its setup operation, as `/wallet/send` does for a smart account:
 
 ```json
 200 { "runId": "...", "transactionId": "...", "plan": { "op": "sign", ... }, "userOp": { ... }, "maxFee": "0.0004", "fee": null, "sponsored": false,
@@ -616,11 +616,15 @@ Finish it with `POST /wallet/send/finish`; the session is then `active`. `403 se
 
 ### POST /wallet/session/revoke
 
-`{ "sessionId": "..." }`. Deletes the session key at once. `200 { "status": "revoked" }`.
+`{ "sessionId": "..." }`. Deletes the session key at once. `200 { "status": "revoked" }`. The key's delegate stays on the person's account until the device removes it: see [POST /wallet/session/remove](#post-walletsessionremove).
+
+### POST /wallet/session/remove
+
+`{ "chain": "ethereum-sepolia", "sessionId": "..." }`; leave `sessionId` out for every ended session key still on the account (at most 5 at a time). An active session named here is revoked first. Answers like `/wallet/send` for a smart account, with `"removals": ["0x..."]` (the delegates the operation takes off): the device checks the operation does exactly that and nothing else, signs, and the run is finished with `POST /wallet/send/finish`. `400 nothing_to_remove`, `400 sessions_not_enabled`, `400 account_required`, and the errors of `/wallet/send`. You do not have to call it: `POST /wallet/send` for a smart account carries the same removals, listed in its `removals`, in the next operation the device signs.
 
 ### GET /wallet/sessions?chain=...
 
-`{ "sessions": [{ "id", "chain", "delegate", "token", "limit", "resetMinutes", "status", "expiresAt", "createdAt" }] }`, newest first. `status` is `pending`, `active`, `expired` or `revoked`.
+`{ "sessions": [{ "id", "chain", "delegate", "token", "limit", "resetMinutes", "status", "removal", "expiresAt", "createdAt" }] }`, newest first. `status` is `pending`, `active`, `expired` or `revoked`. `removal` is `none`, `queued` (ended, delegate still on the account), `sent` (in an operation with your bundler) or `done`.
 
 ### POST /wallet/recover
 

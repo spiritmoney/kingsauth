@@ -188,6 +188,8 @@ export const schema: Record<string, Model> = {
       resetMinutes: f("reset_minutes", "integer"),
       sealedKey: f("sealed_key", "string", true),
       status: f("status", "string"),
+      removal: f("removal", "string"),
+      removalTx: f("removal_tx", "string", true),
       expiresAt: f("expires_at", "timestamp"),
       createdAt: f("created_at", "timestamp"),
       updatedAt: f("updated_at", "timestamp"),

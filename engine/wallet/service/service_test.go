@@ -399,7 +399,11 @@ func (c *caller) sendAny(device *mpc.Share, body map[string]any) (int, map[strin
 			b, _ = json.Marshal(out["fee"])
 			_ = json.Unmarshal(b, &fee)
 		}
-		digest, err = CheckUserOp(in, chainOf(body), evm.ChecksumAddress(device.Address()), uj, fee)
+		var removals []string
+		for _, r := range out["removals"].([]any) {
+			removals = append(removals, r.(string))
+		}
+		digest, err = CheckUserOp(in, chainOf(body), evm.ChecksumAddress(device.Address()), uj, fee, removals...)
 	} else {
 		var tj TxJSON
 		b, _ = json.Marshal(out["tx"])

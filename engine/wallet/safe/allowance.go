@@ -23,6 +23,7 @@ var (
 	fnEnableModule    = evm.MustFunction("enableModule(address)")
 	fnIsModuleEnabled = evm.MustFunction("isModuleEnabled(address)")
 	fnAddDelegate     = evm.MustFunction("addDelegate(address)")
+	fnRemoveDelegate  = evm.MustFunction("removeDelegate(address,bool)")
 	fnSetAllowance    = evm.MustFunction("setAllowance(address,address,uint96,uint16,uint32)")
 	fnAllowanceXfer   = evm.MustFunction("executeAllowanceTransfer(address,address,address,uint96,address,uint96,address,bytes)")
 	fnTokenAllowance  = evm.MustFunction("getTokenAllowance(address,address,address)")
@@ -67,6 +68,14 @@ func SessionCalls(account, module [20]byte, enable bool, a Allowance, gasFloat *
 		calls = append(calls, Call{To: a.Delegate, Value: gasFloat})
 	}
 	return calls
+}
+
+// RemoveDelegateCall is the account's call that takes a session key off the
+// module, with all its allowances: after it the key can send nothing,
+// whoever holds it.
+func RemoveDelegateCall(module, delegate [20]byte) Call {
+	d, _ := evm.EncodeCall(fnRemoveDelegate, []json.RawMessage{evm.AddressWord(delegate), json.RawMessage("true")})
+	return Call{To: module, Value: new(big.Int), Data: d}
 }
 
 // AllowanceTransfer is the delegate's own call that sends from the

@@ -115,7 +115,14 @@ func TestSessionKeys(t *testing.T) {
 	if status != 200 || out["hash"] == nil {
 		t.Fatalf("session send: %d %v %v", status, out, h.logs)
 	}
-	if got := new(big.Int).Sub(chain.Balance(mustAddr(bob)), bobBefore); got.Cmp(eth("0.02")) != 0 {
+	var got *big.Int
+	for i := 0; i < 50; i++ { // the chain may be a moment behind under load
+		if got = new(big.Int).Sub(chain.Balance(mustAddr(bob)), bobBefore); got.Cmp(eth("0.02")) == 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got.Cmp(eth("0.02")) != 0 {
 		t.Fatalf("bob got %s", got)
 	}
 	if status, out := c.do("POST", "/wallet/session/send", map[string]any{"sessionId": id, "to": bob, "value": "0.04"}); status != 403 || errCode(out) != "session_limit_reached" || out["remaining"] != "0.03" {
@@ -301,5 +308,157 @@ func TestProConfig(t *testing.T) {
 	ft.Paymaster = &PaymasterConfig{URL: "https://pm.example.com", FeeToken: "DAI", MaxFee: "1"}
 	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", Chains: map[string]ChainConfig{"base-sepolia": ft}}, &testHost{}); err == nil {
 		t.Error("a fee token off the list was accepted")
+	}
+}
+
+// allowanceLeft reads what a delegate may still send, natively.
+func allowanceLeft(t *testing.T, chain *anviltest.Chain, account, delegate [20]byte) *big.Int {
+	t.Helper()
+	out, err := chain.EthCall(safe.AllowanceModules[11155111], safe.TokenAllowanceCall(account, delegate, [20]byte{}))
+	if err != nil || len(out) < 64 {
+		t.Fatalf("getTokenAllowance: %v", err)
+	}
+	return new(big.Int).Sub(new(big.Int).SetBytes(out[:32]), new(big.Int).SetBytes(out[32:64]))
+}
+
+// An ended session key leaves its delegate on the account. The next
+// operation the device signs takes it off, and wallet.session.remove does
+// it at once.
+func TestSessionRemovalOnChain(t *testing.T) {
+	s, h, chain, _ := proService(t, 11155111, "ethereum-sepolia", func(cc *ChainConfig) {
+		cc.SessionKeys = &SessionKeysConfig{Enabled: true}
+	})
+	c := &caller{t: t, s: s, p: Principal{UserID: "u1", SessionID: "s1", StepUpFresh: true}}
+	owner, device, _ := c.createWallet("ethereum-sepolia")
+	account := safe.Address(mustAddr(owner))
+	chain.SetBalance(account, eth("1"))
+
+	setup := func(limit string) (string, [20]byte) {
+		t.Helper()
+		_, out := c.do("POST", "/wallet/session/create", map[string]any{"chain": "ethereum-sepolia", "limit": limit})
+		var req SessionRequest
+		b, _ := json.Marshal(out["session"].(map[string]any)["request"])
+		_ = json.Unmarshal(b, &req)
+		if status, res := c.signOp(device, out, func(j safe.JSON, fee *FeeApproval) (string, error) {
+			return CheckSessionOp(req, 11155111, owner, j, fee)
+		}); status != 200 {
+			t.Fatalf("setup: %d %v", status, res)
+		}
+		return out["session"].(map[string]any)["id"].(string), mustAddr(req.Delegate)
+	}
+	listed := func(id string) map[string]any {
+		_, out := c.do("GET", "/wallet/sessions?chain=ethereum-sepolia", nil)
+		for _, x := range out["sessions"].([]any) {
+			if x.(map[string]any)["id"] == id {
+				return x.(map[string]any)
+			}
+		}
+		t.Fatal("session not listed")
+		return nil
+	}
+
+	// 1. Revoked: the delegate stays on chain until the next operation.
+	id1, d1 := setup("0.05")
+	if got := allowanceLeft(t, chain, account, d1); got.Cmp(eth("0.05")) != 0 {
+		t.Fatalf("allowance %s", got)
+	}
+	c.do("POST", "/wallet/session/revoke", map[string]any{"sessionId": id1})
+	if r := listed(id1)["removal"]; r != "queued" {
+		t.Fatalf("removal after revoke: %v", r)
+	}
+	if got := allowanceLeft(t, chain, account, d1); got.Sign() == 0 {
+		t.Fatal("the allowance went away without an operation")
+	}
+
+	// A server that slips in another removal is caught by the device.
+	status, out := c.do("POST", "/wallet/send", map[string]any{"chain": "ethereum-sepolia", "to": bob, "value": "0.01"})
+	if status != 200 || len(out["removals"].([]any)) != 1 || out["removals"].([]any)[0] != evm.ChecksumAddress(d1) {
+		t.Fatalf("send: %d %v", status, out)
+	}
+	var uj safe.JSON
+	b, _ := json.Marshal(out["userOp"])
+	_ = json.Unmarshal(b, &uj)
+	in := Intent{Kind: "native", To: bob, Value: "0.01"}
+	if _, err := CheckUserOp(in, 11155111, owner, uj, nil); err == nil {
+		t.Fatal("an operation with an unannounced removal passed")
+	}
+	if _, err := CheckUserOp(in, 11155111, owner, uj, nil, evm.ChecksumAddress(mustAddr(bob))); err == nil {
+		t.Fatal("an operation passed with the wrong delegate named")
+	}
+	if _, err := CheckUserOp(in, 11155111, owner, uj, nil, evm.ChecksumAddress(d1)); err != nil {
+		t.Fatal(err)
+	}
+	c.do("POST", "/wallet/cancel", map[string]any{"runId": out["runId"]})
+
+	// The next send takes it off, and sends.
+	bobBefore := chain.Balance(mustAddr(bob))
+	if status, out := c.sendAny(device, map[string]any{"chain": "ethereum-sepolia", "to": bob, "value": "0.01"}); status != 200 {
+		t.Fatalf("send with removal: %d %v %v", status, out, h.logs)
+	}
+	if got := new(big.Int).Sub(chain.Balance(mustAddr(bob)), bobBefore); got.Cmp(eth("0.01")) != 0 {
+		t.Fatalf("bob got %s", got)
+	}
+	if got := allowanceLeft(t, chain, account, d1); got.Sign() != 0 {
+		t.Fatalf("the delegate still has %s", got)
+	}
+	_, out = c.do("GET", "/wallet/transactions?chain=ethereum-sepolia", nil)
+	if r := listed(id1)["removal"]; r != "done" {
+		t.Fatalf("removal after the send: %v", r)
+	}
+	// A later send carries no removal.
+	if status, out := c.sendAny(device, map[string]any{"chain": "ethereum-sepolia", "to": bob, "value": "0.001"}); status != 200 {
+		t.Fatalf("second send: %d %v", status, out)
+	}
+
+	// 2. wallet.session.remove: an active session is revoked and removed.
+	id2, d2 := setup("0.03")
+	status, out = c.do("POST", "/wallet/session/remove", map[string]any{"chain": "ethereum-sepolia", "sessionId": id2})
+	if status != 200 {
+		t.Fatalf("remove: %d %v", status, out)
+	}
+	var uj2 safe.JSON
+	b, _ = json.Marshal(out["userOp"])
+	_ = json.Unmarshal(b, &uj2)
+	if _, err := CheckRemovalOp(11155111, owner, uj2, nil, []string{evm.ChecksumAddress(mustAddr(bob))}); err == nil {
+		t.Fatal("a removal of another address passed")
+	}
+	if status, out := c.signOp(device, out, func(j safe.JSON, fee *FeeApproval) (string, error) {
+		return CheckRemovalOp(11155111, owner, j, fee, []string{evm.ChecksumAddress(d2)})
+	}); status != 200 {
+		t.Fatalf("remove finish: %d %v", status, out)
+	}
+	if got := allowanceLeft(t, chain, account, d2); got.Sign() != 0 {
+		t.Fatalf("the second delegate still has %s", got)
+	}
+	if r := listed(id2); r["status"] != "revoked" {
+		t.Fatalf("session: %v", r)
+	}
+	if status, out := c.do("POST", "/wallet/session/remove", map[string]any{"chain": "ethereum-sepolia"}); status != 400 || errCode(out) != "nothing_to_remove" {
+		t.Fatalf("nothing left: %d %v", status, out)
+	}
+
+	// 3. An expired session is queued by the sweep as well.
+	id3, _ := setup("0.02")
+	h.advance(25 * time.Hour)
+	if r := listed(id3); r["status"] != "expired" || r["removal"] != "queued" {
+		t.Fatalf("expired: %v", r)
+	}
+}
+
+// Without a limit a session key gets the small allowance: what one send
+// may be without a step-up.
+func TestSessionDefaultAllowanceIsSmall(t *testing.T) {
+	s, _, chain, _ := proService(t, 11155111, "ethereum-sepolia", func(cc *ChainConfig) {
+		cc.SessionKeys = &SessionKeysConfig{Enabled: true}
+	})
+	c := &caller{t: t, s: s, p: Principal{UserID: "u1", SessionID: "s1", StepUpFresh: true}}
+	owner, _, _ := c.createWallet("ethereum-sepolia")
+	chain.SetBalance(safe.Address(mustAddr(owner)), eth("1"))
+	status, out := c.do("POST", "/wallet/session/create", map[string]any{"chain": "ethereum-sepolia"})
+	if status != 200 {
+		t.Fatalf("create: %d %v", status, out)
+	}
+	if got := out["session"].(map[string]any)["request"].(map[string]any)["limit"]; got != "0.1" {
+		t.Fatalf("default limit %v", got)
 	}
 }

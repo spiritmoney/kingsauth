@@ -270,6 +270,8 @@ func (s *Service) Handle(ctx context.Context, req Request) (resp Response) {
 		return s.sessionCreate(ctx, req, p)
 	case method == "POST" && route == "/wallet/session/send":
 		return s.sessionSend(ctx, req, p)
+	case method == "POST" && route == "/wallet/session/remove":
+		return s.sessionRemove(ctx, req, p)
 	case method == "POST" && route == "/wallet/session/revoke":
 		return s.sessionRevoke(ctx, req, p)
 	case method == "GET" && route == "/wallet/sessions":

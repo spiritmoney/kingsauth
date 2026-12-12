@@ -77,6 +77,9 @@ type runState struct {
 	// never begins.
 	Bind string   `json:"bind"`
 	Out  []string `json:"out"`
+	// Removals are the ids of ended session keys whose removal from the
+	// account this operation carries.
+	Removals []string `json:"removals,omitempty"`
 }
 
 // errReplay marks a run whose stored history does not hold together:
@@ -188,7 +191,7 @@ type starter func(ctx context.Context) (*mpc.Run, error)
 
 // beginRun starts a new run and records it. It answers wallet_busy when
 // the user already has a run on this chain.
-func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, walletID string, plan mpc.Plan, tx *evm.Tx, op *safe.UserOp, txID string, start starter, sessionID string) (string, *Response) {
+func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, walletID string, plan mpc.Plan, tx *evm.Tx, op *safe.UserOp, txID string, start starter, sessionID string, opts ...func(*runState)) (string, *Response) {
 	seed, err := s.host.RandomBytes(32)
 	if err != nil {
 		return "", ptr(s.internal(err))
@@ -204,6 +207,9 @@ func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, wall
 	}
 	p := &pending{id: id, kind: kind, userID: pr.UserID, sessionID: pr.SessionID, chain: chain, txID: txID,
 		state: runState{Plan: plan, Seed: seed, Bind: seedBind(derived), WalletID: walletID, In: []json.RawMessage{}, InHash: []string{}, Out: []string{}, SessionID: sessionID}}
+	for _, o := range opts {
+		o(&p.state)
+	}
 	if tx != nil {
 		j := TxToJSON(tx)
 		p.state.Tx = &j

@@ -76,7 +76,7 @@ const defaults: Record<string, Record<string, string>> = {
   wallet: { account: "'eoa'", createdAt: "now()", updatedAt: "now()" },
   wallet_tx: { kind: "'native'", createdAt: "now()", updatedAt: "now()" },
   wallet_run: { createdAt: "now()" },
-  wallet_session: { asset: "''", resetMinutes: "0", createdAt: "now()", updatedAt: "now()" },
+  wallet_session: { asset: "''", resetMinutes: "0", removal: "'none'", createdAt: "now()", updatedAt: "now()" },
   organization: { createdAt: "now()", updatedAt: "now()" },
   org_unit: { createdAt: "now()", updatedAt: "now()" },
   org_member: { unitId: "''", createdAt: "now()", updatedAt: "now()" },

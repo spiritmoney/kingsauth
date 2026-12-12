@@ -75,11 +75,10 @@ Phase 1 gate: the agent half passed in 58 seconds. The person half has not been 
 4. A testnet run with a real bundler and a real ERC-7677 paymaster, and a funded smart account.
 5. Check the AllowanceModule's deployed code on Ethereum Sepolia against our build from Safe's source (Safe publishes no hash for it).
 6. Hand `docs/phase-2/audit-scope.md` and `docs/phase-3/audit-scope.md` to the external auditors. Point them at the tss-lib randomness change. Mainnets wait for the audit.
-7. Decide whether ending a session key also removes its delegate on chain (the AllowanceModule has no expiry of its own). See the threat model.
-8. Decide where the backup party runs during wallet creation and recovery. What is left of the window is in the threat model. Wait for the auditors' view.
-9. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
-10. Wallets that facilitate Espees transactions, through the same chain table, once the Espees network's testnet is available.
-11. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer small hand-written code over large standard packages.
+7. Decide where the backup party runs during wallet creation and recovery. What is left of the window is in the threat model. Wait for the auditors' view.
+8. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
+9. Wallets that facilitate Espees transactions, through the same chain table, once the Espees network's testnet is available.
+10. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer small hand-written code over large standard packages.
 
 ## Writing rules for docs and user-facing text
 

@@ -16,10 +16,14 @@
 //	txSigningHash(txJSON) -> { digest } | { error }
 //	checkTx(intentJSON, chainId, txJSON) -> { digest } | { error }: the
 //	  transaction makes exactly the call the intent asks for
-//	checkUserOp(intentJSON, chainId, owner, userOpJSON, feeJSON?) ->
+//	checkUserOp(intentJSON, chainId, owner, userOpJSON, feeJSON?, removalsJSON?) ->
 //	  { digest } | { error }: the smart account operation comes from the
 //	  owner's own Safe and makes exactly the call the intent asks for,
-//	  after approving exactly the token fee shown, if any
+//	  after approving exactly the token fee shown, if any, and after taking
+//	  off exactly the ended session keys named in removals, if any
+//	checkRemovalOp(chainId, owner, userOpJSON, removalsJSON, feeJSON?) ->
+//	  { digest } | { error }: the operation only takes those ended session
+//	  keys off the account
 //	checkSessionOp(sessionJSON, chainId, owner, userOpJSON, feeJSON?) ->
 //	  { digest } | { error }: the operation sets up exactly this session key
 //	chains() -> [{ key, name, id, symbol, testnet, explorer, smartAccounts }]
@@ -63,6 +67,7 @@ func main() {
 		"checkTx":        js.FuncOf(checkTx),
 		"checkUserOp":    js.FuncOf(checkUserOp),
 		"checkSessionOp": js.FuncOf(checkSessionOp),
+		"checkRemovalOp": js.FuncOf(checkRemovalOp),
 		"chains":         js.FuncOf(chains),
 		"parseUnits":     js.FuncOf(parseUnits),
 		"formatUnits":    js.FuncOf(formatUnits),
@@ -364,11 +369,48 @@ func checkUserOp(_ js.Value, args []js.Value) any {
 	if err != nil {
 		return fail(err)
 	}
-	d, err := service.CheckUserOp(in, uint64(args[1].Float()), args[2].String(), op, fee)
+	removals, err := removalsArg(args, 5)
+	if err != nil {
+		return fail(err)
+	}
+	d, err := service.CheckUserOp(in, uint64(args[1].Float()), args[2].String(), op, fee, removals...)
 	if err != nil {
 		return fail(err)
 	}
 	return js.ValueOf(map[string]any{"digest": d})
+}
+
+func checkRemovalOp(_ js.Value, args []js.Value) any {
+	if len(args) < 4 {
+		return fail(errors.New("checkRemovalOp(chainId, owner, userOpJSON, removalsJSON) needs four arguments"))
+	}
+	var op safe.JSON
+	if err := json.Unmarshal([]byte(args[2].String()), &op); err != nil {
+		return fail(err)
+	}
+	removals, err := removalsArg(args, 3)
+	if err != nil {
+		return fail(err)
+	}
+	fee, err := feeArg(args, 4)
+	if err != nil {
+		return fail(err)
+	}
+	d, err := service.CheckRemovalOp(uint64(args[0].Float()), args[1].String(), op, fee, removals)
+	if err != nil {
+		return fail(err)
+	}
+	return js.ValueOf(map[string]any{"digest": d})
+}
+
+// removalsArg reads an optional JSON array of delegate addresses.
+func removalsArg(args []js.Value, i int) ([]string, error) {
+	if len(args) <= i || args[i].Type() != js.TypeString || args[i].String() == "" || args[i].String() == "null" {
+		return nil, nil
+	}
+	var out []string
+	err := json.Unmarshal([]byte(args[i].String()), &out)
+	return out, err
 }
 
 // feeArg reads an optional FeeApproval argument ("" or "null" for none).

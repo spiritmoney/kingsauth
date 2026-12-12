@@ -149,7 +149,7 @@ Added in Phase 3. Smart accounts are Safe accounts owned by the split key and ru
 | A dishonest or broken bundler | It can refuse or delay, but not change a signed operation. It is checked to serve the right chain and EntryPoint, and gas estimates are capped (5,000,000 per field) | Built and tested |
 | A dishonest paymaster | The developer's own service. It can refuse sponsorship. With fees in tokens, the operation approves exactly `maxFee` of one token to the paymaster it names, and the device checks that | Built and tested with stand-in services |
 | A stolen session key | Session keys are made on the server, sealed with `KINGSAUTH_WALLET_KEY`, and deleted when the session expires or is revoked. The spending limit is on chain, in the AllowanceModule, so even the server cannot exceed it | Built and tested |
-| A session key copied before it was deleted | The AllowanceModule has no expiry of its own: a copied key keeps its allowance (renewed every `resetMinutes` if set) until the delegate is removed from the Safe, which needs the person's signature and has no route yet | Open |
+| A session key copied before it was deleted | The AllowanceModule has no expiry of its own: a copied key keeps its allowance (renewed every `resetMinutes` if set) until the delegate is removed from the Safe. When a session ends, its removal is queued and goes into the next operation the person's device signs (or `wallet.session.removeOnChain()` at once). The device checks the calls are exactly `removeDelegate` on the module. Until then the on-chain allowance is the bound, and allowances default to the small per-transaction amount | Built and tested; a window remains until the person's next operation |
 | A compromised developer server with live session keys | It can spend within each session's limit until the session ends; it still cannot sign anything else without the device | By design |
 
 ## The engine file
@@ -164,6 +164,5 @@ Added in Phase 3. Smart accounts are Safe accounts owned by the split key and ru
 
 - Whether to bind sessions to a device key now that passkeys ship.
 - Where the backup party should run during wallet creation and recovery (see "What is left of the two-piece window").
-- Whether ending a session key should also remove its delegate on chain, at the cost of one more operation the person signs.
 
 Settled since the first revision: rate limits are kept in the app's database (Phase 1), app shares are sealed with a separate wallet key the developer supplies (Phase 2), and that key can be rotated without losing app shares (Phase 3).

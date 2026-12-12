@@ -111,6 +111,7 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `session_revoked` | 403 | The session key was revoked; its key is deleted. | Start a new one. |
 | `session_not_allowed` | 403 | The session key is for another asset, or the send is a contract call. | Send the session's asset, or use the device. |
 | `session_limit_reached` | 403 | This would go over the session key's on-chain limit. `remaining` says how much is left. | Send less, wait for the reset, or start a new one. |
+| `nothing_to_remove` | 400 | No ended session key is waiting to be taken off this account. | Nothing to do. |
 | `session_out_of_gas` | 400 | The session key has used up its gas float. | Start a new session key. |
 | `account_unavailable` | 503 | The chain does not have the Safe contracts at their published addresses with their published code, so no smart account is deployed there. It is logged. | Check that `rpcUrl` points at the chain you meant. |
 | `signature_mismatch` | 500 | The signature did not recover to the wallet's address, so nothing was sent. It is logged. | Try again; report it if it repeats. |

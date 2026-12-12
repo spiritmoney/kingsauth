@@ -485,4 +485,22 @@ test("wallets: session keys (Pro) send without the device, within their limit", 
   await phone.wallet.session.revoke({ sessionId: made.session.id });
   await assert.rejects(phone.wallet.session.send({ sessionId: made.session.id, to: bob, value: "0.01" }),
     (e: KingsAuthError) => e.code === "session_revoked");
+
+  // The revoked key's delegate is still on the account: the device takes it
+  // off, and refuses an operation that does anything else.
+  const [ended] = (await phone.wallet.session.list({ chain: "ethereum-sepolia" })).sessions;
+  assert.equal(ended.removal, "queued");
+  const tricked = device(auth, cookie, (path, body) => {
+    if (path.endsWith("/wallet/session/remove") && body.removals) body.removals = [bob];
+    return body;
+  });
+  await assert.rejects(tricked.wallet.session.removeOnChain({ chain: "ethereum-sepolia" }), (e: KingsAuthError) => e.code === "transaction_mismatch");
+  let shown: any;
+  const removed = await phone.wallet.session.removeOnChain({ chain: "ethereum-sepolia", confirm: (r) => { shown = r; return true; } });
+  assert.deepEqual(removed.removed, [made.session.delegate]);
+  assert.deepEqual(shown.delegates, [made.session.delegate]);
+  assert.equal(ops.length, 2);
+  const [after] = (await phone.wallet.session.list({ chain: "ethereum-sepolia" })).sessions;
+  assert.equal(after.removal, "sent");
+  await assert.rejects(phone.wallet.session.removeOnChain({ chain: "ethereum-sepolia" }), (e: KingsAuthError) => e.code === "nothing_to_remove");
 });

@@ -164,15 +164,21 @@ func (s *Service) sessionCreate(ctx context.Context, req Request, pr *Principal)
 	}
 
 	// The asset and its limit: within the daily limit for that asset.
+	// Without a limit, a session key gets the small allowance: the same as
+	// one send may be without a step-up.
 	sreq := SessionRequest{Limit: body.Limit, ResetMinutes: body.ResetMinutes}
-	daily, dec, asset := s.daily, decimals, ""
+	daily, dec, asset, perTx := s.daily, decimals, "", s.perTx
 	if body.Token != "" {
 		t := s.assets[body.Chain].tokens[body.Token]
 		if t == nil {
 			return errorResponse(403, "token_not_allowed", "This token is not in wallets.chains."+body.Chain+".tokens.")
 		}
 		sreq.Token = &TokenRef{Symbol: t.Symbol, Address: evm.ChecksumAddress(t.Address), Decimals: t.Decimals}
-		daily, dec, asset = t.daily, t.Decimals, strings.ToLower(evm.ChecksumAddress(t.Address))
+		daily, dec, asset, perTx = t.daily, t.Decimals, strings.ToLower(evm.ChecksumAddress(t.Address)), t.perTx
+	}
+	if body.Limit == "" {
+		body.Limit = FormatAmount(perTx, dec)
+		sreq.Limit = body.Limit
 	}
 	limitAmt, err := ParseAmount(body.Limit, dec)
 	if err != nil || limitAmt.Sign() <= 0 || limitAmt.Cmp(safe.MaxAllowance) > 0 {
@@ -271,7 +277,7 @@ func (s *Service) sessionCreate(ctx context.Context, req Request, pr *Principal)
 	if _, err := s.host.Store().Create(ctx, sessionModel, hostapi.Row{
 		"id": id, "walletId": w["id"], "userId": pr.UserID, "chain": body.Chain, "delegate": strings.ToLower(sreq.Delegate),
 		"asset": asset, "limitAmount": limitAmt.String(), "resetMinutes": float64(body.ResetMinutes),
-		"sealedKey": sealed, "status": "pending", "expiresAt": millis(expires), "createdAt": millis(now), "updatedAt": millis(now),
+		"sealedKey": sealed, "status": "pending", "removal": "none", "expiresAt": millis(expires), "createdAt": millis(now), "updatedAt": millis(now),
 	}); err != nil {
 		return s.storeError(err)
 	}
@@ -336,20 +342,27 @@ func (s *Service) session(ctx context.Context, id string, pr *Principal) (hostap
 
 // endSession deletes the sealed key: nobody can sign with it again.
 func (s *Service) endSession(ctx context.Context, row hostapi.Row, status string) {
-	if _, err := s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": row["id"]}, hostapi.Row{
-		"status": status, "sealedKey": nil, "updatedAt": millis(s.host.Now()),
-	}); err != nil {
+	upd := hostapi.Row{"status": status, "sealedKey": nil, "updatedAt": millis(s.host.Now())}
+	// A key that was on the account leaves its delegate and allowance
+	// there: queue it for removal (see removal.go).
+	if rowString(row, "status") == "active" {
+		upd["removal"] = "queued"
+	}
+	if _, err := s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": row["id"]}, upd); err != nil {
 		s.host.Log("error", "could not end a session key", map[string]any{"error": err.Error()})
 		return
 	}
 	row["status"], row["sealedKey"] = status, nil
+	if r, ok := upd["removal"]; ok {
+		row["removal"] = r
+	}
 }
 
 func sessionJSON(row hostapi.Row) map[string]any {
 	return map[string]any{
 		"id": row["id"], "chain": row["chain"], "delegate": evm.ChecksumAddress(mustAddr(rowString(row, "delegate"))),
 		"asset": row["asset"], "limit": row["limitAmount"], "resetMinutes": row["resetMinutes"],
-		"status": row["status"], "expiresAt": row["expiresAt"], "createdAt": row["createdAt"],
+		"status": row["status"], "removal": rowStringOr(row, "removal", "none"), "expiresAt": row["expiresAt"], "createdAt": row["createdAt"],
 	}
 }
 
@@ -365,6 +378,7 @@ func (s *Service) sessionList(ctx context.Context, pr *Principal, chain string) 
 		if rowString(r, "status") == "active" && !now.Before(rowTime(r, "expiresAt")) {
 			s.endSession(ctx, r, "expired")
 		}
+		s.syncRemoval(ctx, r)
 		j := sessionJSON(r)
 		if a := rowString(r, "asset"); a != "" {
 			if t := s.assets[chain].tokenByAddress(a); t != nil {

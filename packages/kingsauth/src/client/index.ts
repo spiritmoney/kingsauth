@@ -117,6 +117,20 @@ export interface SessionPreview {
 export interface SessionInfo {
   id: string; chain: string; delegate: string; token?: string; limit: string; resetMinutes: number;
   status: "pending" | "active" | "expired" | "revoked"; expiresAt: number; createdAt: number;
+  /**
+   * Where taking the key off the account stands. An ended key's delegate
+   * stays on the account ("queued") until an operation this device signs
+   * removes it: the next send does, or wallet.session.removeOnChain().
+   */
+  removal?: "none" | "queued" | "sent" | "done";
+}
+
+/** What wallet.session.removeOnChain() shows before the device signs. */
+export interface SessionRemovalPreview {
+  chain: string;
+  /** The session keys' addresses that come off the account. */
+  delegates: string[];
+  maxFee: string;
 }
 
 interface FeeApproval { token: { symbol: string; address: string; decimals: number }; amount: string; spender: string }
@@ -156,7 +170,8 @@ interface Party {
   shareInfo(share: string): { party: string; address: string } | { error: string };
   txSigningHash(tx: string): { digest: string } | { error: string };
   checkTx(intent: string, chainId: number, tx: string): { digest: string } | { error: string };
-  checkUserOp(intent: string, chainId: number, owner: string, userOp: string, fee?: string): { digest: string } | { error: string };
+  checkUserOp(intent: string, chainId: number, owner: string, userOp: string, fee?: string, removals?: string): { digest: string } | { error: string };
+  checkRemovalOp(chainId: number, owner: string, userOp: string, removals: string, fee?: string): { digest: string } | { error: string };
   checkSessionOp(session: string, chainId: number, owner: string, userOp: string, fee?: string): { digest: string } | { error: string };
   chains(): { key: string; id: number; symbol: string; testnet: boolean }[];
   parseUnits(v: string): string;
@@ -362,12 +377,12 @@ export function createClient(options: ClientOptions = {}) {
   // what this device asked for (in wallet.wasm), shows it, signs, finishes.
   async function signSend(chain: string, body: object, intent: Intent, confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>): Promise<SendResult> {
     const p = await wasm();
-    const start = await request<{ runId: string; plan: Plan; tx?: TxJSON; userOp?: UserOpJSON; fee?: FeeApproval | null; sponsored?: boolean }>("POST", "/wallet/send", body);
+    const start = await request<{ runId: string; plan: Plan; tx?: TxJSON; userOp?: UserOpJSON; fee?: FeeApproval | null; sponsored?: boolean; removals?: string[] }>("POST", "/wallet/send", body);
     const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
     const { plan, tx, userOp } = start;
     const c = p.chains().find((x) => x.key === chain);
     const checked = !c || plan.op !== "sign" ? { error: "no chain" }
-      : userOp ? p.checkUserOp(JSON.stringify(intent), c.id, plan.address ?? "", JSON.stringify(userOp), start.fee ? JSON.stringify(start.fee) : "")
+      : userOp ? p.checkUserOp(JSON.stringify(intent), c.id, plan.address ?? "", JSON.stringify(userOp), start.fee ? JSON.stringify(start.fee) : "", start.removals?.length ? JSON.stringify(start.removals) : "")
       : tx ? p.checkTx(JSON.stringify(intent), c.id, JSON.stringify(tx))
       : { error: "nothing to sign" };
     if ("error" in checked || checked.digest !== plan.digest) {
@@ -461,10 +476,53 @@ export function createClient(options: ClientOptions = {}) {
    */
   const session = {
     /** Sets a session key up. Needs a fresh step-up; the device signs once. */
-    create: ({ chain, token, limit, resetMinutes = 0, seconds, confirm }: {
-      chain: string; token?: string; limit: string; resetMinutes?: number; seconds?: number;
+    create: async ({ chain, token, limit, resetMinutes = 0, seconds, confirm }: {
+      chain: string; token?: string; limit?: string; resetMinutes?: number; seconds?: number;
       confirm?: (s: SessionPreview) => boolean | Promise<boolean>;
-    }) => signSession(chain, { chain, token, limit, resetMinutes, seconds }, confirm),
+    }) => {
+      // Without a limit the key gets the small allowance: what one send
+      // may be without a step-up.
+      if (!limit) {
+        limit = token ? (await chainInfo(chain)).tokens.find((t) => t.symbol === token)?.perTransactionLimit
+          : (await request<{ limits: { perTransaction: string } }>("GET", "/wallets")).limits.perTransaction;
+        if (!limit) throw new KingsAuthError("token_not_allowed", `${token} is not turned on for this chain.`);
+      }
+      return signSession(chain, { chain, token, limit, resetMinutes, seconds }, confirm);
+    },
+
+    /**
+     * Takes ended session keys off the account now, instead of with the
+     * next send. Name one session (even an active one, which is revoked
+     * first) or leave it out for every ended one. The device signs a
+     * single operation that can only remove delegates.
+     */
+    async removeOnChain({ chain, sessionId, confirm }: {
+      chain: string; sessionId?: string; confirm?: (r: SessionRemovalPreview) => boolean | Promise<boolean>;
+    }): Promise<{ userOpHash?: string; removed: string[] }> {
+      const p = await wasm();
+      const start = await request<{ runId: string; plan: Plan; userOp: UserOpJSON; fee?: FeeApproval | null; removals: string[]; maxFee: string }>(
+        "POST", "/wallet/session/remove", { chain, sessionId });
+      const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
+      const c = p.chains().find((x) => x.key === chain);
+      const checked = !c || start.plan.op !== "sign" ? { error: "no chain" }
+        : p.checkRemovalOp(c.id, start.plan.address ?? "", JSON.stringify(start.userOp), JSON.stringify(start.removals), start.fee ? JSON.stringify(start.fee) : "");
+      if ("error" in checked || checked.digest !== start.plan.digest) {
+        await cancel();
+        throw new KingsAuthError("transaction_mismatch", "The server's operation does not do only what was asked, so nothing was signed.");
+      }
+      if (confirm && !(await confirm({ chain, delegates: start.removals, maxFee: start.maxFee }))) {
+        await cancel();
+        throw new KingsAuthError("cancelled", "The removal was cancelled.");
+      }
+      const device = await store().get(shareKey(chain, start.plan.address!));
+      if (!device) {
+        await cancel();
+        throw new KingsAuthError("device_share_missing", "This device does not hold this wallet's key piece. Recover the wallet on this device first.");
+      }
+      await run(start.plan, { shares: [device] }, start.runId);
+      const done = await request<{ userOpHash?: string }>("POST", "/wallet/send/finish", { runId: start.runId });
+      return { userOpHash: done.userOpHash, removed: start.removals };
+    },
 
     /** Sends with a session key. No device needed. */
     send: (body: { sessionId: string; to: string; value?: string; token?: string; amount?: string }) =>
