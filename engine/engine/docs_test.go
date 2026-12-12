@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -51,6 +52,64 @@ func TestDocsCoverEveryRouteAndErrorCode(t *testing.T) {
 	for _, c := range codes {
 		if !strings.Contains(errorsDoc, "`"+c[1]+"`") {
 			t.Errorf("docs/errors.md does not list %s", c[1])
+		}
+	}
+}
+
+// Permissions are only as good as people's understanding of them: every
+// built-in permission, every option of organizations, permissions and API
+// keys, and every audit event type must be in the docs.
+func TestDocsCoverPermissions(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("..", "..", "docs", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	configDoc, routesDoc, llms := read("config.md"), read("routes.md"), read("llms.txt")
+
+	for _, a := range builtinActions {
+		if !strings.Contains(configDoc, "`"+a+"`") {
+			t.Errorf("docs/config.md does not explain the permission %s", a)
+		}
+	}
+	for role := range defaultRoles {
+		if !strings.Contains(configDoc, "`"+role+"`") {
+			t.Errorf("docs/config.md does not name the built-in role %s", role)
+		}
+	}
+	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}} {
+		ty := reflect.TypeOf(v)
+		for i := 0; i < ty.NumField(); i++ {
+			tag := strings.Split(ty.Field(i).Tag.Get("json"), ",")[0]
+			if !strings.Contains(configDoc, "`"+tag+"`") {
+				t.Errorf("docs/config.md does not explain %s.%s", ty.Name(), tag)
+			}
+		}
+	}
+	for _, opt := range []string{"organizations", "permissions", "apiKeys", "auth.can", "auth.verifyApiKey", "policy"} {
+		if !strings.Contains(llms, opt) {
+			t.Errorf("docs/llms.txt does not mention %s", opt)
+		}
+	}
+
+	sources, _ := filepath.Glob("*.go")
+	var src strings.Builder
+	for _, f := range sources {
+		if !strings.HasSuffix(f, "_test.go") {
+			b, _ := os.ReadFile(f)
+			src.Write(b)
+		}
+	}
+	types := regexp.MustCompile(`e\.audit\(ctx, [^,]+, "([a-z_-]+\.[a-z_.-]*[a-z])"`).FindAllStringSubmatch(src.String(), -1)
+	types = append(types, []string{"", "policy.allow"}, []string{"", "policy.deny"})
+	if len(types) < 20 {
+		t.Fatalf("found only %d audit event types; the pattern needs updating", len(types))
+	}
+	for _, ty := range types {
+		if !strings.Contains(routesDoc, "`"+ty[1]+"`") {
+			t.Errorf("docs/routes.md does not list the audit event type %s", ty[1])
 		}
 	}
 }
