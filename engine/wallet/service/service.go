@@ -52,6 +52,9 @@ type Config struct {
 	// ConfirmNewRecipients asks for a fresh step-up before the first send
 	// to an address. Defaults to true.
 	ConfirmNewRecipients *bool `json:"confirmNewRecipients"`
+	// Plan "pro" turns on the Pro features: paymasters, fees in tokens and
+	// session keys.
+	Plan string `json:"plan"`
 }
 
 type ChainConfig struct {
@@ -63,6 +66,9 @@ type ChainConfig struct {
 	// BundlerURL is the developer's ERC-4337 bundler for this chain,
 	// needed with account "safe".
 	BundlerURL string `json:"bundlerUrl"`
+	// Paymaster and SessionKeys are Pro features (pro.go, sessions.go).
+	Paymaster   *PaymasterConfig   `json:"paymaster"`
+	SessionKeys *SessionKeysConfig `json:"sessionKeys"`
 	// Tokens the app allows, by symbol.
 	Tokens map[string]TokenConfig `json:"tokens"`
 	// Contracts the app allows calls to, by name.
@@ -181,6 +187,9 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 			return nil, err
 		}
 		s.assets[key] = a
+		if err := proChain(key, c, cc, cfg.Plan, a); err != nil {
+			return nil, err
+		}
 	}
 	var err error
 	if s.perTx, err = limit(cfg.PerTransactionLimit, "0.1"); err != nil {
@@ -257,6 +266,14 @@ func (s *Service) Handle(ctx context.Context, req Request) (resp Response) {
 		return s.send(ctx, req, p)
 	case method == "POST" && route == "/wallet/send/finish":
 		return s.sendFinish(ctx, req, p)
+	case method == "POST" && route == "/wallet/session/create":
+		return s.sessionCreate(ctx, req, p)
+	case method == "POST" && route == "/wallet/session/send":
+		return s.sessionSend(ctx, req, p)
+	case method == "POST" && route == "/wallet/session/revoke":
+		return s.sessionRevoke(ctx, req, p)
+	case method == "GET" && route == "/wallet/sessions":
+		return s.sessionList(ctx, p, u.Query().Get("chain"))
 	case method == "POST" && route == "/wallet/recover":
 		return s.recoverStart(ctx, req, p)
 	case method == "POST" && route == "/wallet/recover/finish":
@@ -580,7 +597,7 @@ func (s *Service) create(ctx context.Context, req Request, pr *Principal) Respon
 	plan := mpc.Plan{Op: mpc.OpKeygen, Base: base}
 	id, resp := s.beginRun(ctx, pr, "create", body.Chain, "", plan, nil, nil, "", func(c context.Context) (*mpc.Run, error) {
 		return mpc.StartKeygen(c, plan, mpc.App)
-	})
+	}, "")
 	if resp != nil {
 		return *resp
 	}
@@ -764,7 +781,7 @@ func (s *Service) recoverStart(ctx context.Context, req Request, pr *Principal) 
 	plan := mpc.Plan{Op: mpc.OpReshare, Base: base, Signers: []string{"app", "backup"}, Address: rowString(w, "address")}
 	id, resp := s.beginRun(ctx, pr, "recover", body.Chain, rowString(w, "id"), plan, nil, nil, "", func(c context.Context) (*mpc.Run, error) {
 		return mpc.StartReshare(c, plan, []*mpc.Share{app}, mpc.App)
-	})
+	}, "")
 	if resp != nil {
 		return *resp
 	}

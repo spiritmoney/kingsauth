@@ -148,3 +148,51 @@ func TestJSONRoundTrip(t *testing.T) {
 		t.Fatal("the operation changed on the way through JSON")
 	}
 }
+
+func TestSessionKeyThroughAllowanceModule(t *testing.T) {
+	c := anviltest.StartAs(t, 11155111)
+	module := safe.AllowanceModules[11155111]
+	key, owner := newOwner(t)
+	account := safe.Address(owner)
+	c.SetBalance(account, new(big.Int).Mul(big.NewInt(1e18), big.NewInt(1)))
+	_, delegate := newOwner(t)
+	limit := big.NewInt(5e16) // 0.05
+	float := big.NewInt(1e16)
+
+	// One operation deploys the account and sets the session key up.
+	calls := safe.SessionCalls(account, module, true, safe.Allowance{Delegate: delegate, Amount: limit}, float)
+	op := newOp(owner, 0, calls, true)
+	op.CallGasLimit = big.NewInt(600_000)
+	sign(key, op, c.ID)
+	if _, ok := c.SendOps(op); !ok {
+		t.Fatal("the session setup failed")
+	}
+	if got, _ := c.EthCall(account, safe.IsModuleEnabledCall(module)); len(got) != 32 || got[31] != 1 {
+		t.Fatal("the module is not on")
+	}
+	if c.Balance(delegate).Cmp(float) != 0 {
+		t.Fatalf("delegate float %s", c.Balance(delegate))
+	}
+
+	to, _ := evm.ParseAddress("0x00000000000000000000000000000000000bEEF3")
+	var native [20]byte
+	if !c.SendAs(delegate, module, safe.AllowanceTransfer(account, native, to, delegate, big.NewInt(2e16))) {
+		t.Fatal("a send within the allowance failed")
+	}
+	if c.Balance(to).Cmp(big.NewInt(2e16)) != 0 {
+		t.Fatalf("recipient has %s", c.Balance(to))
+	}
+	if c.SendAs(delegate, module, safe.AllowanceTransfer(account, native, to, delegate, big.NewInt(4e16))) {
+		t.Fatal("a send over the allowance went through")
+	}
+	// Anyone else is refused, even naming the delegate.
+	_, stranger := newOwner(t)
+	c.SetBalance(stranger, big.NewInt(1e17))
+	if c.SendAs(stranger, module, safe.AllowanceTransfer(account, native, to, delegate, big.NewInt(1e15))) {
+		t.Fatal("a stranger sent with the delegate's allowance")
+	}
+	out, _ := c.EthCall(module, safe.TokenAllowanceCall(account, delegate, native))
+	if spent := new(big.Int).SetBytes(out[32:64]); spent.Cmp(big.NewInt(2e16)) != 0 {
+		t.Fatalf("spent %s", spent)
+	}
+}

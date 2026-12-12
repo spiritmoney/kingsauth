@@ -162,7 +162,7 @@ func (s *Service) send(ctx context.Context, req Request, pr *Principal) Response
 	}
 	runID, resp := s.beginRun(ctx, pr, "send", body.Chain, rowString(w, "id"), plan, tx, nil, txID, func(c context.Context) (*mpc.Run, error) {
 		return mpc.StartSign(c, plan, app)
-	})
+	}, "")
 	if resp != nil {
 		s.setTxStatus(ctx, txID, "failed", "")
 		return *resp

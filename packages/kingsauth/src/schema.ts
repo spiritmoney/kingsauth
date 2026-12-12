@@ -175,6 +175,24 @@ export const schema: Record<string, Model> = {
       updatedAt: f("updated_at", "timestamp"),
     },
   },
+  wallet_session: {
+    table: "wallet_session",
+    fields: {
+      id: f("id", "string"),
+      walletId: f("wallet_id", "string"),
+      userId: f("user_id", "string"),
+      chain: f("chain", "string"),
+      delegate: f("delegate", "string"),
+      asset: f("asset", "string"),
+      limitAmount: f("limit_amount", "string"),
+      resetMinutes: f("reset_minutes", "integer"),
+      sealedKey: f("sealed_key", "string", true),
+      status: f("status", "string"),
+      expiresAt: f("expires_at", "timestamp"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
   wallet_run: {
     table: "wallet_run",
     fields: {

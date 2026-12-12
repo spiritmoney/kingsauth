@@ -443,6 +443,9 @@ wallets: {
 | `chains` | none | The chains to turn on, by key, each with your own `rpcUrl`, and the `tokens` and `contracts` wallets may use there ([wallets.md](wallets.md#tokens-and-contracts)). Testnets only. |
 | `chains.<key>.account` | `"eoa"` | `"safe"` gives new wallets on this chain a Safe smart account owned by the split key ([wallets.md](wallets.md#smart-accounts)). |
 | `chains.<key>.bundlerUrl` | none | Your ERC-4337 bundler for this chain (EntryPoint v0.7). Needed with `account: "safe"`; refused without it. |
+| `plan` | none | `"pro"` turns on the [Pro features](wallets.md#pro-features) below. |
+| `chains.<key>.paymaster` | none | Pro. `{ url, context?, feeToken?, maxFee? }`: your ERC-7677 paymaster service pays the fees, or with `feeToken` (a listed token) and `maxFee` (its units) fees are paid in that token. Smart accounts only. |
+| `chains.<key>.sessionKeys` | none | Pro. `{ enabled: true, maxSeconds?, gasFloat? }`: session keys, where Safe's AllowanceModule is deployed (Ethereum Sepolia among the testnets). `maxSeconds` default 7 days, at most 30; `gasFloat` default `"0.002"`. |
 | `walletKey` | `process.env.KINGSAUTH_WALLET_KEY` | Seals your server's piece of each key. At least 32 characters, different from `secret`. Required. Back it up: without it, your server's pieces cannot be opened. |
 | `walletKeyPrevious` | `process.env.KINGSAUTH_WALLET_KEY_PREVIOUS` | Only while changing the wallet key: the old key (or several, comma separated). It opens pieces sealed before the change; new seals use `walletKey`. See [wallets.md](wallets.md#changing-the-wallet-key). |
 | `perTransactionLimit` | `"0.1"` | Sending more than this, in native units, needs a fresh step-up. |

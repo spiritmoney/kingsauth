@@ -198,7 +198,7 @@ func (e *Engine) deleteInactive(ctx context.Context) (int, error) {
 // them. Audit events are kept (until retention removes them).
 func (e *Engine) deleteUser(ctx context.Context, userID string) error {
 	store := e.host.Store()
-	for _, m := range []string{"session", "account", "passkey", "two_factor", "backup_code", "account_reset", "wallet_tx", "wallet"} {
+	for _, m := range []string{"session", "account", "passkey", "two_factor", "backup_code", "account_reset", "wallet_session", "wallet_tx", "wallet"} {
 		if err := store.Delete(ctx, m, hostapi.Where{"userId": userID}); err != nil {
 			return err
 		}

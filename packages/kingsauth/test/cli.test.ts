@@ -69,7 +69,7 @@ export const auth = kingsAuth({ baseURL: "http://localhost:3000", secret: "s".re
     });
     const r = await run(dir, "rotate-wallet-key", "--json");
     assert.equal(r.code, 0, r.text);
-    assert.deepEqual(JSON.parse(r.text.split("\n").pop()!), { wallets: 0, resealed: 0, current: 0, failed: 0 });
+    assert.deepEqual(JSON.parse(r.text.split("\n").pop()!), { wallets: 0, sessions: 0, resealed: 0, current: 0, failed: 0 });
     const none = await run(app({ "package.json": pkg() }), "rotate-wallet-key");
     assert.equal(none.code, 2);
   });

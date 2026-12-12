@@ -111,6 +111,50 @@ chains: {
 
 The `account` setting applies to wallets made from then on. A wallet made as `"eoa"` stays one.
 
+### Pro features
+
+Three features for smart accounts are part of the Pro plan. Turn them on with `plan: "pro"` in `wallets`:
+
+```js
+wallets: {
+  plan: "pro",
+  chains: {
+    "base-sepolia": {
+      rpcUrl, account: "safe", bundlerUrl,
+      paymaster: { url: process.env.PAYMASTER_URL, context: { sponsorshipPolicyId: "..." } },
+    },
+    "ethereum-sepolia": {
+      rpcUrl, account: "safe", bundlerUrl,
+      tokens: { USDC: { address: "0x...", decimals: 6, dailyLimit: "100" } },
+      paymaster: { url: process.env.PAYMASTER_URL, feeToken: "USDC", maxFee: "2" },
+      sessionKeys: { enabled: true, maxSeconds: 604800, gasFloat: "0.002" },
+    },
+  },
+},
+```
+
+**Your paymaster pays the fees.** With `paymaster`, KingsAuth asks your own ERC-7677 paymaster service for its data (`pm_getPaymasterStubData`, then `pm_getPaymasterData` once gas is known) through your server's `fetch`, and puts it in the operation. `context` goes to the paymaster as it is, for example a sponsorship policy. The person needs no native coin for fees; anything they send still needs to be in the account. `confirm` shows `sponsored: true` and a fee of `"0"`. KingsAuth runs no paymaster: bring your own.
+
+**Fees paid in a token.** Add `feeToken` (a symbol from the chain's `tokens`) and `maxFee` (in that token's units). The token's address goes to your paymaster as `context.token`. Each operation first approves the paymaster for exactly `maxFee` of the token, then makes the send, in one batch. The client checks the approval is exactly what the person is shown (`maxFee: "2 USDC"`, `feeToken: "USDC"`) and to the paymaster the operation names; anything else, and it signs nothing.
+
+**Session keys.** A session key lets your app send from the person's account without their device, within limits they approve once: one asset (the native coin or a listed token), at most `limit` (renewed every `resetMinutes`, or once for the session's life when 0), until it expires.
+
+```js
+const { session } = await client.wallet.session.create({
+  chain: "ethereum-sepolia", limit: "0.05", seconds: 3600,       // token: "USDC" for a token
+  confirm: async (s) => window.confirm(`Let this app send up to ${s.limit} until ${new Date(s.expiresAt)}?`),
+});
+await client.wallet.session.send({ sessionId: session.id, to: "0x...", value: "0.01" });  // no device
+await client.wallet.session.revoke({ sessionId: session.id });
+await client.wallet.session.list({ chain: "ethereum-sepolia" });
+```
+
+- **The limit is on chain.** The session key is a delegate of the person's Safe in Safe's AllowanceModule v0.1.0, audited and deployed by Safe, with an allowance for one asset. The module refuses anything above the allowance, whoever asks, so not even your server can send more with the key. Setting it up is one operation the device signs (with a fresh step-up): it turns the module on the first time, adds the delegate, sets the allowance and sends the key a little native coin (`gasFloat`) for its own gas.
+- **The key never leaves your server.** It is made there, sealed with `KINGSAUTH_WALLET_KEY` and opened only to sign a send. When the session expires or is revoked, the sealed key is deleted, so nobody can sign with it again. Rotating the wallet key reseals live session keys too.
+- **Your other limits still apply.** Session sends count against the daily limits; they skip the step-up, which the person gave when they set the session up. Session keys send the native coin or a listed token, not contract calls.
+- **Where.** Safe publishes the AllowanceModule on Ethereum Sepolia among the supported testnets, so session keys work there; KingsAuth refuses to start with `sessionKeys` on any other chain. When Safe deploys it on more chains, they join the list.
+- **When the gas runs out**, a session send answers `session_out_of_gas`: start a new session key.
+
 ## Use it from your screens
 
 `kingsauth/client` works in the browser and in Node. It calls your KingsAuth routes with the person's session cookie and runs the device and backup pieces itself.

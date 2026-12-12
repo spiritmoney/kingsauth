@@ -16,9 +16,12 @@
 //	txSigningHash(txJSON) -> { digest } | { error }
 //	checkTx(intentJSON, chainId, txJSON) -> { digest } | { error }: the
 //	  transaction makes exactly the call the intent asks for
-//	checkUserOp(intentJSON, chainId, owner, userOpJSON) -> { digest } |
-//	  { error }: the smart account operation comes from the owner's own
-//	  Safe and makes exactly the call the intent asks for
+//	checkUserOp(intentJSON, chainId, owner, userOpJSON, feeJSON?) ->
+//	  { digest } | { error }: the smart account operation comes from the
+//	  owner's own Safe and makes exactly the call the intent asks for,
+//	  after approving exactly the token fee shown, if any
+//	checkSessionOp(sessionJSON, chainId, owner, userOpJSON, feeJSON?) ->
+//	  { digest } | { error }: the operation sets up exactly this session key
 //	chains() -> [{ key, name, id, symbol, testnet, explorer, smartAccounts }]
 //	parseUnits(amount) -> wei | "" ; formatUnits(wei) -> amount
 //
@@ -47,21 +50,22 @@ import (
 
 func main() {
 	js.Global().Set("__kingsauthWallet", js.ValueOf(map[string]any{
-		"version":       service.Version,
-		"hostInterface": hostapi.Version,
-		"create":        js.FuncOf(create),
-		"startRun":      js.FuncOf(startRun),
-		"deliver":       js.FuncOf(deliver),
-		"wait":          js.FuncOf(wait),
-		"result":        js.FuncOf(result),
-		"close":         js.FuncOf(closeRun),
-		"shareInfo":     js.FuncOf(shareInfo),
-		"txSigningHash": js.FuncOf(txSigningHash),
-		"checkTx":       js.FuncOf(checkTx),
-		"checkUserOp":   js.FuncOf(checkUserOp),
-		"chains":        js.FuncOf(chains),
-		"parseUnits":    js.FuncOf(parseUnits),
-		"formatUnits":   js.FuncOf(formatUnits),
+		"version":        service.Version,
+		"hostInterface":  hostapi.Version,
+		"create":         js.FuncOf(create),
+		"startRun":       js.FuncOf(startRun),
+		"deliver":        js.FuncOf(deliver),
+		"wait":           js.FuncOf(wait),
+		"result":         js.FuncOf(result),
+		"close":          js.FuncOf(closeRun),
+		"shareInfo":      js.FuncOf(shareInfo),
+		"txSigningHash":  js.FuncOf(txSigningHash),
+		"checkTx":        js.FuncOf(checkTx),
+		"checkUserOp":    js.FuncOf(checkUserOp),
+		"checkSessionOp": js.FuncOf(checkSessionOp),
+		"chains":         js.FuncOf(chains),
+		"parseUnits":     js.FuncOf(parseUnits),
+		"formatUnits":    js.FuncOf(formatUnits),
 	}))
 	select {}
 }
@@ -356,7 +360,46 @@ func checkUserOp(_ js.Value, args []js.Value) any {
 	if err := json.Unmarshal([]byte(args[3].String()), &op); err != nil {
 		return fail(err)
 	}
-	d, err := service.CheckUserOp(in, uint64(args[1].Float()), args[2].String(), op)
+	fee, err := feeArg(args, 4)
+	if err != nil {
+		return fail(err)
+	}
+	d, err := service.CheckUserOp(in, uint64(args[1].Float()), args[2].String(), op, fee)
+	if err != nil {
+		return fail(err)
+	}
+	return js.ValueOf(map[string]any{"digest": d})
+}
+
+// feeArg reads an optional FeeApproval argument ("" or "null" for none).
+func feeArg(args []js.Value, i int) (*service.FeeApproval, error) {
+	if len(args) <= i || args[i].Type() != js.TypeString || args[i].String() == "" || args[i].String() == "null" {
+		return nil, nil
+	}
+	var f service.FeeApproval
+	if err := json.Unmarshal([]byte(args[i].String()), &f); err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
+
+func checkSessionOp(_ js.Value, args []js.Value) any {
+	if len(args) < 4 {
+		return fail(errors.New("checkSessionOp(sessionJSON, chainId, owner, userOpJSON, feeJSON?) needs four arguments"))
+	}
+	var req service.SessionRequest
+	var op safe.JSON
+	if err := json.Unmarshal([]byte(args[0].String()), &req); err != nil {
+		return fail(err)
+	}
+	if err := json.Unmarshal([]byte(args[3].String()), &op); err != nil {
+		return fail(err)
+	}
+	fee, err := feeArg(args, 4)
+	if err != nil {
+		return fail(err)
+	}
+	d, err := service.CheckSessionOp(req, uint64(args[1].Float()), args[2].String(), op, fee)
 	if err != nil {
 		return fail(err)
 	}

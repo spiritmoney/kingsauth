@@ -429,7 +429,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 
@@ -590,13 +590,37 @@ Applies the limits, builds the transaction through your RPC and starts signing. 
       "intent": { "kind": "native", "to": "0x...", "value": "0.01" } }
 ```
 
-For a [smart account](wallets.md#smart-accounts), `tx` is replaced by `userOp` (an EntryPoint v0.7 user operation in the bundler's JSON form; `signature` holds the validity window and a placeholder until it is signed), with `account` (`{ "kind": "safe", "address", "owner", "deployed" }`) and `maxFee`. The plan's digest is the Safe4337Module's hash of the operation.
+For a [smart account](wallets.md#smart-accounts), `tx` is replaced by `userOp` (an EntryPoint v0.7 user operation in the bundler's JSON form; `signature` holds the validity window and a placeholder until it is signed), with `account` (`{ "kind": "safe", "address", "owner", "deployed" }`), `maxFee`, and with the [Pro features](wallets.md#pro-features) `sponsored` and `fee` (`{ "token", "amount", "spender" }` when fees are paid in a token). The plan's digest is the Safe4337Module's hash of the operation.
 
 `403 step_up_required` with `"reasons"` (`above_limit`, `new_recipient`, `contract_call`), `403 daily_limit_reached` with `"remaining"`, `400 insufficient_funds` with `"balance"` and `"needed"`, `400 invalid_address`, `400 invalid_amount`, `400 invalid_arguments`, `403 token_not_allowed`, `403 contract_not_allowed`, `403 function_not_allowed`, `404 wallet_not_found`, `502 rpc_failed`, `502 bundler_failed`, `503 account_unavailable`.
 
 ### POST /wallet/send/finish
 
 `{ "runId": "..." }`. Checks that the signature recovers to the wallet's address, then broadcasts: `200 { "hash": "0x...", "explorerUrl": "...", "transactionId": "..." }`. For a smart account it checks that the signature recovers to the owner and hands the operation to your bundler: `200 { "userOpHash": "0x...", "transactionId": "...", "status": "sent" }`. `502 broadcast_failed` when the chain or the bundler refuses it; the send is then marked `failed` and stops counting toward the daily limit.
+
+### POST /wallet/session/create
+
+Pro, smart accounts, a chain with `sessionKeys` on. `{ "chain": "ethereum-sepolia", "limit": "0.05", "token": "USDC", "resetMinutes": 0, "seconds": 3600 }`; leave `token` out for the native coin. Needs a fresh [step-up](#step-up) (`reasons: ["session_key"]`). The limit may not be above the asset's daily limit; `seconds` is between 60 and `maxSeconds` (default a day). Makes the session key and starts signing its setup operation, as `/wallet/send` does for a smart account:
+
+```json
+200 { "runId": "...", "transactionId": "...", "plan": { "op": "sign", ... }, "userOp": { ... }, "maxFee": "0.0004", "fee": null, "sponsored": false,
+      "session": { "id": "...", "expiresAt": 1767229200000,
+                   "request": { "delegate": "0x...", "limit": "0.05", "resetMinutes": 0, "gasFloat": "0.002" } } }
+```
+
+Finish it with `POST /wallet/send/finish`; the session is then `active`. `403 sessions_not_enabled`, `400 account_required`, `400 invalid_session`, and the errors of `/wallet/send`.
+
+### POST /wallet/session/send
+
+`{ "sessionId": "...", "to": "0x...", "value": "0.01" }`, or `{ "sessionId": "...", "token": "USDC", "to": "0x...", "amount": "1" }`. Signed by the session key alone, no device: `200 { "hash": "0x...", "explorerUrl": "...", "transactionId": "..." }`. `403 session_limit_reached` with `"remaining"`, `403 session_expired`, `403 session_revoked`, `409 session_not_ready`, `403 session_not_allowed` (another asset, or a contract call), `400 session_out_of_gas`, `404 session_not_found`, `403 daily_limit_reached`, `502 broadcast_failed`.
+
+### POST /wallet/session/revoke
+
+`{ "sessionId": "..." }`. Deletes the session key at once. `200 { "status": "revoked" }`.
+
+### GET /wallet/sessions?chain=...
+
+`{ "sessions": [{ "id", "chain", "delegate", "token", "limit", "resetMinutes", "status", "expiresAt", "createdAt" }] }`, newest first. `status` is `pending`, `active`, `expired` or `revoked`.
 
 ### POST /wallet/recover
 

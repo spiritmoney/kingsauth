@@ -11,9 +11,18 @@
 # the Safe4337Module) are deployed on a scratch anvil first and their code
 # read back. The test checks the published code hashes of the others.
 #
-# Usage: contracts.sh <node_modules folder>   (needs anvil, cast, python3)
+# The AllowanceModule v0.1.0 (session keys) has no npm build: it is
+# compiled from Safe's source (safe-global/safe-modules,
+# modules/allowances/contracts: AllowanceModule.sol, Enum.sol,
+# SignatureDecoder.sol) with solc 0.7.6 and the optimizer at 200 runs, as
+# that project's hardhat config does. Give the folder holding those files
+# and a solc-0.7.6 binary as the second argument.
+#
+# Usage: contracts.sh <node_modules folder> <allowance source folder>
+#   (needs anvil, cast, python3)
 set -euo pipefail
 nm=${1:?give the node_modules folder that has the three packages}
+allow=${2:?give the folder with the AllowanceModule source and solc-0.7.6}
 out=$(cd "$(dirname "$0")" && pwd)/contracts.json
 port=8599
 anvil --port $port --silent & pid=$!
@@ -32,6 +41,8 @@ ep_local=$(deploy "$(art $ep_art bytecode)")
 sender_creator=$(cast compute-address --nonce 1 "$ep_local" | awk '{print $NF}')
 module_local=$(deploy "$(art $m/Safe4337Module.sol/Safe4337Module.json bytecode)$(cast abi-encode 'f(address)' 0x0000000071727De22E5E9d8BAf0edAc6f37da032 | cut -c3-)")
 
+allowance=$(cd "$allow" && ./solc-0.7.6 --optimize --optimize-runs 200 --bin-runtime AllowanceModule.sol 2>/dev/null | awk '/AllowanceModule.sol:AllowanceModule/{f=1} f&&/^[0-9a-f]+$/{print; exit}')
+
 python3 - "$out" <<PY
 import json, sys
 def art(p): return json.load(open(p))['deployedBytecode']
@@ -43,6 +54,7 @@ codes = {
   "0x0000000071727De22E5E9d8BAf0edAc6f37da032": "$(cast code --rpc-url $rpc $ep_local)",
   "$sender_creator": "$(cast code --rpc-url $rpc $sender_creator)",
   "0x75cf11467937ce3F2f357CE24ffc3DBF8fD5c226": "$(cast code --rpc-url $rpc $module_local)",
+  "0xCFbFaC74C26F8647cBDb8c5caf80BB5b32E43134": "0x$allowance",
 }
 json.dump(codes, open(sys.argv[1], "w"), indent=1)
 PY

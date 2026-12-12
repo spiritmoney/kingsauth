@@ -271,8 +271,8 @@ test("wallets: rotating the wallet key", async () => {
 
   const newKey = "n".repeat(40);
   const during = server(db, fetch, { walletKey: newKey, walletKeyPrevious: walletKey });
-  assert.deepEqual(await during.rotateWalletKey(), { wallets: 1, resealed: 1, current: 0, failed: 0 });
-  assert.deepEqual(await during.rotateWalletKey(), { wallets: 1, resealed: 0, current: 1, failed: 0 });
+  assert.deepEqual(await during.rotateWalletKey(), { wallets: 1, sessions: 0, resealed: 1, current: 0, failed: 0 });
+  assert.deepEqual(await during.rotateWalletKey(), { wallets: 1, sessions: 0, resealed: 0, current: 1, failed: 0 });
 
   current = server(db, fetch, { walletKey: newKey });
   assert.match((await phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" })).hash, /^0x[0-9a-f]{64}$/);
@@ -281,7 +281,7 @@ test("wallets: rotating the wallet key", async () => {
 
   // The old key alone no longer opens anything.
   const stale = server(db, fetch, { walletKey });
-  assert.deepEqual(await stale.rotateWalletKey(), { wallets: 1, resealed: 0, current: 0, failed: 1 });
+  assert.deepEqual(await stale.rotateWalletKey(), { wallets: 1, sessions: 0, resealed: 0, current: 0, failed: 1 });
 });
 
 // The device holds the backup piece only for the moment it takes to seal
@@ -412,4 +412,77 @@ test("wallets: a smart account through the developer's bundler", async () => {
       (e: KingsAuthError) => e.code === "transaction_mismatch");
   }
   assert.equal(ops.length, 1);
+});
+
+test("wallets: session keys (Pro) send without the device, within their limit", async () => {
+  const { readFileSync } = await import("node:fs");
+  const codes: Record<string, string> = JSON.parse(readFileSync(new URL("../../../engine/wallet/internal/anviltest/testdata/contracts.json", import.meta.url), "utf8"));
+  const code = new Map(Object.entries(codes).map(([a, c]) => [a.toLowerCase(), c]));
+  const rpc = "https://rpc.test/sepolia";
+  const bundlerUrl = "https://bundler.test/sepolia";
+  const hex = (n: bigint | number) => "0x" + n.toString(16);
+  const word = (n: bigint) => n.toString(16).padStart(64, "0");
+  const ops: any[] = [];
+  const raw: string[] = [];
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const call = JSON.parse(String(init?.body));
+    const answer = (result: unknown) => Response.json({ jsonrpc: "2.0", id: call.id, result });
+    if (String(input) === bundlerUrl) {
+      const r: Record<string, unknown> = {
+        eth_chainId: "0xaa36a7", eth_supportedEntryPoints: ["0x0000000071727De22E5E9d8BAf0edAc6f37da032"],
+        eth_estimateUserOperationGas: { preVerificationGas: "0xc350", verificationGasLimit: "0x7a120", callGasLimit: "0x927c0" },
+      };
+      if (call.method === "eth_sendUserOperation") { ops.push(call.params[0]); return answer("0x" + "ab".repeat(32)); }
+      return answer(r[call.method]);
+    }
+    if (String(input) !== rpc) throw new Error(`unexpected outbound call to ${input}`);
+    if (call.method === "eth_call") {
+      const data: string = call.params[0].data;
+      // getTokenAllowance: [amount 0.05, spent 0.02, reset, last, nonce]
+      if (data.startsWith("0x94b31fbd")) return answer("0x" + word(5n * 10n ** 16n) + word(2n * 10n ** 16n) + word(0n) + word(0n) + word(1n));
+      return answer("0x" + word(0n)); // the EntryPoint's nonce
+    }
+    if (call.method === "eth_sendRawTransaction") { raw.push(call.params[0]); return answer("0x" + "ef".repeat(32)); }
+    const r: Record<string, unknown> = {
+      eth_getCode: code.get(String(call.params[0]).toLowerCase()) ?? "0x",
+      eth_getBlockByNumber: { baseFeePerGas: hex(10n ** 9n) }, eth_maxPriorityFeePerGas: hex(10n ** 8n),
+      eth_getBalance: hex(10n ** 18n), eth_getTransactionCount: "0x0", eth_estimateGas: hex(80000),
+    };
+    if (!(call.method in r)) throw new Error(`unexpected RPC call ${call.method}`);
+    return answer(r[call.method]);
+  }) as typeof globalThis.fetch;
+  const auth = server(memoryAdapter(), fetch, {
+    plan: "pro",
+    chains: { "ethereum-sepolia": { rpcUrl: rpc, account: "safe", bundlerUrl, sessionKeys: { enabled: true } } },
+  });
+  const cookie = await signUp(auth, "ada@example.com");
+  const phone = device(auth, cookie);
+  await phone.wallet.create({ chain: "ethereum-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } });
+
+  // A server that sets up a bigger limit than asked is caught.
+  const fooled = device(auth, cookie, (path, body) => {
+    if (path.endsWith("/wallet/session/create") && body.session) body.session.request.limit = "5";
+    return body;
+  });
+  await assert.rejects(fooled.wallet.session.create({ chain: "ethereum-sepolia", limit: "0.05" }),
+    (e: KingsAuthError) => e.code === "transaction_mismatch");
+
+  let seen: any;
+  const made = await phone.wallet.session.create({ chain: "ethereum-sepolia", limit: "0.05", seconds: 3600, confirm: (s) => { seen = s; return true; } });
+  assert.equal(seen.limit, "0.05");
+  assert.equal(seen.gasFloat, "0.002");
+  assert.equal(seen.deploys, true);
+  assert.equal(ops.length, 1);
+  const [listed] = (await phone.wallet.session.list({ chain: "ethereum-sepolia" })).sessions;
+  assert.equal(listed.status, "active");
+  assert.equal(listed.delegate, made.session.delegate);
+
+  const sent = await phone.wallet.session.send({ sessionId: made.session.id, to: bob, value: "0.01" });
+  assert.match(sent.hash, /^0x[0-9a-f]{64}$/);
+  assert.equal(raw.length, 1, "the session key sent the transaction itself");
+  await assert.rejects(phone.wallet.session.send({ sessionId: made.session.id, to: bob, value: "0.04" }),
+    (e: KingsAuthError) => e.code === "session_limit_reached");
+  await phone.wallet.session.revoke({ sessionId: made.session.id });
+  await assert.rejects(phone.wallet.session.send({ sessionId: made.session.id, to: bob, value: "0.01" }),
+    (e: KingsAuthError) => e.code === "session_revoked");
 });

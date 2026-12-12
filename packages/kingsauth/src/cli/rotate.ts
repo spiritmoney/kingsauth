@@ -26,7 +26,7 @@ export async function rotateCommand(ctx: Ctx, opts: { config?: string; json?: bo
   if (opts.json) {
     ctx.out(JSON.stringify(rep));
   } else {
-    ctx.out(`Wallets: ${rep.wallets}. Sealed again with the new key: ${rep.resealed}. Already on the new key: ${rep.current}. Could not open: ${rep.failed}.`);
+    ctx.out(`Wallets: ${rep.wallets}. Session keys: ${rep.sessions ?? 0}. Sealed again with the new key: ${rep.resealed}. Already on the new key: ${rep.current}. Could not open: ${rep.failed}.`);
     if (rep.failed) {
       ctx.out("Some pieces open with neither key. Their wallet ids are in the log. Keep KINGSAUTH_WALLET_KEY_PREVIOUS until they are dealt with.");
     } else {

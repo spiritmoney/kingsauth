@@ -116,7 +116,7 @@ func TestCheckUserOp(t *testing.T) {
 		}
 	}
 	good := base()
-	d, err := CheckUserOp(in, 84532, owner, good.ToJSON())
+	d, err := CheckUserOp(in, 84532, owner, good.ToJSON(), nil)
 	if h := good.SafeOpHash(84532); err != nil || d != hex.EncodeToString(h[:]) {
 		t.Fatalf("good operation: %v", err)
 	}
@@ -135,14 +135,14 @@ func TestCheckUserOp(t *testing.T) {
 	for name, change := range bad {
 		u := base()
 		change(u)
-		if _, err := CheckUserOp(in, 84532, owner, u.ToJSON()); err == nil {
+		if _, err := CheckUserOp(in, 84532, owner, u.ToJSON(), nil); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
 	// Already deployed: no factory is fine.
 	u := base()
 	u.Factory, u.FactoryData = nil, nil
-	if _, err := CheckUserOp(in, 84532, owner, u.ToJSON()); err != nil {
+	if _, err := CheckUserOp(in, 84532, owner, u.ToJSON(), nil); err != nil {
 		t.Fatal(err)
 	}
 }

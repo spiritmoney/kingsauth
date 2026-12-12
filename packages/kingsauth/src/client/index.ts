@@ -90,7 +90,36 @@ export interface TransactionPreview {
   account: "eoa" | "safe";
   /** For a smart account: this send also deploys the account. */
   deploys?: boolean;
+  /** Your paymaster pays the fee (Pro). */
+  sponsored?: boolean;
+  /** The fee is paid in this token (Pro); maxFee is then in its units, such as "2 USDC". */
+  feeToken?: string;
 }
+
+/** What a new session key will be allowed to do, for confirm. */
+export interface SessionPreview {
+  chain: string;
+  /** The token's symbol, or undefined for the native coin. */
+  token?: string;
+  /** The most it may send, in the asset's units. */
+  limit: string;
+  /** The limit renews every so many minutes; 0 means once for the session's life. */
+  resetMinutes: number;
+  expiresAt: number;
+  /** Native coin the session key gets for its own gas. */
+  gasFloat: string;
+  /** The session key's address. */
+  delegate: string;
+  maxFee: string;
+  deploys: boolean;
+}
+
+export interface SessionInfo {
+  id: string; chain: string; delegate: string; token?: string; limit: string; resetMinutes: number;
+  status: "pending" | "active" | "expired" | "revoked"; expiresAt: number; createdAt: number;
+}
+
+interface FeeApproval { token: { symbol: string; address: string; decimals: number }; amount: string; spender: string }
 
 /**
  * A send that went out. A plain wallet gets the transaction hash; a smart
@@ -127,7 +156,8 @@ interface Party {
   shareInfo(share: string): { party: string; address: string } | { error: string };
   txSigningHash(tx: string): { digest: string } | { error: string };
   checkTx(intent: string, chainId: number, tx: string): { digest: string } | { error: string };
-  checkUserOp(intent: string, chainId: number, owner: string, userOp: string): { digest: string } | { error: string };
+  checkUserOp(intent: string, chainId: number, owner: string, userOp: string, fee?: string): { digest: string } | { error: string };
+  checkSessionOp(session: string, chainId: number, owner: string, userOp: string, fee?: string): { digest: string } | { error: string };
   chains(): { key: string; id: number; symbol: string; testnet: boolean }[];
   parseUnits(v: string): string;
   formatUnits(v: string): string;
@@ -332,12 +362,12 @@ export function createClient(options: ClientOptions = {}) {
   // what this device asked for (in wallet.wasm), shows it, signs, finishes.
   async function signSend(chain: string, body: object, intent: Intent, confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>): Promise<SendResult> {
     const p = await wasm();
-    const start = await request<{ runId: string; plan: Plan; tx?: TxJSON; userOp?: UserOpJSON }>("POST", "/wallet/send", body);
+    const start = await request<{ runId: string; plan: Plan; tx?: TxJSON; userOp?: UserOpJSON; fee?: FeeApproval | null; sponsored?: boolean }>("POST", "/wallet/send", body);
     const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
     const { plan, tx, userOp } = start;
     const c = p.chains().find((x) => x.key === chain);
     const checked = !c || plan.op !== "sign" ? { error: "no chain" }
-      : userOp ? p.checkUserOp(JSON.stringify(intent), c.id, plan.address ?? "", JSON.stringify(userOp))
+      : userOp ? p.checkUserOp(JSON.stringify(intent), c.id, plan.address ?? "", JSON.stringify(userOp), start.fee ? JSON.stringify(start.fee) : "")
       : tx ? p.checkTx(JSON.stringify(intent), c.id, JSON.stringify(tx))
       : { error: "nothing to sign" };
     if ("error" in checked || checked.digest !== plan.digest) {
@@ -353,10 +383,12 @@ export function createClient(options: ClientOptions = {}) {
       // The intent was checked against the operation's call, so its
       // value is what goes out.
       const gas = BigInt(userOp.callGasLimit) + BigInt(userOp.verificationGasLimit) + BigInt(userOp.preVerificationGas);
+      const fee = start.fee;
       preview = {
         ...common, value: intent.kind === "token" ? "0" : (intent.value ?? "0"),
-        maxFee: userOp.paymaster ? "0" : p.formatUnits((gas * BigInt(userOp.maxFeePerGas)).toString()),
+        maxFee: fee ? `${fee.amount} ${fee.token.symbol}` : userOp.paymaster ? "0" : p.formatUnits((gas * BigInt(userOp.maxFeePerGas)).toString()),
         nonce: Number(BigInt(userOp.nonce)), account: "safe", deploys: !!userOp.factory,
+        sponsored: !!userOp.paymaster && !fee, feeToken: fee?.token.symbol,
       };
     } else {
       preview = {
@@ -377,7 +409,77 @@ export function createClient(options: ClientOptions = {}) {
     return request("POST", "/wallet/send/finish", { runId: start.runId });
   }
 
+  // signSession sets a session key up: checks the setup operation against
+  // what this device asked for, shows it, signs, finishes.
+  async function signSession(chain: string, body: { chain: string; token?: string; limit: string; resetMinutes: number; seconds?: number },
+    confirm?: (s: SessionPreview) => boolean | Promise<boolean>): Promise<{ session: SessionInfo; userOpHash?: string }> {
+    const p = await wasm();
+    type SessionRequest = { delegate: string; token?: { symbol: string; address: string; decimals: number }; limit: string; resetMinutes: number; gasFloat: string };
+    const start = await request<{ runId: string; plan: Plan; userOp: UserOpJSON; fee?: FeeApproval | null; maxFee: string;
+      session: { id: string; expiresAt: number; request: SessionRequest } }>("POST", "/wallet/session/create", body);
+    const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
+    const { plan, userOp, session } = start;
+    const req = session.request;
+    const c = p.chains().find((x) => x.key === chain);
+    let token: ChainInfo["tokens"][number] | undefined;
+    if (body.token) token = (await chainInfo(chain)).tokens.find((t) => t.symbol === body.token);
+    // What the person asked for must be what the server set up.
+    const asked = req.limit === body.limit && req.resetMinutes === body.resetMinutes &&
+      (body.token ? !!token && req.token?.address.toLowerCase() === token.address.toLowerCase() && req.token.decimals === token.decimals : !req.token);
+    const checked = !c || plan.op !== "sign" || !asked ? { error: "mismatch" }
+      : p.checkSessionOp(JSON.stringify(req), c.id, plan.address ?? "", JSON.stringify(userOp), start.fee ? JSON.stringify(start.fee) : "");
+    if ("error" in checked || checked.digest !== plan.digest) {
+      await cancel();
+      throw new KingsAuthError("transaction_mismatch", "The server's session setup does not match what you asked for, so nothing was signed.");
+    }
+    const preview: SessionPreview = {
+      chain, token: body.token, limit: body.limit, resetMinutes: body.resetMinutes, expiresAt: session.expiresAt,
+      gasFloat: req.gasFloat, delegate: req.delegate, maxFee: start.maxFee, deploys: !!userOp.factory,
+    };
+    if (confirm && !(await confirm(preview))) {
+      await cancel();
+      throw new KingsAuthError("cancelled", "The session key was cancelled.");
+    }
+    const device = await store().get(shareKey(chain, plan.address!));
+    if (!device) {
+      await cancel();
+      throw new KingsAuthError("device_share_missing", "This device does not hold this wallet's key piece. Recover the wallet on this device first.");
+    }
+    await run(plan, { shares: [device] }, start.runId);
+    const done = await request<{ userOpHash?: string }>("POST", "/wallet/send/finish", { runId: start.runId });
+    return {
+      session: { id: session.id, chain, delegate: req.delegate, token: body.token, limit: body.limit, resetMinutes: body.resetMinutes, status: "active", expiresAt: session.expiresAt, createdAt: Date.now() },
+      userOpHash: done.userOpHash,
+    };
+  }
+
+  /**
+   * Session keys (Pro, smart accounts): let your app send from the
+   * person's wallet without their device, within limits they approve
+   * once. The limit is held on chain by Safe's AllowanceModule; the key
+   * stays sealed on your server and is deleted when the session ends.
+   */
+  const session = {
+    /** Sets a session key up. Needs a fresh step-up; the device signs once. */
+    create: ({ chain, token, limit, resetMinutes = 0, seconds, confirm }: {
+      chain: string; token?: string; limit: string; resetMinutes?: number; seconds?: number;
+      confirm?: (s: SessionPreview) => boolean | Promise<boolean>;
+    }) => signSession(chain, { chain, token, limit, resetMinutes, seconds }, confirm),
+
+    /** Sends with a session key. No device needed. */
+    send: (body: { sessionId: string; to: string; value?: string; token?: string; amount?: string }) =>
+      request<{ hash: string; explorerUrl: string; transactionId: string }>("POST", "/wallet/session/send", body),
+
+    /** Ends a session key at once: its key is deleted. */
+    revoke: ({ sessionId }: { sessionId: string }) => request<{ status: string }>("POST", "/wallet/session/revoke", { sessionId }),
+
+    /** Session keys on a chain, newest first. */
+    list: ({ chain }: { chain: string }) => request<{ sessions: SessionInfo[] }>("GET", `/wallet/sessions?chain=${encodeURIComponent(chain)}`),
+  };
+
   const wallet = {
+    session,
+
     /** Your wallets, the chains turned on and the sending limits. */
     list: () => request<{ wallets: Wallet[]; chains: unknown[]; limits: { perTransaction: string; daily: string; confirmNewRecipients: boolean } }>("GET", "/wallets"),
 

@@ -69,7 +69,11 @@ func freePort() int {
 }
 
 // Start runs anvil as Base Sepolia (chain 84532) for the test.
-func Start(t testing.TB) *Chain {
+func Start(t testing.TB) *Chain { return StartAs(t, 84532) }
+
+// StartAs runs anvil as the given chain id. Forked, the chain is whatever
+// KINGSAUTH_FORK_RPC serves, and tests for another chain id skip.
+func StartAs(t testing.TB, chainID uint64) *Chain {
 	t.Helper()
 	bin := anvilPath()
 	if bin == "" {
@@ -81,7 +85,7 @@ func Start(t testing.TB) *Chain {
 	if fork != "" {
 		args = append(args, "--fork-url", fork)
 	} else {
-		args = append(args, "--chain-id", "84532", "--base-fee", "1000000000")
+		args = append(args, "--chain-id", fmt.Sprint(chainID), "--base-fee", "1000000000")
 	}
 	cmd := exec.Command(bin, args...)
 	if err := cmd.Start(); err != nil {
@@ -100,6 +104,9 @@ func Start(t testing.TB) *Chain {
 			t.Fatal("anvil did not start")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	if c.Forked && c.ID != chainID {
+		t.Skipf("this test needs chain %d; KINGSAUTH_FORK_RPC serves %d", chainID, c.ID)
 	}
 	if !c.Forked {
 		c.putContracts()
@@ -182,6 +189,19 @@ func (c *Chain) SetBalance(a [20]byte, wei *big.Int) {
 	c.Call("anvil_setBalance", nil, evm.ChecksumAddress(a), "0x"+wei.Text(16))
 }
 
+// SendAs sends a transaction from any address (anvil impersonates it).
+func (c *Chain) SendAs(from, to [20]byte, data []byte) bool {
+	c.t.Helper()
+	c.Call("anvil_impersonateAccount", nil, evm.ChecksumAddress(from))
+	var h string
+	if err := c.try("eth_sendTransaction", &h, map[string]string{
+		"from": evm.ChecksumAddress(from), "to": evm.ChecksumAddress(to), "data": "0x" + hex.EncodeToString(data), "gas": "0x7a120",
+	}); err != nil {
+		return false
+	}
+	return c.Mined(h)
+}
+
 // Code is the runtime code at an address.
 func (c *Chain) Code(a [20]byte) []byte {
 	var h string
@@ -233,6 +253,10 @@ type Bundler struct {
 	Sent     []safe.JSON
 	// Fail makes eth_sendUserOperation answer with this error.
 	Fail string
+	// Keep makes eth_sendUserOperation record operations without running
+	// them, for operations that need contracts the chain does not have
+	// (such as a paymaster).
+	Keep bool
 }
 
 // NewBundler starts the bundler for a chain.
@@ -297,6 +321,10 @@ func (b *Bundler) serve(w http.ResponseWriter, r *http.Request) {
 		b.Sent = append(b.Sent, j)
 		h := op.Hash(b.c.ID)
 		hash := "0x" + hex.EncodeToString(h[:])
+		if b.Keep {
+			reply(hash, "")
+			return
+		}
 		tx, ok := b.c.SendOps(op)
 		if tx == "" {
 			reply(nil, "AA: the EntryPoint refused the operation")

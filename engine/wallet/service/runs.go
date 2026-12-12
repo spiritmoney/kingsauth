@@ -56,13 +56,15 @@ const maxRebuild = 60 * time.Second
 const rebuiltWait = maxRunWait
 
 type runState struct {
-	Plan     mpc.Plan          `json:"plan"`
-	Seed     []byte            `json:"seed"`
-	WalletID string            `json:"walletId,omitempty"`
-	Tx       *TxJSON           `json:"tx,omitempty"`
-	UserOp   *safe.JSON        `json:"userOp,omitempty"`
-	In       []json.RawMessage `json:"in"`
-	Out      []string          `json:"out"`
+	Plan     mpc.Plan   `json:"plan"`
+	Seed     []byte     `json:"seed"`
+	WalletID string     `json:"walletId,omitempty"`
+	Tx       *TxJSON    `json:"tx,omitempty"`
+	UserOp   *safe.JSON `json:"userOp,omitempty"`
+	// SessionID is the session key a setup operation turns on.
+	SessionID string            `json:"sessionId,omitempty"`
+	In        []json.RawMessage `json:"in"`
+	Out       []string          `json:"out"`
 }
 
 // liveRun is a run held in this process's memory.
@@ -136,7 +138,7 @@ type starter func(ctx context.Context) (*mpc.Run, error)
 
 // beginRun starts a new run and records it. It answers wallet_busy when
 // the user already has a run on this chain.
-func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, walletID string, plan mpc.Plan, tx *evm.Tx, op *safe.UserOp, txID string, start starter) (string, *Response) {
+func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, walletID string, plan mpc.Plan, tx *evm.Tx, op *safe.UserOp, txID string, start starter, sessionID string) (string, *Response) {
 	seed, err := s.host.RandomBytes(32)
 	if err != nil {
 		return "", ptr(s.internal(err))
@@ -151,7 +153,7 @@ func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, wall
 		return "", ptr(s.internal(err))
 	}
 	p := &pending{id: id, kind: kind, userID: pr.UserID, sessionID: pr.SessionID, chain: chain, txID: txID,
-		state: runState{Plan: plan, Seed: seed, WalletID: walletID, In: []json.RawMessage{}, Out: []string{}}}
+		state: runState{Plan: plan, Seed: seed, WalletID: walletID, In: []json.RawMessage{}, Out: []string{}, SessionID: sessionID}}
 	if tx != nil {
 		j := TxToJSON(tx)
 		p.state.Tx = &j
@@ -412,6 +414,7 @@ func (s *Service) sweep(ctx context.Context) {
 	if !due {
 		return
 	}
+	s.sweepSessions(ctx, now)
 	store := s.host.Store()
 	for {
 		rows, err := store.FindMany(ctx, runModel, hostapi.Query{Before: &hostapi.Before{Field: "expiresAt", Millis: now.UnixMilli()}, Limit: 100})

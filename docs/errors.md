@@ -102,6 +102,16 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `rpc_failed` | 502 | Your RPC did not answer as expected while the transaction was being built. | Check `rpcUrl`; try again. |
 | `broadcast_failed` | 502 | The chain refused the signed transaction, or your bundler refused the signed operation. The message says why. | Check the message; try again. |
 | `bundler_failed` | 502 | Your bundler did not answer, serves another chain or not the EntryPoint v0.7, could not estimate the operation, or gave a gas estimate above the cap. The message says why. | Check `bundlerUrl` and that it serves EntryPoint v0.7; try again. |
+| `sessions_not_enabled` | 403 | Session keys are not on for this chain. | Add `sessionKeys: { enabled: true }` to the chain, with `plan: "pro"`. |
+| `account_required` | 400 | Session keys need a smart account, and this wallet was made without one. | Use a chain with `account: "safe"`. |
+| `invalid_session` | 400 | The session's `seconds`, `resetMinutes` or limit is out of range. The message says which. | Ask for less. |
+| `session_not_found` | 404 | There is no such session key for this person. | List them with `GET /wallet/sessions`. |
+| `session_not_ready` | 409 | The session key's setup has not finished. | Finish it with `/wallet/send/finish`. |
+| `session_expired` | 403 | The session key expired; its key is deleted. | Start a new one. |
+| `session_revoked` | 403 | The session key was revoked; its key is deleted. | Start a new one. |
+| `session_not_allowed` | 403 | The session key is for another asset, or the send is a contract call. | Send the session's asset, or use the device. |
+| `session_limit_reached` | 403 | This would go over the session key's on-chain limit. `remaining` says how much is left. | Send less, wait for the reset, or start a new one. |
+| `session_out_of_gas` | 400 | The session key has used up its gas float. | Start a new session key. |
 | `account_unavailable` | 503 | The chain does not have the Safe contracts at their published addresses with their published code, so no smart account is deployed there. It is logged. | Check that `rpcUrl` points at the chain you meant. |
 | `signature_mismatch` | 500 | The signature did not recover to the wallet's address, so nothing was sent. It is logged. | Try again; report it if it repeats. |
 | `transaction_mismatch` | client | The server's transaction differs from what the person asked to send, so the device signed nothing. | Treat it as a warning sign; check your server. |

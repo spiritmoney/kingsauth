@@ -135,6 +135,14 @@ export interface WalletChainConfig {
   account?: "eoa" | "safe";
   /** Your ERC-4337 bundler for this chain (EntryPoint v0.7). Needed with account "safe". */
   bundlerUrl?: string;
+  /**
+   * Pro: your own ERC-7677 paymaster service. It pays the fees (context
+   * goes to it as is, such as a sponsorship policy), or with feeToken the
+   * fees are paid in that listed token, at most maxFee per send.
+   */
+  paymaster?: { url: string; context?: Record<string, unknown>; feeToken?: string; maxFee?: string };
+  /** Pro: session keys (Safe's AllowanceModule; Ethereum Sepolia among the testnets). */
+  sessionKeys?: { enabled: boolean; maxSeconds?: number; gasFloat?: string };
 }
 
 export interface WalletsConfig {
@@ -162,6 +170,8 @@ export interface WalletsConfig {
   dailyLimit?: string;
   /** Ask for a fresh step-up before the first send to an address. Default true. */
   confirmNewRecipients?: boolean;
+  /** "pro" turns on paymasters, fees in tokens and session keys. */
+  plan?: "pro";
 }
 
 export interface OAuthProviderConfig {
@@ -267,6 +277,8 @@ export interface Decision {
 /** What a wallet key rotation did. failed counts pieces that open with no key given. */
 export interface RotateReport {
   wallets: number;
+  /** Session keys still alive (Pro). */
+  sessions: number;
   resealed: number;
   current: number;
   failed: number;
@@ -418,6 +430,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       perTransactionLimit: w.perTransactionLimit,
       dailyLimit: w.dailyLimit,
       confirmNewRecipients: w.confirmNewRecipients,
+      plan: w.plan,
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;

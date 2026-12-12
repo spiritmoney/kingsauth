@@ -95,6 +95,7 @@ func (s *Service) reseal(ctx context.Context, w hostapi.Row, share *mpc.Share) (
 // RotateReport says what Rotate did.
 type RotateReport struct {
 	Wallets  int `json:"wallets"`
+	Sessions int `json:"sessions"` // session keys still alive
 	Resealed int `json:"resealed"`
 	Current  int `json:"current"`
 	// Failed counts shares that open with neither key. They are left as
@@ -130,6 +131,34 @@ func (s *Service) Rotate(ctx context.Context) (RotateReport, error) {
 			} else {
 				rep.Current++ // changed meanwhile, so sealed with the current key
 			}
+		}
+		if len(rows) < hostapi.MaxPage {
+			break
+		}
+	}
+	// Session keys, while they live.
+	for offset := 0; ; offset += hostapi.MaxPage {
+		rows, err := s.host.Store().FindMany(ctx, sessionModel, hostapi.Query{Limit: hostapi.MaxPage, Offset: offset})
+		if err != nil {
+			return rep, err
+		}
+		for _, r := range rows {
+			if r["sealedKey"] == nil {
+				continue
+			}
+			rep.Sessions++
+			plain, stale, err := s.open(purposeSession, rowString(r, "sealedKey"), sessionAAD(rowString(r, "id"), rowString(r, "walletId"), rowString(r, "delegate")))
+			if err != nil {
+				rep.Failed++
+				s.host.Log("error", "session key opens with neither wallet key", map[string]any{"session": r["id"]})
+				continue
+			}
+			if stale && s.resealSession(ctx, r, plain) {
+				rep.Resealed++
+			} else {
+				rep.Current++
+			}
+			clear(plain)
 		}
 		if len(rows) < hostapi.MaxPage {
 			return rep, nil

@@ -33,24 +33,33 @@ const opLifetime = 15 * 60
 var accountSigners = []string{"device", "app"}
 
 func (s *Service) bundler(ctx context.Context, chain, method string, params ...any) (json.RawMessage, error) {
+	return s.jsonRPC(ctx, s.cfg.Chains[chain].BundlerURL, "bundler", method, params...)
+}
+
+// jsonRPC calls a bundler or paymaster service through host HTTP. Every
+// error is a *bundlerError naming the method and the reason.
+func (s *Service) jsonRPC(ctx context.Context, url, who, method string, params ...any) (json.RawMessage, error) {
+	if params == nil {
+		params = []any{}
+	}
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	res, err := s.host.HTTP().Do(ctx, hostapi.HTTPRequest{
-		Method: "POST", URL: s.cfg.Chains[chain].BundlerURL,
+		Method: "POST", URL: url,
 		Headers: map[string]string{"content-type": "application/json", "accept": "application/json"},
 		Body:    string(body),
 	})
 	if err != nil {
-		return nil, &bundlerError{method, "the bundler could not be reached"}
+		return nil, &bundlerError{method, "the " + who + " could not be reached"}
 	}
 	if res.Status != 200 {
-		return nil, &bundlerError{method, fmt.Sprintf("the bundler answered %d", res.Status)}
+		return nil, &bundlerError{method, fmt.Sprintf("the %s answered %d", who, res.Status)}
 	}
 	var out struct {
 		Result json.RawMessage `json:"result"`
 		Error  *rpcError       `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(res.Body), &out); err != nil {
-		return nil, &bundlerError{method, "the bundler's answer could not be read"}
+		return nil, &bundlerError{method, "the " + who + "'s answer could not be read"}
 	}
 	if out.Error != nil {
 		msg := out.Error.Message
@@ -205,17 +214,17 @@ func (s *Service) deployed(ctx context.Context, chain, addr string) (bool, error
 // buildUserOp makes the user operation for calls from the wallet's smart
 // account: nonce from the EntryPoint, the factory call when the account is
 // not deployed yet, fees from the chain and gas limits from the bundler.
-func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, calls []safe.Call) (*safe.UserOp, *Response) {
-	fail := func(err error) (*safe.UserOp, *Response) {
+func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, calls []safe.Call) (*safe.UserOp, *FeeApproval, *Response) {
+	fail := func(err error) (*safe.UserOp, *FeeApproval, *Response) {
 		var be *bundlerError
 		if errors.As(err, &be) {
 			s.host.Log("warn", "wallet bundler refused", map[string]any{"chain": c.Key, "error": err.Error()})
-			r := errorResponse(502, "bundler_failed", "The bundler did not accept the operation: "+be.msg)
-			return nil, &r
+			r := errorResponse(502, "bundler_failed", "The bundler or paymaster did not accept the operation: "+be.msg)
+			return nil, nil, &r
 		}
 		s.host.Log("warn", "wallet RPC failed", map[string]any{"chain": c.Key, "error": err.Error()})
 		r := errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
-		return nil, &r
+		return nil, nil, &r
 	}
 	owner, err := evm.ParseAddress(rowString(w, "address"))
 	if err != nil {
@@ -242,7 +251,7 @@ func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, c
 		if err := s.checkContracts(ctx, c.Key); err != nil {
 			s.host.Log("error", "smart account contracts missing", map[string]any{"chain": c.Key, "error": err.Error()})
 			r := errorResponse(503, "account_unavailable", "This chain does not have the smart account contracts KingsAuth expects.")
-			return nil, &r
+			return nil, nil, &r
 		}
 		f := safe.ProxyFactory
 		op.Factory, op.FactoryData = &f, safe.FactoryData(owner)
@@ -266,13 +275,25 @@ func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, c
 		return fail(err)
 	}
 	op.CallGasLimit, op.VerificationGasLimit, op.PreVerificationGas = new(big.Int), new(big.Int), new(big.Int)
+	var fee *FeeApproval
+	final := true
+	if s.cfg.Chains[c.Key].Paymaster != nil {
+		if fee, final, err = s.usePaymaster(ctx, c, op, calls); err != nil {
+			return fail(err)
+		}
+	}
 	if resp := s.estimateOp(ctx, c.Key, op); resp != nil {
-		return nil, resp
+		return nil, nil, resp
+	}
+	if !final {
+		if err := s.finishPaymaster(ctx, c, op); err != nil {
+			return fail(err)
+		}
 	}
 	if err := op.Check(); err != nil {
 		return fail(err)
 	}
-	return op, nil
+	return op, fee, nil
 }
 
 // estimateOp asks the bundler for the gas limits, adds a margin and
@@ -347,25 +368,28 @@ func opCost(op *safe.UserOp) *big.Int {
 
 // sendFromAccount is POST /wallet/send for a wallet with a smart account.
 func (s *Service) sendFromAccount(ctx context.Context, c evm.Chain, w hostapi.Row, pr *Principal, r *resolved, app *mpc.Share) Response {
-	op, resp := s.buildUserOp(ctx, c, w, []safe.Call{{To: r.call.To, Value: r.call.Value, Data: r.call.Data}})
+	op, fee, resp := s.buildUserOp(ctx, c, w, []safe.Call{{To: r.call.To, Value: r.call.Value, Data: r.call.Data}})
 	if resp != nil {
 		return *resp
 	}
 	from := s.holder(w)
-	if op.Paymaster == nil {
+	if r.native.Sign() > 0 || op.Paymaster == nil {
 		balance, err := s.rpcQuantity(ctx, c.Key, "eth_getBalance", from, "latest")
 		if err != nil {
 			return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
 		}
-		cost := new(big.Int).Add(r.native, opCost(op))
+		cost := new(big.Int).Set(r.native)
+		if op.Paymaster == nil {
+			cost.Add(cost, opCost(op))
+		}
 		if balance.Cmp(cost) < 0 {
 			return jsonResponse(400, map[string]any{"error": map[string]string{
 				"code": "insufficient_funds", "message": "The wallet does not hold enough to send this and pay the network fee.",
 			}, "balance": FormatUnits(balance), "needed": FormatUnits(cost)})
 		}
 	}
-	if r.kind == "token" {
-		if resp := s.checkTokenBalance(ctx, c.Key, r.token, from, r.amount); resp != nil {
+	if r.kind == "token" || fee != nil {
+		if resp := s.checkTokens(ctx, c.Key, r, fee, from); resp != nil {
 			return *resp
 		}
 	}
@@ -380,7 +404,7 @@ func (s *Service) sendFromAccount(ctx context.Context, c evm.Chain, w hostapi.Ro
 	}
 	runID, resp := s.beginRun(ctx, pr, "send", c.Key, rowString(w, "id"), plan, nil, op, txID, func(cx context.Context) (*mpc.Run, error) {
 		return mpc.StartSign(cx, plan, app)
-	})
+	}, "")
 	if resp != nil {
 		s.setTxStatus(ctx, txID, "failed", "")
 		return *resp
@@ -388,8 +412,42 @@ func (s *Service) sendFromAccount(ctx context.Context, c evm.Chain, w hostapi.Ro
 	return jsonResponse(200, map[string]any{
 		"runId": runID, "plan": plan, "userOp": op.ToJSON(), "intent": r.intent, "transactionId": txID,
 		"account": map[string]any{"kind": "safe", "address": from, "owner": rowString(w, "address"), "deployed": op.Factory == nil},
-		"maxFee":  FormatUnits(opCost(op)),
+		"maxFee":  maxFeeText(op, fee), "fee": fee, "sponsored": op.Paymaster != nil && fee == nil,
 	})
+}
+
+// maxFeeText is the most the fee can be, as the person sees it.
+func maxFeeText(op *safe.UserOp, fee *FeeApproval) string {
+	switch {
+	case fee != nil:
+		return fee.Amount + " " + fee.Token.Symbol
+	case op.Paymaster != nil:
+		return "0"
+	}
+	return FormatUnits(opCost(op))
+}
+
+// checkTokens checks the token balance covers a token send and the most
+// a token fee can be.
+func (s *Service) checkTokens(ctx context.Context, chain string, r *resolved, fee *FeeApproval, from string) *Response {
+	need := map[*token]*big.Int{}
+	if r.kind == "token" {
+		need[r.token] = new(big.Int).Set(r.amount)
+	}
+	if fee != nil {
+		t := s.assets[chain].tokens[fee.Token.Symbol]
+		n, _ := ParseAmount(fee.Amount, t.Decimals)
+		if need[t] == nil {
+			need[t] = new(big.Int)
+		}
+		need[t].Add(need[t], n)
+	}
+	for t, n := range need {
+		if resp := s.checkTokenBalance(ctx, chain, t, from, n); resp != nil {
+			return resp
+		}
+	}
+	return nil
 }
 
 // finishUserOp is POST /wallet/send/finish for a smart account: put the
@@ -437,6 +495,12 @@ func (s *Service) finishUserOp(ctx context.Context, req Request, pr *Principal, 
 	s.audit(ctx, pr.UserID, "wallet.sent", map[string]any{
 		"chain": p.chain, "account": rowString(w, "accountAddress"), "userOpHash": opHash, "deployed": op.Factory != nil, "ip": req.IP,
 	})
+	if id := p.state.SessionID; id != "" {
+		if _, err := s.host.Store().Update(ctx, sessionModel, hostapi.Where{"id": id, "status": "pending"}, hostapi.Row{"status": "active", "updatedAt": millis(s.host.Now())}); err != nil {
+			s.host.Log("error", "could not turn a session key on", map[string]any{"error": err.Error()})
+		}
+		s.audit(ctx, pr.UserID, "wallet.session.created", map[string]any{"chain": p.chain, "session": id, "ip": req.IP})
+	}
 	return jsonResponse(200, map[string]any{"userOpHash": opHash, "transactionId": p.txID, "status": "sent"})
 }
 
@@ -445,11 +509,21 @@ func (s *Service) finishUserOp(ctx context.Context, req Request, pr *Principal, 
 // exactly the call the intent asks for and nothing else, deploy only that
 // Safe if it deploys anything, and stay within sane gas and time bounds.
 // It answers the digest to sign.
-func CheckUserOp(intent Intent, chainID uint64, owner string, j safe.JSON) (string, error) {
+//
+// fee, when the server says fees are paid in a token, must be what the
+// person is shown: the operation then first approves the paymaster for
+// exactly that much of that token, and nothing else.
+func CheckUserOp(intent Intent, chainID uint64, owner string, j safe.JSON, fee *FeeApproval) (string, error) {
 	call, err := intent.Call()
 	if err != nil {
 		return "", err
 	}
+	return checkOp(chainID, owner, j, fee, []safe.Call{{To: call.To, Value: call.Value, Data: call.Data}})
+}
+
+// checkOp checks an operation makes exactly one of the given sets of
+// calls (after the fee approval, if any), from the owner's own Safe.
+func checkOp(chainID uint64, owner string, j safe.JSON, fee *FeeApproval, choices ...[]safe.Call) (string, error) {
 	ownerAddr, err := evm.ParseAddress(owner)
 	if err != nil {
 		return "", err
@@ -458,11 +532,26 @@ func CheckUserOp(intent Intent, chainID uint64, owner string, j safe.JSON) (stri
 	if err != nil {
 		return "", err
 	}
-	want, err := safe.CallData([]safe.Call{{To: call.To, Value: call.Value, Data: call.Data}})
-	if err != nil {
-		return "", err
+	var pre []safe.Call
+	if fee != nil {
+		sp, err := evm.ParseAddress(fee.Spender)
+		if err != nil || op.Paymaster == nil || *op.Paymaster != sp {
+			return "", errMismatch
+		}
+		approve, err := fee.call()
+		if err != nil {
+			return "", err
+		}
+		pre = []safe.Call{approve}
 	}
-	if op.Sender != safe.Address(ownerAddr) || hex.EncodeToString(op.CallData) != hex.EncodeToString(want) {
+	matched := false
+	for _, calls := range choices {
+		want, err := safe.CallData(append(append([]safe.Call{}, pre...), calls...))
+		if err == nil && hex.EncodeToString(op.CallData) == hex.EncodeToString(want) {
+			matched = true
+		}
+	}
+	if op.Sender != safe.Address(ownerAddr) || !matched {
 		return "", errMismatch
 	}
 	if op.Factory != nil && (*op.Factory != safe.ProxyFactory || hex.EncodeToString(op.FactoryData) != hex.EncodeToString(safe.FactoryData(ownerAddr))) {

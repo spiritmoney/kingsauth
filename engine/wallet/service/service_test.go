@@ -394,12 +394,17 @@ func (c *caller) sendAny(device *mpc.Share, body map[string]any) (int, map[strin
 		var uj safe.JSON
 		b, _ = json.Marshal(out["userOp"])
 		_ = json.Unmarshal(b, &uj)
-		digest, err = CheckUserOp(in, 84532, evm.ChecksumAddress(device.Address()), uj)
+		var fee *FeeApproval
+		if out["fee"] != nil {
+			b, _ = json.Marshal(out["fee"])
+			_ = json.Unmarshal(b, &fee)
+		}
+		digest, err = CheckUserOp(in, chainOf(body), evm.ChecksumAddress(device.Address()), uj, fee)
 	} else {
 		var tj TxJSON
 		b, _ = json.Marshal(out["tx"])
 		_ = json.Unmarshal(b, &tj)
-		digest, err = CheckTx(in, 84532, tj)
+		digest, err = CheckTx(in, chainOf(body), tj)
 	}
 	if err != nil || plan.Digest != digest {
 		c.t.Fatalf("the plan signs something other than the transaction shown: %v", err)
@@ -418,6 +423,16 @@ func (c *caller) sendAny(device *mpc.Share, body map[string]any) (int, map[strin
 }
 
 const bob = "0x00000000000000000000000000000000000000b0"
+
+// chainOf is the chain id a send body names (base-sepolia by default).
+func chainOf(body map[string]any) uint64 {
+	if k, _ := body["chain"].(string); k != "" {
+		if c, ok := evm.ChainByKey(k); ok {
+			return c.ID
+		}
+	}
+	return 84532
+}
 
 // ----- tests -----
 
