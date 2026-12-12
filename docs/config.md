@@ -367,6 +367,28 @@ if (!(await auth.can(user, "song:delete", { orgId, unitId }))) {
 
 Leave out `orgId` to check the app-wide role. `auth.check` gives the same answer with the reason, such as `"not allowed by role in the organization"`. A banned user may do nothing. Your screens can ask `POST /can` to show or hide buttons, but only your server's check counts.
 
+### Your own rules
+
+Some rules do not fit in a role: "only during office hours", "only their own posts", "nobody renames anything during the conference". Add a `policy` function. It is asked after roles, for every check: `auth.can`, `POST /can` and KingsAuth's own organization routes.
+
+```js
+permissions: {
+  roles: { ... },
+  policy: async ({ user, action, orgId, unitId, resource, allowedByRole, via }) => {
+    if (action === "post:delete" && resource.authorId === user.id) return { allow: true, reason: "their own post" };
+    if (action === "org:update" && conferenceWeek()) return { allow: false, reason: "names are frozen this week" };
+    // return nothing: roles decide
+  },
+},
+```
+
+- Return `{ allow: true }` or `{ allow: false }`, with a `reason`, to decide. Return nothing to let roles decide. `true` and `false` work too.
+- Every decision your policy makes is written to the audit log as `policy.allow` or `policy.deny`, with the action, the organization and unit, your reason, what roles alone said, and `via` (`server`, `route` or `api-key`).
+- If the function throws or returns something else, the action is denied and `policy.error` is logged. It fails closed.
+- `resource` is whatever you passed to `auth.can` besides `orgId` and `unitId`. On KingsAuth's routes it holds what the route acts on, such as `{ memberId, userId, role }`.
+- A policy cannot let in a banned user, someone who is not a member of the organization a route belongs to, or anyone handing out a role stronger than their own.
+- It runs on every check, so keep it quick.
+
 KingsAuth's own organization routes check these permissions:
 
 | Permission | Lets someone |

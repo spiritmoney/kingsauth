@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -166,6 +166,36 @@ const (
 	AlgRS256 = "RS256"
 )
 
+// Policies runs the developer's own policy function, which can allow or
+// deny any action after roles have had their say. Added in 0.8.0.
+type Policies interface {
+	Decide(ctx context.Context, q PolicyQuery) (PolicyVerdict, error)
+}
+
+// PolicyQuery is what the policy function is asked.
+type PolicyQuery struct {
+	// User is the person acting: id, email, name, role.
+	User   map[string]any `json:"user"`
+	Action string         `json:"action"`
+	OrgID  string         `json:"orgId,omitempty"`
+	UnitID string         `json:"unitId,omitempty"`
+	// Resource is what the developer passed to auth.can, or what a
+	// KingsAuth route acts on (such as {"memberId": "..."}).
+	Resource map[string]any `json:"resource,omitempty"`
+	// AllowedByRole is the answer from roles alone, and RoleReason why.
+	AllowedByRole bool   `json:"allowedByRole"`
+	RoleReason    string `json:"roleReason"`
+	// Via is "server" (auth.can), "route" (a KingsAuth route or POST
+	// /can) or "api-key".
+	Via string `json:"via"`
+}
+
+// PolicyVerdict is "allow", "deny" or "" (no opinion: roles decide).
+type PolicyVerdict struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
+
 // Host is everything the engine is allowed to touch.
 type Host interface {
 	Store() Store
@@ -173,6 +203,8 @@ type Host interface {
 	Mail() Mailer
 	Passwords() Passwords
 	Signatures() Signatures
+	// Policies is nil when the developer has no policy function.
+	Policies() Policies
 	Now() time.Time
 	RandomBytes(n int) ([]byte, error)
 	Log(level, msg string, fields map[string]any)

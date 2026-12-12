@@ -100,11 +100,21 @@ func (e *Engine) Can(ctx context.Context, q CanQuery) (Decision, error) {
 	if e.banned(user) {
 		return Decision{Reason: "the user is banned"}, nil
 	}
-	return e.decide(ctx, user, q)
+	return e.decide(ctx, user, q, "server")
 }
 
-// decide checks roles for a user known to exist.
-func (e *Engine) decide(ctx context.Context, user hostapi.Row, q CanQuery) (Decision, error) {
+// decide checks roles, then the policy function, for a user known to
+// exist.
+func (e *Engine) decide(ctx context.Context, user hostapi.Row, q CanQuery, via string) (Decision, error) {
+	role, err := e.byRole(ctx, user, q)
+	if err != nil {
+		return Decision{}, err
+	}
+	return e.judge(ctx, user, q, role, via), nil
+}
+
+// byRole is the answer from roles alone.
+func (e *Engine) byRole(ctx context.Context, user hostapi.Row, q CanQuery) (Decision, error) {
 	var perms []string
 	where := "app-wide role"
 	if q.OrgID == "" {
@@ -145,9 +155,57 @@ func (e *Engine) canRoute(ctx context.Context, req Request) Response {
 	if !decodeBody(req, &body) || !validPermission(body.Action) || strings.Contains(body.Action, "*") || len(body.Resource) > maxResourceFields {
 		return errorResponse(400, "bad_request", "Send JSON with action, such as \"post:delete\", and optionally orgId and unitId.")
 	}
-	d, err := e.decide(ctx, user, CanQuery{UserID: rowString(session, "userId"), Action: body.Action, OrgID: body.OrgID, UnitID: body.UnitID, Resource: body.Resource})
+	d, err := e.decide(ctx, user, CanQuery{UserID: rowString(session, "userId"), Action: body.Action, OrgID: body.OrgID, UnitID: body.UnitID, Resource: body.Resource}, "route")
 	if err != nil {
 		return e.storeError(err)
 	}
 	return jsonResponse(200, map[string]any{"allowed": d.Allowed})
+}
+
+// judge asks the developer's policy function, when there is one, after
+// roles have answered. "allow" and "deny" win over roles and are written
+// to the audit log with the policy's reason. A policy that fails or
+// answers something else denies: it fails closed.
+func (e *Engine) judge(ctx context.Context, user hostapi.Row, q CanQuery, role Decision, via string) Decision {
+	p := e.host.Policies()
+	if p == nil {
+		return role
+	}
+	userID := rowString(user, "id")
+	v, err := p.Decide(ctx, hostapi.PolicyQuery{
+		User:   map[string]any{"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]},
+		Action: q.Action, OrgID: q.OrgID, UnitID: q.UnitID, Resource: q.Resource,
+		AllowedByRole: role.Allowed, RoleReason: role.Reason, Via: via,
+	})
+	meta := map[string]any{"action": q.Action, "orgId": q.OrgID, "unitId": q.UnitID, "allowedByRole": role.Allowed, "via": via}
+	if err != nil {
+		e.host.Log("error", "the policy function failed, so the action is denied", map[string]any{"action": q.Action, "error": err.Error()})
+		meta["reason"] = "the policy function failed"
+		e.audit(ctx, userID, "policy.error", meta)
+		return Decision{Reason: "the policy function failed"}
+	}
+	reason := strings.TrimSpace(v.Reason)
+	if len(reason) > maxReasonLength {
+		reason = reason[:maxReasonLength]
+	}
+	var d Decision
+	switch v.Decision {
+	case "":
+		return role
+	case "allow":
+		d = Decision{Allowed: true, Reason: "allowed by policy"}
+	case "deny":
+		d = Decision{Reason: "denied by policy"}
+	default:
+		e.host.Log("error", "the policy function answered something other than allow, deny or nothing, so the action is denied", map[string]any{"action": q.Action})
+		meta["reason"] = "the policy function's answer could not be read"
+		e.audit(ctx, userID, "policy.error", meta)
+		return Decision{Reason: "the policy function's answer could not be read"}
+	}
+	if reason != "" {
+		d.Reason += ": " + reason
+	}
+	meta["reason"] = reason
+	e.audit(ctx, userID, "policy."+v.Decision, meta)
+	return d
 }

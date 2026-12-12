@@ -26,6 +26,14 @@ type fakeHost struct {
 	logs []string
 	http func(hostapi.HTTPRequest) (hostapi.HTTPResponse, error)
 	reqs []hostapi.HTTPRequest
+	// policy, when set, stands in for the developer's policy function.
+	policy policyFunc
+}
+
+type policyFunc func(hostapi.PolicyQuery) (hostapi.PolicyVerdict, error)
+
+func (f policyFunc) Decide(_ context.Context, q hostapi.PolicyQuery) (hostapi.PolicyVerdict, error) {
+	return f(q)
 }
 
 type fakeHTTP struct{ h *fakeHost }
@@ -69,6 +77,12 @@ func (h *fakeHost) HTTP() hostapi.HTTPClient {
 func (h *fakeHost) Mail() hostapi.Mailer           { return h }
 func (h *fakeHost) Passwords() hostapi.Passwords   { return fakePasswords{} }
 func (h *fakeHost) Signatures() hostapi.Signatures { return testSignatures{} }
+func (h *fakeHost) Policies() hostapi.Policies {
+	if h.policy == nil {
+		return nil
+	}
+	return h.policy
+}
 func (h *fakeHost) Now() time.Time                 { return h.now }
 func (h *fakeHost) Log(level, msg string, _ map[string]any) {
 	h.mu.Lock()

@@ -30,7 +30,7 @@ A user in a response looks like this:
 Checks that KingsAuth is mounted.
 
 ```json
-200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.7.0" }
+200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.8.0" }
 ```
 
 ## Sessions
@@ -429,7 +429,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke` and `org.invitation.accept`.
+Event types include `user.created`, `sign_in.success`, `sign_in.banned`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 

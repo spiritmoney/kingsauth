@@ -107,3 +107,42 @@ test("organizations, Postgres", { skip: skipWithoutPostgres }, async () => {
     await db.drop();
   }
 });
+
+test("a policy function can allow or deny anything, and is audited", async () => {
+  const db = memoryAdapter();
+  const asked: any[] = [];
+  const auth = kingsAuth({
+    baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database: db,
+    emailAndPassword: { enabled: true }, password: { breachCheck: false },
+    email: { mailer: { send: async () => {} } },
+    organizations: { enabled: true }, maintenance: false,
+    permissions: {
+      policy: async (input) => {
+        asked.push(input);
+        if (input.action === "org:update") return { allow: false, reason: "frozen" };
+        if (input.action === "report:read") return { allow: input.resource.public === true, reason: "public only" };
+        if (input.action === "report:export") throw new Error("down");
+      },
+    },
+  });
+  const res = await auth.handler(new Request(origin + "/api/auth/sign-up/email", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: "ed@example.com", password: "a long passphrase" }),
+  }));
+  const user = (await res.json()).user;
+  const cookie = res.headers.getSetCookie()[0].split(";")[0];
+  const post = (path: string, body: object) => auth.handler(new Request(origin + "/api/auth" + path, {
+    method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+  const org = (await (await post("/org/create", { name: "Choir" })).json()).organization;
+  const upd = await post("/org/update", { orgId: org.id, name: "New" });
+  assert.equal(upd.status, 403);
+  assert.equal(asked.at(-1).via, "route");
+  assert.equal(asked.at(-1).allowedByRole, true);
+  assert.deepEqual(await auth.check(user, "report:read", { public: true }), { allowed: true, reason: "allowed by policy: public only" });
+  assert.equal(await auth.can(user, "report:read", { public: false }), false);
+  assert.equal(await auth.can(user, "org:read", { orgId: org.id }), true);
+  assert.deepEqual(await auth.check(user, "report:export"), { allowed: false, reason: "the policy function failed" });
+  const audit = await db.findMany("audit_event", { where: { type: "policy.deny" }, limit: 10 });
+  assert.ok(audit.some((a: any) => JSON.stringify(a.metadata).includes("frozen")));
+});

@@ -92,7 +92,18 @@ export interface KingsAuthConfig {
    * (org:read, member:read). creatorRole (default "owner") is given to
    * whoever creates an organization.
    */
-  permissions?: { roles?: Record<string, string[]>; creatorRole?: string };
+  permissions?: {
+    roles?: Record<string, string[]>;
+    creatorRole?: string;
+    /**
+     * Your own rule, asked after roles for every check (auth.can, POST
+     * /can, and KingsAuth's organization routes). Return { allow: true }
+     * or { allow: false } with a reason to decide, or nothing to let roles
+     * decide. Decisions and reasons go to the audit log. If it throws,
+     * the action is denied.
+     */
+    policy?: (input: PolicyInput) => PolicyResult | Promise<PolicyResult>;
+  };
   /**
    * Wallets: one per person, per chain, in this app, with the key split
    * three ways (the person's device, this app, a backup). Testnets only
@@ -189,6 +200,23 @@ export interface Resource {
   [field: string]: unknown;
 }
 
+/** What your policy function is asked. */
+export interface PolicyInput {
+  user: { id: string; email: string; name: string; role: string | null };
+  action: string;
+  orgId?: string;
+  unitId?: string;
+  resource: Record<string, unknown>;
+  /** The answer from roles alone, and why. */
+  allowedByRole: boolean;
+  roleReason: string;
+  /** "server" for auth.can, "route" for KingsAuth's routes and POST /can, "api-key" for API keys. */
+  via: "server" | "route" | "api-key";
+}
+
+/** Decide with { allow, reason }, or return nothing to let roles decide. */
+export type PolicyResult = { allow: boolean; reason?: string } | boolean | null | undefined | void;
+
 /** auth.check's answer. */
 export interface Decision {
   allowed: boolean;
@@ -207,6 +235,25 @@ export interface RotateReport {
 const socketAddresses = new WeakMap<Request, string>();
 
 /** For adapters that know the caller's socket address. */
+// runPolicy calls the developer's policy and turns its answer into the
+// engine's verdict. Anything unexpected is passed on as is, so the engine
+// denies it.
+async function runPolicy(policy: NonNullable<NonNullable<KingsAuthConfig["permissions"]>["policy"]>, json: string): Promise<string> {
+  const q = JSON.parse(json);
+  const input: PolicyInput = {
+    user: { id: q.user?.id, email: q.user?.email, name: q.user?.name ?? "", role: q.user?.role ?? null },
+    action: q.action, orgId: q.orgId || undefined, unitId: q.unitId || undefined, resource: q.resource ?? {},
+    allowedByRole: !!q.allowedByRole, roleReason: q.roleReason ?? "", via: q.via,
+  };
+  const r = await policy(input);
+  if (r === undefined || r === null) return JSON.stringify({ decision: "" });
+  if (typeof r === "boolean") return JSON.stringify({ decision: r ? "allow" : "deny" });
+  if (typeof r === "object" && typeof r.allow === "boolean") {
+    return JSON.stringify({ decision: r.allow ? "allow" : "deny", reason: typeof r.reason === "string" ? r.reason : "" });
+  }
+  return JSON.stringify({ decision: "unreadable" });
+}
+
 export function rememberClientIP(request: Request, ip: string | undefined) {
   if (ip) socketAddresses.set(request, ip.replace(/^::ffff:/, ""));
 }
@@ -278,6 +325,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
     verifySignature: async (alg: string, key: Uint8Array, data: Uint8Array, sig: Uint8Array) =>
       verifySignature(alg, key, data, sig),
+    ...(config.permissions?.policy ? { policy: async (json: string) => runPolicy(config.permissions!.policy!, json) } : {}),
     now: () => Date.now(),
     randomBytes: (n: number) => new Uint8Array(randomBytes(n)),
     log: (level: string, message: string, fields: string) => log(level, message, JSON.parse(fields || "{}")),

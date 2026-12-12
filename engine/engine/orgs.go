@@ -137,9 +137,21 @@ func orgForbidden() Response {
 	return errorResponse(403, "forbidden", "Your role here does not allow this.")
 }
 
-// need answers forbidden unless the caller may do action at unitID.
-func (e *Engine) need(c *orgCall, action, unitID string) *Response {
-	if allows(e.permsAt(c.orgScope, unitID), action) {
+// need answers forbidden unless the caller may do action at unitID, by
+// role and then by the policy function.
+func (e *Engine) need(ctx context.Context, c *orgCall, action, unitID string, resource map[string]any) *Response {
+	return e.needPerms(ctx, c, action, unitID, e.permsAt(c.orgScope, unitID), resource)
+}
+
+func (e *Engine) needPerms(ctx context.Context, c *orgCall, action, unitID string, perms []string, resource map[string]any) *Response {
+	role := Decision{Allowed: allows(perms, action)}
+	if role.Allowed {
+		role.Reason = "allowed by role in the organization"
+	} else {
+		role.Reason = "not allowed by role in the organization"
+	}
+	q := CanQuery{UserID: c.userID, Action: action, OrgID: rowString(c.org, "id"), UnitID: unitID, Resource: resource}
+	if e.judge(ctx, c.user, q, role, "route").Allowed {
 		return nil
 	}
 	r := orgForbidden()
@@ -319,8 +331,8 @@ func (e *Engine) getOrg(ctx context.Context, req Request, q url.Values) Response
 	if r != nil {
 		return *r
 	}
-	if !allows(e.permsAnywhere(c.orgScope), "org:read") {
-		return orgForbidden()
+	if r := e.needPerms(ctx, c, "org:read", "", e.permsAnywhere(c.orgScope), nil); r != nil {
+		return *r
 	}
 	units := []any{}
 	for _, u := range c.units {
@@ -359,7 +371,7 @@ func (e *Engine) updateOrg(ctx context.Context, req Request) Response {
 	if r != nil {
 		return *r
 	}
-	if r := e.need(c, "org:update", ""); r != nil {
+	if r := e.need(ctx, c, "org:update", "", nil); r != nil {
 		return *r
 	}
 	change := hostapi.Row{"updatedAt": millis(e.host.Now())}
@@ -404,7 +416,7 @@ func (e *Engine) deleteOrg(ctx context.Context, req Request) Response {
 	if r != nil {
 		return *r
 	}
-	if r := e.need(c, "org:delete", ""); r != nil {
+	if r := e.need(ctx, c, "org:delete", "", nil); r != nil {
 		return *r
 	}
 	if err := e.removeOrgData(ctx, body.OrgID); err != nil {
@@ -444,7 +456,7 @@ func (e *Engine) createUnit(ctx context.Context, req Request) Response {
 	if body.ParentID != "" && c.units[body.ParentID] == nil {
 		return errorResponse(404, "unit_not_found", "No unit with this id in this organization.")
 	}
-	if r := e.need(c, "unit:create", body.ParentID); r != nil {
+	if r := e.need(ctx, c, "unit:create", body.ParentID, nil); r != nil {
 		return *r
 	}
 	name, ok := cleanOrgName(body.Name)
@@ -493,7 +505,7 @@ func (e *Engine) updateUnit(ctx context.Context, req Request) Response {
 	if c.units[body.UnitID] == nil {
 		return errorResponse(404, "unit_not_found", "No unit with this id in this organization.")
 	}
-	if r := e.need(c, "unit:update", body.UnitID); r != nil {
+	if r := e.need(ctx, c, "unit:update", body.UnitID, nil); r != nil {
 		return *r
 	}
 	change := hostapi.Row{"updatedAt": millis(e.host.Now())}
@@ -512,7 +524,7 @@ func (e *Engine) updateUnit(ctx context.Context, req Request) Response {
 		if p != "" && c.below(p, body.UnitID) {
 			return errorResponse(400, "invalid_parent", "A unit cannot move under itself or one of its own units.")
 		}
-		if r := e.need(c, "unit:update", p); r != nil {
+		if r := e.need(ctx, c, "unit:update", p, nil); r != nil {
 			return *r
 		}
 		if c.depth(p)+c.height(body.UnitID) > e.cfg.Organizations.MaxDepth {
@@ -563,7 +575,7 @@ func (e *Engine) deleteUnit(ctx context.Context, req Request) Response {
 	if c.units[body.UnitID] == nil {
 		return errorResponse(404, "unit_not_found", "No unit with this id in this organization.")
 	}
-	if r := e.need(c, "unit:delete", body.UnitID); r != nil {
+	if r := e.need(ctx, c, "unit:delete", body.UnitID, nil); r != nil {
 		return *r
 	}
 	for _, u := range c.units {
@@ -597,7 +609,7 @@ func (e *Engine) listMembers(ctx context.Context, req Request, q url.Values) Res
 	if unitID != "" && c.units[unitID] == nil {
 		return errorResponse(404, "unit_not_found", "No unit with this id in this organization.")
 	}
-	if r := e.need(c, "member:read", unitID); r != nil {
+	if r := e.need(ctx, c, "member:read", unitID, nil); r != nil {
 		return *r
 	}
 	limit, offset, ok := pageParams(q, defaultMemberPage)
@@ -671,7 +683,7 @@ func (e *Engine) updateMember(ctx context.Context, req Request) Response {
 		return *r
 	}
 	unitID := rowString(m, "unitId")
-	if r := e.need(c, "member:update", unitID); r != nil {
+	if r := e.need(ctx, c, "member:update", unitID, map[string]any{"memberId": body.MemberID, "userId": m["userId"], "role": body.Role}); r != nil {
 		return *r
 	}
 	// Changing someone's role takes their old rights away and gives the
@@ -718,7 +730,7 @@ func (e *Engine) removeMember(ctx context.Context, req Request) Response {
 		return *r
 	}
 	if rowString(m, "userId") != c.userID {
-		if r := e.need(c, "member:remove", rowString(m, "unitId")); r != nil {
+		if r := e.need(ctx, c, "member:remove", rowString(m, "unitId"), map[string]any{"memberId": body.MemberID, "userId": m["userId"]}); r != nil {
 			return *r
 		}
 		if r := e.mayRevoke(c, m); r != nil {
@@ -760,7 +772,7 @@ func (e *Engine) invite(ctx context.Context, req Request) Response {
 	if body.UnitID != "" && c.units[body.UnitID] == nil {
 		return errorResponse(404, "unit_not_found", "No unit with this id in this organization.")
 	}
-	if r := e.need(c, "invitation:create", body.UnitID); r != nil {
+	if r := e.need(ctx, c, "invitation:create", body.UnitID, map[string]any{"email": strings.TrimSpace(body.Email), "role": body.Role}); r != nil {
 		return *r
 	}
 	email, ok := normalizeEmail(body.Email)
@@ -817,11 +829,18 @@ func (e *Engine) listInvitations(ctx context.Context, req Request, q url.Values)
 	}
 	now := e.host.Now()
 	out := []any{}
+	may := map[string]bool{}
 	for _, inv := range all {
 		if now.After(rowTime(inv, "expiresAt")) {
 			continue
 		}
-		if allows(e.permsAt(c.orgScope, rowString(inv, "unitId")), "invitation:read") {
+		unit := rowString(inv, "unitId")
+		ok, seen := may[unit]
+		if !seen {
+			ok = e.need(ctx, c, "invitation:read", unit, nil) == nil
+			may[unit] = ok
+		}
+		if ok {
 			out = append(out, invitationJSON(inv))
 		}
 	}
@@ -849,7 +868,7 @@ func (e *Engine) revokeInvitation(ctx context.Context, req Request) Response {
 	if inv == nil {
 		return errorResponse(404, "invitation_not_found", "No invitation with this id. It may have been accepted, revoked or replaced.")
 	}
-	if r := e.need(c, "invitation:revoke", rowString(inv, "unitId")); r != nil {
+	if r := e.need(ctx, c, "invitation:revoke", rowString(inv, "unitId"), map[string]any{"invitationId": body.InvitationID}); r != nil {
 		return *r
 	}
 	if err := store.Delete(ctx, "org_invitation", hostapi.Where{"id": body.InvitationID}); err != nil {

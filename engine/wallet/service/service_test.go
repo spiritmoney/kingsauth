@@ -33,6 +33,7 @@ func (h *testHost) HTTP() hostapi.HTTPClient       { return h.chain }
 func (h *testHost) Mail() hostapi.Mailer           { return nil }
 func (h *testHost) Passwords() hostapi.Passwords   { return nil }
 func (h *testHost) Signatures() hostapi.Signatures { return nil }
+func (h *testHost) Policies() hostapi.Policies     { return nil }
 func (h *testHost) Now() time.Time {
 	h.mu.Lock()
 	defer h.mu.Unlock()

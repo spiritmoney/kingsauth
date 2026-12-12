@@ -135,6 +135,29 @@ func (s signatures) Verify(_ context.Context, alg string, publicKey, data, sig [
 	return v.Bool(), nil
 }
 
+// Policies runs the developer's policy function through the host's
+// "policy" call, when the host has one.
+func (h *Host) Policies() hostapi.Policies {
+	if f := h.obj.Get("policy"); f.Type() != js.TypeFunction {
+		return nil
+	}
+	return policies{h}
+}
+
+type policies struct{ h *Host }
+
+func (p policies) Decide(_ context.Context, q hostapi.PolicyQuery) (hostapi.PolicyVerdict, error) {
+	v, err := p.h.call("policy", toJSON(q))
+	if err != nil {
+		return hostapi.PolicyVerdict{}, err
+	}
+	var out hostapi.PolicyVerdict
+	if v.Type() == js.TypeString {
+		err = json.Unmarshal([]byte(v.String()), &out)
+	}
+	return out, err
+}
+
 func bytesToJS(b []byte) js.Value {
 	a := js.Global().Get("Uint8Array").New(len(b))
 	js.CopyBytesToJS(a, b)
