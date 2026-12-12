@@ -195,6 +195,14 @@ export const schema: Record<string, Model> = {
       updatedAt: f("updated_at", "timestamp"),
     },
   },
+  wallet_entitlement: {
+    table: "wallet_entitlement",
+    fields: {
+      id: f("id", "string"),
+      token: f("token", "string"),
+      fetchedAt: f("fetched_at", "timestamp"),
+    },
+  },
   wallet_run: {
     table: "wallet_run",
     fields: {

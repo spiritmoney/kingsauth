@@ -5,8 +5,19 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 engine="$here/../../engine"
 mkdir -p "$here/dist"
+# The public key(s) that sign Pro entitlements are pinned in wallet.wasm at
+# build time, as "id:hex,id:hex". Without it the build trusts only the
+# development key, whose private half is public: fine for tests, never for a
+# release (KINGSAUTH_RELEASE=1 refuses).
+ldflags="-s -w"
+if [ -n "${KINGSAUTH_ENTITLEMENT_KEYS:-}" ]; then
+  ldflags="$ldflags -X github.com/kingsauth/kingsauth/engine/wallet/service.pinnedKeys=$KINGSAUTH_ENTITLEMENT_KEYS"
+elif [ "${KINGSAUTH_RELEASE:-}" = "1" ]; then
+  echo "KINGSAUTH_RELEASE=1 needs KINGSAUTH_ENTITLEMENT_KEYS (the wallet service's public key, as id:hex)." >&2
+  exit 1
+fi
 build() {
-  (cd "$engine" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$here/dist/$1.wasm" "./cmd/$1-wasm")
+  (cd "$engine" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="$ldflags" -o "$here/dist/$1.wasm" "./cmd/$1-wasm")
   sha256sum "$here/dist/$1.wasm" | cut -d' ' -f1 > "$here/dist/$1.wasm.sha256"
   echo "$1.wasm $(stat -c%s "$here/dist/$1.wasm") bytes, sha256 $(cat "$here/dist/$1.wasm.sha256")"
 }

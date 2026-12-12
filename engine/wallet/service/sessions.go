@@ -133,6 +133,9 @@ func (s *Service) sessionCreate(ctx context.Context, req Request, pr *Principal)
 	if !s.sessionsOn(body.Chain) {
 		return sessionsOff()
 	}
+	if !s.entitled(ctx, FeatureSessionKeys) {
+		return planRequired()
+	}
 	if !pr.StepUpFresh {
 		return jsonResponse(403, map[string]any{"error": map[string]string{
 			"code": "step_up_required", "message": "Confirm it's you first: enter your password, a code or use a passkey.",
@@ -424,6 +427,10 @@ func (s *Service) sessionSend(ctx context.Context, req Request, pr *Principal) R
 	if resp != nil {
 		return *resp
 	}
+	if !s.entitled(ctx, FeatureSessionKeys) {
+		s.endSession(ctx, row, "revoked")
+		return planRequired()
+	}
 	switch rowString(row, "status") {
 	case "active":
 	case "expired":
@@ -552,6 +559,18 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) {
 	for _, r := range rows {
 		if r["sealedKey"] != nil {
 			s.endSession(ctx, r, "expired")
+		}
+	}
+	// A project that is no longer on Pro: session keys end, and each is
+	// queued to come off its account.
+	if s.cfg.Chains != nil && !s.entitled(ctx, FeatureSessionKeys) {
+		active, err := s.host.Store().FindMany(ctx, sessionModel, hostapi.Query{Where: hostapi.Where{"status": "active"}, Limit: 100})
+		if err != nil {
+			return
+		}
+		for _, r := range active {
+			s.endSession(ctx, r, "revoked")
+			s.audit(ctx, rowString(r, "userId"), "wallet.session.revoked", map[string]any{"chain": r["chain"], "session": r["id"], "reason": "plan"})
 		}
 	}
 }

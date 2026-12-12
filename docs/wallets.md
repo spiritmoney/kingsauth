@@ -113,11 +113,13 @@ The `account` setting applies to wallets made from then on. A wallet made as `"e
 
 ### Pro features
 
-Three features for smart accounts are part of the Pro plan. Turn them on with `plan: "pro"` in `wallets`:
+Three features for smart accounts are part of the Pro plan. Ask for them with `plan: "pro"` in `wallets`, together with your project key and the wallet service's address:
 
 ```js
 wallets: {
   plan: "pro",
+  projectKey: process.env.KINGSAUTH_PROJECT_KEY,      // kwp_..., from the wallet service
+  entitlementUrl: process.env.KINGSAUTH_WALLET_SERVICE,
   chains: {
     "base-sepolia": {
       rpcUrl, account: "safe", bundlerUrl,
@@ -132,6 +134,14 @@ wallets: {
   },
 },
 ```
+
+**The plan is checked, not trusted.** `plan: "pro"` only says what you want. The features work while the wallet service has given your project a current Pro entitlement: a short statement, signed by the service, that names your project, its plan and the features. KingsAuth checks the signature against a key built into `wallet.wasm`, asks the service for a fresh one about once an hour, and keeps the latest in your database (`wallet_entitlement`), so every server process sees it. If the service cannot be reached, the last entitlement keeps working until it expires and for one more day. Then, or when payment lapses and the service issues a free entitlement, the features switch off cleanly:
+
+- sends carry on, with ordinary fees paid from the account (a paymaster or fee token is skipped, not failed);
+- new session keys are refused (`plan_required`), and live ones are revoked and queued for removal from the account;
+- `GET /wallets` says what is going on: `plan: { configured, active, expiresAt, features }`.
+
+Plain wallet sends never depend on the plan. The key that signs entitlements is the wallet service's; builds of KingsAuth that ship pin it, and a build made without it trusts only a development key (`plan.developmentKey: true`), which is for tests.
 
 **Your paymaster pays the fees.** With `paymaster`, KingsAuth asks your own ERC-7677 paymaster service for its data (`pm_getPaymasterStubData`, then `pm_getPaymasterData` once gas is known) through your server's `fetch`, and puts it in the operation. `context` goes to the paymaster as it is, for example a sponsorship policy. The person needs no native coin for fees; anything they send still needs to be in the account. `confirm` shows `sponsored: true` and a fee of `"0"`. KingsAuth runs no paymaster: bring your own.
 

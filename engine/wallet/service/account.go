@@ -277,7 +277,7 @@ func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, c
 	op.CallGasLimit, op.VerificationGasLimit, op.PreVerificationGas = new(big.Int), new(big.Int), new(big.Int)
 	var fee *FeeApproval
 	final := true
-	if s.cfg.Chains[c.Key].Paymaster != nil {
+	if pm := s.cfg.Chains[c.Key].Paymaster; pm != nil && s.entitled(ctx, FeaturePaymaster) && (pm.FeeToken == "" || s.entitled(ctx, FeatureFeeToken)) {
 		if fee, final, err = s.usePaymaster(ctx, c, op, calls); err != nil {
 			return fail(err)
 		}

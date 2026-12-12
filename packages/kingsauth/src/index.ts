@@ -170,8 +170,16 @@ export interface WalletsConfig {
   dailyLimit?: string;
   /** Ask for a fresh step-up before the first send to an address. Default true. */
   confirmNewRecipients?: boolean;
-  /** "pro" turns on paymasters, fees in tokens and session keys. */
+  /**
+   * "pro" asks for paymasters, fees in tokens and session keys. They work
+   * only while your project has a current Pro entitlement from the hosted
+   * wallet service, which needs projectKey and entitlementUrl.
+   */
   plan?: "pro";
+  /** Your project key from the wallet service ("kwp_..."). Server only; keep it secret. */
+  projectKey?: string;
+  /** The address of the wallet service your project is on. */
+  entitlementUrl?: string;
 }
 
 export interface OAuthProviderConfig {
@@ -431,6 +439,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       dailyLimit: w.dailyLimit,
       confirmNewRecipients: w.confirmNewRecipients,
       plan: w.plan,
+      projectKey: w.projectKey,
+      entitlementUrl: w.entitlementUrl,
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;

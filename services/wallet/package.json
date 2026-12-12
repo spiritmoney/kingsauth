@@ -1,0 +1,21 @@
+{
+  "name": "kingsauth-wallet-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The hosted wallet service: projects, API keys, usage, plans and entitlements. It never holds keys or funds.",
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2"
+  }
+}

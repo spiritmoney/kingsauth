@@ -77,7 +77,11 @@ Things to check: the key never leaves the server unsealed and is never logged; a
 
 Both services are chosen by the developer and reached through the host's `fetch`. We treat them as able to refuse or delay service but not to change what is signed.
 
-### 6. Wallet hardening
+### 6. Pro entitlement
+
+`engine/wallet/service/entitlement.go`: the signed entitlement (Ed25519 over a domain-separated payload), pinned keys with ids (`pinnedKeys`, replaced at build with `KINGSAUTH_ENTITLEMENT_KEYS`), project binding, expiry plus a 24-hour grace, the store copy, and where the features are gated (`entitled`). Check that no path reaches a Pro feature without it, that a development-key build cannot be mistaken for a release (`DevelopmentKey`, `plan.developmentKey`), and that a downgrade leaves sends working. The service that issues entitlements is in `services/wallet` (see its audit scope in Phase 4). Tests: `TestEntitlementVerification`, `TestEntitlementVector` (checked against what the TypeScript issuer makes), `TestProNeedsAnEntitlement`, `TestEntitlementOfflineGrace`, `TestPlanFlagAloneUnlocksNothing`.
+
+### 7. Wallet hardening
 
 | Path | What |
 | --- | --- |

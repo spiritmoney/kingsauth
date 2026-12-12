@@ -11,6 +11,7 @@ package service
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -53,8 +54,18 @@ type Config struct {
 	// to an address. Defaults to true.
 	ConfirmNewRecipients *bool `json:"confirmNewRecipients"`
 	// Plan "pro" turns on the Pro features: paymasters, fees in tokens and
-	// session keys.
+	// session keys. It says what the developer wants: the features work
+	// only with a current entitlement from the hosted wallet service
+	// (entitlement.go).
 	Plan string `json:"plan"`
+	// ProjectKey ("kwp_...") and EntitlementURL, the hosted wallet
+	// service's address, are how the service gets its entitlement. Both
+	// are needed with plan "pro".
+	ProjectKey     string `json:"projectKey"`
+	EntitlementURL string `json:"entitlementUrl"`
+	// EntitlementKeys replaces the pinned keys in tests. Never read from
+	// JSON, so a host cannot set it.
+	EntitlementKeys map[string]ed25519.PublicKey `json:"-"`
 }
 
 type ChainConfig struct {
@@ -125,6 +136,7 @@ type Service struct {
 	live      map[string]*liveRun
 	lastSweep time.Time
 	checked   map[string]bool // chains whose smart account contracts were checked
+	ent       entState
 }
 
 const maxRunWait = 10 * time.Second
@@ -189,6 +201,14 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 		s.assets[key] = a
 		if err := proChain(key, c, cc, cfg.Plan, a); err != nil {
 			return nil, err
+		}
+	}
+	if cfg.Plan == "pro" {
+		if _, ok := projectID(cfg.ProjectKey); !ok {
+			return nil, &ConfigError{"wallets.projectKey", "Pro needs your project key from the wallet service (it starts with kwp_)."}
+		}
+		if !validRPC(cfg.EntitlementURL) {
+			return nil, &ConfigError{"wallets.entitlementUrl", "Give the https address of the wallet service your project is on."}
 		}
 	}
 	var err error
@@ -502,6 +522,7 @@ func (s *Service) list(ctx context.Context, pr *Principal) Response {
 		"limits": map[string]any{
 			"perTransaction": FormatUnits(s.perTx), "daily": FormatUnits(s.daily), "confirmNewRecipients": s.confirm,
 		},
+		"plan": s.planJSON(ctx),
 	})
 }
 

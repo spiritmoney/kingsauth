@@ -186,6 +186,8 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
   for (const old of (env.KINGSAUTH_WALLET_KEY_PREVIOUS ?? "").split(",")) add("KINGSAUTH_WALLET_KEY", old.trim(), false);
   for (const s of loaded.secrets ?? []) add(s.name, s.value, true);
   for (const [k, v] of Object.entries(env)) if (clientSecretName.test(k)) add(k, v, true);
+  // The wallet service project key ("kwp_...") is a secret too, whatever it is called.
+  for (const [k, v] of Object.entries(env)) if (v.startsWith("kwp_")) add(k, v, true);
 
   const leaks: { where: string; oauth: boolean; name: string }[] = [];
   // A public prefix makes a value part of the browser bundle.

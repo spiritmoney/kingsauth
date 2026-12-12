@@ -25,9 +25,11 @@ func proService(t *testing.T, chainID uint64, key string, change func(*ChainConf
 	b := anviltest.NewBundler(chain)
 	cc := ChainConfig{RPCURL: chain.URL, Account: "safe", BundlerURL: b.URL}
 	change(&cc)
-	s, h := newService(t, Config{Plan: "pro", Chains: map[string]ChainConfig{key: cc}})
+	ent := newEntitlements(t)
+	s, h := newService(t, Config{Plan: "pro", Chains: map[string]ChainConfig{key: cc}, ProjectKey: testProjectKey, EntitlementURL: ent.URL, EntitlementKeys: testEntitlementKeys})
 	h.http = anviltest.HTTP{}
 	h.now = time.Now()
+	entServers.Store(s, ent)
 	return s, h, chain, b
 }
 
@@ -293,20 +295,20 @@ func TestProConfig(t *testing.T) {
 	if _, err := New(Config{WalletKey: walletKey, Chains: map[string]ChainConfig{"base-sepolia": pm}}, &testHost{}); err == nil {
 		t.Error("a paymaster without the Pro plan was accepted")
 	}
-	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", Chains: map[string]ChainConfig{"base-sepolia": pm}}, &testHost{}); err != nil {
+	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", ProjectKey: testProjectKey, EntitlementURL: "https://wallet.example.com", Chains: map[string]ChainConfig{"base-sepolia": pm}}, &testHost{}); err != nil {
 		t.Errorf("Pro paymaster: %v", err)
 	}
 	sk := base
 	sk.SessionKeys = &SessionKeysConfig{Enabled: true}
-	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", Chains: map[string]ChainConfig{"base-sepolia": sk}}, &testHost{}); err == nil {
+	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", ProjectKey: testProjectKey, EntitlementURL: "https://wallet.example.com", Chains: map[string]ChainConfig{"base-sepolia": sk}}, &testHost{}); err == nil {
 		t.Error("session keys on a chain without the AllowanceModule were accepted")
 	}
-	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", Chains: map[string]ChainConfig{"ethereum-sepolia": sk}}, &testHost{}); err != nil {
+	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", ProjectKey: testProjectKey, EntitlementURL: "https://wallet.example.com", Chains: map[string]ChainConfig{"ethereum-sepolia": sk}}, &testHost{}); err != nil {
 		t.Errorf("session keys on Ethereum Sepolia: %v", err)
 	}
 	ft := base
 	ft.Paymaster = &PaymasterConfig{URL: "https://pm.example.com", FeeToken: "DAI", MaxFee: "1"}
-	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", Chains: map[string]ChainConfig{"base-sepolia": ft}}, &testHost{}); err == nil {
+	if _, err := New(Config{WalletKey: walletKey, Plan: "pro", ProjectKey: testProjectKey, EntitlementURL: "https://wallet.example.com", Chains: map[string]ChainConfig{"base-sepolia": ft}}, &testHost{}); err == nil {
 		t.Error("a fee token off the list was accepted")
 	}
 }

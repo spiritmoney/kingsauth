@@ -9,6 +9,7 @@ import pg from "pg";
 import { kingsAuth, memoryAdapter, type StoreAdapter } from "../src/index.ts";
 import { pgAdapter } from "../src/adapters/index.ts";
 import { createClient, memoryStorage, KingsAuthError } from "../src/client/index.ts";
+import { developmentKey, issue, PRO_FEATURES } from "../../../services/wallet/src/entitlement.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
 
 const origin = "http://localhost:3000";
@@ -425,6 +426,10 @@ test("wallets: session keys (Pro) send without the device, within their limit", 
   const ops: any[] = [];
   const raw: string[] = [];
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "https://wallet.test/v1/entitlement") {
+      const now = Date.now();
+      return Response.json({ entitlement: issue(developmentKey(), { project: "prj12345678", plan: "pro", features: PRO_FEATURES, issuedAt: now, expiresAt: now + 86_400_000 }) });
+    }
     const call = JSON.parse(String(init?.body));
     const answer = (result: unknown) => Response.json({ jsonrpc: "2.0", id: call.id, result });
     if (String(input) === bundlerUrl) {
@@ -452,7 +457,7 @@ test("wallets: session keys (Pro) send without the device, within their limit", 
     return answer(r[call.method]);
   }) as typeof globalThis.fetch;
   const auth = server(memoryAdapter(), fetch, {
-    plan: "pro",
+    plan: "pro", projectKey: "kwp_prj12345678_0123456789abcdef0123", entitlementUrl: "https://wallet.test",
     chains: { "ethereum-sepolia": { rpcUrl: rpc, account: "safe", bundlerUrl, sessionKeys: { enabled: true } } },
   });
   const cookie = await signUp(auth, "ada@example.com");
