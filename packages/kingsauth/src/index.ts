@@ -7,6 +7,7 @@ import { loadEngine, type EngineInstance } from "./engine.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 
 import type { Row, StoreAdapter } from "./store.ts";
+import type { EmailMessage, Mailer } from "./plugins/mail.ts";
 
 export type { Row, StoreAdapter } from "./store.ts";
 
@@ -16,6 +17,18 @@ export interface KingsAuthConfig {
   trustedOrigins: string[];
   database: StoreAdapter;
   emailAndPassword?: { enabled: boolean };
+  /** Your mailer. KingsAuth never sends email itself. */
+  email?: {
+    mailer: Mailer;
+    /** Shown in emails. Defaults to your baseURL's host. */
+    appName?: string;
+    /** Replace the wording or design of any email, by kind. */
+    templates?: Partial<Record<string, (data: Record<string, string>, message: EmailMessage) =>
+      Partial<Pick<EmailMessage, "subject" | "text" | "html">>>>;
+  };
+  emailVerification?: { sendOnSignUp?: boolean; required?: boolean };
+  emailOTP?: { enabled: boolean; disableSignUp?: boolean };
+  magicLink?: { enabled: boolean; disableSignUp?: boolean };
   session?: { idleSeconds?: number; absoluteSeconds?: number };
   basePath?: string;
   logger?: (level: string, message: string, fields: Row) => void;
@@ -58,6 +71,13 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     increment: async (m: string, id: string, field: string, c: string) =>
       JSON.stringify(await db.increment(m, id, field, JSON.parse(c))),
     deleteExpired: (m: string, before: number) => db.deleteExpired(m, before),
+    sendMail: async (json: string) => {
+      const mail = config.email;
+      if (!mail) throw new Error("no mailer configured");
+      const msg = JSON.parse(json) as EmailMessage;
+      const custom = mail.templates?.[msg.kind]?.(msg.data ?? {}, msg);
+      await mail.mailer.send({ ...msg, ...custom });
+    },
     passwordHash: (pw: string) => hashPassword(pw),
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
     now: () => Date.now(),
@@ -75,6 +95,11 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       emailPassword: config.emailAndPassword?.enabled ?? false,
       sessionIdle: config.session?.idleSeconds,
       sessionAbsolute: config.session?.absoluteSeconds,
+      appName: config.email?.appName,
+      mailer: !!config.email?.mailer,
+      emailVerification: config.emailVerification ?? {},
+      emailOTP: config.emailOTP ?? {},
+      magicLink: config.magicLink ?? {},
     }), host);
     if ("error" in made) throw new Error(made.error);
     return made;

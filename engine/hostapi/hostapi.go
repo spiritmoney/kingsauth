@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -72,12 +72,17 @@ type HTTPClient interface {
 	Do(ctx context.Context, req HTTPRequest) (HTTPResponse, error)
 }
 
-// Message is an email handed to the developer's own provider.
+// Message is an email handed to the developer's own provider. KingsAuth
+// never sends mail itself. Kind names the email ("magic-link", "sign-in-otp"
+// and so on) and Data holds its values ("url", "otp"), so the host can swap
+// in the developer's own wording and design.
 type Message struct {
-	To      string `json:"to"`
-	Subject string `json:"subject"`
-	Text    string `json:"text"`
-	HTML    string `json:"html,omitempty"`
+	To      string            `json:"to"`
+	Subject string            `json:"subject"`
+	Text    string            `json:"text"`
+	HTML    string            `json:"html,omitempty"`
+	Kind    string            `json:"kind"`
+	Data    map[string]string `json:"data,omitempty"`
 }
 
 type Mailer interface {

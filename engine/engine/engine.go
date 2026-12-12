@@ -27,6 +27,33 @@ type Config struct {
 	// Session lifetimes, in seconds. Zero means the default.
 	SessionIdle     int `json:"sessionIdle"`
 	SessionAbsolute int `json:"sessionAbsolute"`
+
+	// AppName appears in emails. Defaults to the baseURL's host.
+	AppName string `json:"appName"`
+	// Mailer is true when the host has the developer's mailer. KingsAuth
+	// never sends mail itself.
+	Mailer            bool                    `json:"mailer"`
+	EmailVerification EmailVerificationConfig `json:"emailVerification"`
+	EmailOTP          EmailOTPConfig          `json:"emailOTP"`
+	MagicLink         MagicLinkConfig         `json:"magicLink"`
+}
+
+type EmailVerificationConfig struct {
+	// SendOnSignUp emails a verification link after email sign-up.
+	SendOnSignUp bool `json:"sendOnSignUp"`
+	// Required refuses password sign-in until the email is verified.
+	Required bool `json:"required"`
+}
+
+type EmailOTPConfig struct {
+	Enabled bool `json:"enabled"`
+	// DisableSignUp stops codes from creating new users.
+	DisableSignUp bool `json:"disableSignUp"`
+}
+
+type MagicLinkConfig struct {
+	Enabled       bool `json:"enabled"`
+	DisableSignUp bool `json:"disableSignUp"`
 }
 
 // Request and Response mirror the standard web Request and Response.
@@ -46,6 +73,7 @@ type Response struct {
 // Engine handles requests for one configured app.
 type Engine struct {
 	cfg        Config
+	base       *url.URL
 	host       hostapi.Host
 	secure     bool
 	cookieName string
@@ -88,8 +116,15 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if len(cfg.TrustedOrigins) == 0 {
 		return nil, &ConfigError{"trustedOrigins", "List the web addresses allowed to call KingsAuth, for example [\"https://app.example.com\"]."}
 	}
+	needsMail := cfg.EmailOTP.Enabled || cfg.MagicLink.Enabled || cfg.EmailVerification.SendOnSignUp || cfg.EmailVerification.Required
+	if needsMail && !cfg.Mailer {
+		return nil, &ConfigError{"email.mailer", "Email codes, magic links and verification need your mailer. Add email: { mailer: ... } to auth.ts, for example consoleMailer() while developing."}
+	}
 	if cfg.BasePath == "" {
 		cfg.BasePath = defaultBasePath
+	}
+	if cfg.AppName == "" {
+		cfg.AppName = base.Host
 	}
 	if cfg.SessionIdle <= 0 {
 		cfg.SessionIdle = defaultSessionIdle
@@ -102,7 +137,7 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if secure {
 		name = "__Host-kingsauth.session"
 	}
-	return &Engine{cfg: cfg, host: host, secure: secure, cookieName: name}, nil
+	return &Engine{cfg: cfg, base: base, host: host, secure: secure, cookieName: name}, nil
 }
 
 // Handle answers one request. It never panics on bad input; every failure is
@@ -144,6 +179,29 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	case method == "POST" && route == "/sign-out":
 		return e.signOut(ctx, req)
 	}
+	if e.cfg.Mailer {
+		q := u.Query()
+		switch {
+		case method == "POST" && route == "/send-verification-email":
+			return e.sendVerificationEmail(ctx, req)
+		case method == "GET" && route == "/verify-email":
+			return e.verifyEmail(ctx, q)
+		case method == "POST" && route == "/request-password-reset" && e.cfg.EmailPassword:
+			return e.requestPasswordReset(ctx, req)
+		case method == "POST" && route == "/reset-password" && e.cfg.EmailPassword:
+			return e.resetPassword(ctx, req)
+		case method == "POST" && route == "/email-otp/send" && e.cfg.EmailOTP.Enabled:
+			return e.sendEmailOTP(ctx, req)
+		case method == "POST" && route == "/sign-in/email-otp" && e.cfg.EmailOTP.Enabled:
+			return e.signInEmailOTP(ctx, req)
+		case method == "POST" && route == "/email-otp/verify-email" && e.cfg.EmailOTP.Enabled:
+			return e.verifyEmailOTP(ctx, req)
+		case method == "POST" && route == "/sign-in/magic-link" && e.cfg.MagicLink.Enabled:
+			return e.sendMagicLink(ctx, req)
+		case method == "GET" && route == "/magic-link/verify" && e.cfg.MagicLink.Enabled:
+			return e.verifyMagicLink(ctx, req, q)
+		}
+	}
 	return errorResponse(404, "not_found", "No KingsAuth route matches this path.")
 }
 
@@ -178,6 +236,10 @@ func jsonResponse(status int, body any) Response {
 		},
 		Body: string(b),
 	}
+}
+
+func redirect(location string) Response {
+	return Response{Status: 302, Headers: map[string]string{"location": location, "cache-control": "no-store"}}
 }
 
 func errorResponse(status int, code, message string) Response {

@@ -20,18 +20,41 @@ type fakeHost struct {
 	mu   sync.Mutex
 	data map[string][]hostapi.Row
 	now  time.Time
+	mail []hostapi.Message
+	logs []string
+}
+
+func (h *fakeHost) Send(_ context.Context, m hostapi.Message) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.mail = append(h.mail, m)
+	return nil
+}
+
+func (h *fakeHost) lastMail(t *testing.T) hostapi.Message {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.mail) == 0 {
+		t.Fatal("no email was sent")
+	}
+	return h.mail[len(h.mail)-1]
 }
 
 func newFakeHost() *fakeHost {
 	return &fakeHost{data: map[string][]hostapi.Row{}, now: time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)}
 }
 
-func (h *fakeHost) Store() hostapi.Store               { return h }
-func (h *fakeHost) HTTP() hostapi.HTTPClient           { return nil }
-func (h *fakeHost) Mail() hostapi.Mailer               { return nil }
-func (h *fakeHost) Passwords() hostapi.Passwords       { return fakePasswords{} }
-func (h *fakeHost) Now() time.Time                     { return h.now }
-func (h *fakeHost) Log(string, string, map[string]any) {}
+func (h *fakeHost) Store() hostapi.Store         { return h }
+func (h *fakeHost) HTTP() hostapi.HTTPClient     { return nil }
+func (h *fakeHost) Mail() hostapi.Mailer         { return h }
+func (h *fakeHost) Passwords() hostapi.Passwords { return fakePasswords{} }
+func (h *fakeHost) Now() time.Time               { return h.now }
+func (h *fakeHost) Log(level, msg string, _ map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.logs = append(h.logs, level+": "+msg)
+}
 func (h *fakeHost) RandomBytes(n int) ([]byte, error) {
 	b := make([]byte, n)
 	_, err := rand.Read(b)

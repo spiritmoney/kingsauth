@@ -36,8 +36,14 @@ func (e *Engine) signUpEmail(ctx context.Context, req Request) Response {
 	if !ok {
 		return errorResponse(400, "invalid_email", "Enter a valid email address.")
 	}
-	if n := utf8.RuneCountInString(body.Password); n < 8 || n > 256 {
-		return errorResponse(400, "weak_password", "Use a password of at least 8 characters.")
+	if r := e.limit(ctx, req, "sign-up", ""); r != nil {
+		return *r
+	}
+	if r := e.checkPassword(ctx, body.Password); r != nil {
+		return *r
+	}
+	if utf8.RuneCountInString(body.Name) > 200 {
+		return errorResponse(400, "invalid_name", "Use a name of at most 200 characters.")
 	}
 	store := e.host.Store()
 	existing, err := store.FindOne(ctx, "user", hostapi.Where{"email": email})
@@ -45,8 +51,12 @@ func (e *Engine) signUpEmail(ctx context.Context, req Request) Response {
 		return e.storeError(err)
 	}
 	if existing != nil {
-		// Same response as a new sign-up, so the endpoint cannot be used to
-		// discover which emails are registered. A real build emails the owner.
+		// Same answer as a new sign-up that needs verification, so this
+		// route cannot be used to find out who is registered. The owner
+		// hears about it by email.
+		if e.cfg.Mailer {
+			e.sendMail(ctx, e.mailExistingAccount(email))
+		}
 		return jsonResponse(200, map[string]any{"status": "verification_sent"})
 	}
 	hash, err := e.host.Passwords().Hash(ctx, body.Password)
@@ -54,14 +64,11 @@ func (e *Engine) signUpEmail(ctx context.Context, req Request) Response {
 		return e.storeError(err)
 	}
 	now := e.host.Now()
-	userID, _ := e.newID()
-	user, err := store.Create(ctx, "user", hostapi.Row{
-		"id": userID, "email": email, "name": strings.TrimSpace(body.Name),
-		"emailVerified": false, "createdAt": millis(now), "updatedAt": millis(now),
-	})
+	user, err := e.createUser(ctx, email, body.Name, false)
 	if err != nil {
 		return e.storeError(err)
 	}
+	userID := rowString(user, "id")
 	accountID, _ := e.newID()
 	if _, err := store.Create(ctx, "account", hostapi.Row{
 		"id": accountID, "userId": userID, "providerId": "credential",
@@ -70,7 +77,16 @@ func (e *Engine) signUpEmail(ctx context.Context, req Request) Response {
 	}); err != nil {
 		return e.storeError(err)
 	}
-	return e.startSession(ctx, req, user, 200)
+	e.audit(ctx, userID, "user.created", map[string]any{"method": "email"})
+	if e.cfg.EmailVerification.SendOnSignUp || e.cfg.EmailVerification.Required {
+		if err := e.sendVerificationLink(ctx, user, ""); err != nil {
+			return e.storeError(err)
+		}
+	}
+	if e.cfg.EmailVerification.Required {
+		return jsonResponse(200, map[string]any{"status": "verification_sent"})
+	}
+	return e.startSession(ctx, req, user, 200, "email")
 }
 
 func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
@@ -110,16 +126,22 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 		e.audit(ctx, "", "sign_in.failure", map[string]any{"method": "email"})
 		return fail
 	}
+	if e.cfg.EmailVerification.Required && user["emailVerified"] != true {
+		if err := e.sendVerificationLink(ctx, user, ""); err != nil {
+			return e.storeError(err)
+		}
+		return errorResponse(403, "email_not_verified", "Confirm your email first. We sent you a new link.")
+	}
 	if result.NeedsRehash {
 		if fresh, err := e.host.Passwords().Hash(ctx, body.Password); err == nil {
 			_, _ = e.host.Store().Update(ctx, "account", hostapi.Where{"id": rowString(account, "id")},
 				hostapi.Row{"passwordHash": fresh, "updatedAt": millis(e.host.Now())})
 		}
 	}
-	return e.startSession(ctx, req, user, 200)
+	return e.startSession(ctx, req, user, 200, "email")
 }
 
-func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row, status int) Response {
+func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row, status int, method string) Response {
 	token, err := e.newToken()
 	if err != nil {
 		return e.storeError(err)
@@ -134,7 +156,7 @@ func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row
 	}); err != nil {
 		return e.storeError(err)
 	}
-	e.audit(ctx, rowString(user, "id"), "sign_in.success", nil)
+	e.audit(ctx, rowString(user, "id"), "sign_in.success", map[string]any{"method": method})
 	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
 	resp.Headers["set-cookie"] = e.cookie(token, e.cfg.SessionIdle)
 	return resp
