@@ -54,6 +54,24 @@ Ends the current session and clears the cookie. Works with no session too.
 200 { "status": "signed_out" }
 ```
 
+### GET /sessions
+
+Signed in. Lists the person's sessions that are still live, most recently used first, so they can spot a device that is not theirs.
+
+```json
+200 { "sessions": [{ "id": "...", "current": true, "createdAt": 1767225600000, "lastActiveAt": 1767312000000, "expiresAt": 1769817600000, "ipAddress": "203.0.113.7", "userAgent": "Mozilla/5.0 ...", "device": { "browser": "Safari", "os": "macOS", "mobile": false, "label": "Safari on macOS" } }] }
+```
+
+`device` is read from the user agent the browser sent. It helps people recognise their devices, but any program can send any user agent, so treat it as a hint.
+
+### POST /sessions/revoke
+
+Signed in. `{ "id": "..." }`. Ends one of the person's sessions: `200 { "status": "revoked" }`. Ending the current session is the same as signing out. Ending any other needs a fresh [step-up](#step-up) (`403 step_up_required`), so someone holding a stolen cookie cannot sign the owner out. `404 not_found` for a session that is not this person's.
+
+### POST /sessions/revoke-others
+
+Signed in, with a fresh step-up. Empty body. Signs out every other device and keeps this one: `200 { "status": "revoked", "count": 2 }`.
+
 ## Email and password
 
 Needs `emailAndPassword.enabled`.

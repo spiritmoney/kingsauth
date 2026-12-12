@@ -215,6 +215,9 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	if r, ok := e.twoFactorRoute(ctx, req, method, route); ok {
 		return r
 	}
+	if r, ok := e.sessionsRoute(ctx, req, method, route); ok {
+		return r
+	}
 	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {
 		if p := e.provider(id); p != nil {
 			return e.startOAuth(ctx, req, p, u.Query())
