@@ -227,10 +227,13 @@ describe("migrate", { skip: skipWithoutPostgres }, () => {
 
 describe("doctor", { skip: skipWithoutPostgres }, () => {
   const secret = "Zk3pQ9vX2mL7wR4tY8bN1cH6jF0dS5aG-_xE";
+  const oauthSecret = "acme-client-secret-0123456789";
   const authFile = (origins: string[]) =>
     `import { kingsAuth, memoryAdapter } from ${JSON.stringify(join(root, "src/index.ts"))};
 export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: process.env.KINGSAUTH_SECRET,
-  trustedOrigins: ${JSON.stringify(origins)}, database: memoryAdapter() });\n`;
+  trustedOrigins: ${JSON.stringify(origins)}, database: memoryAdapter(),
+  oauthProviders: [{ id: "acme", clientId: "client-1", clientSecret: ${JSON.stringify(oauthSecret)},
+    authorizationURL: "https://acme.example/authorize", tokenURL: "https://acme.example/token", userInfoURL: "https://acme.example/userinfo" }] });\n`;
 
   test("passes on a good setup and fails on each problem", async () => {
     const db = await freshDatabase();
@@ -250,6 +253,9 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
         ["wildcard origin", { "auth.mjs": authFile(["https://*.example.com"]) }, /FAIL  trustedOrigins/],
         ["secret in a client bundle", { ".next/static/chunks/main.js": `var s="${secret}";` }, /FAIL  client bundles: .*main\.js/],
         ["public env name", { ".env.local": `NEXT_PUBLIC_KINGSAUTH_SECRET=${secret}` }, /FAIL  client bundles: .*NEXT_PUBLIC_KINGSAUTH_SECRET/],
+        ["OAuth client secret in a client bundle", { "dist/assets/index.js": `const c="${oauthSecret}";` }, /FAIL  client bundles: the OAuth client secret for "acme" can reach browsers: dist[\/\\]assets[\/\\]index\.js/],
+        ["public OAuth client secret env name", { ".env.local": "VITE_GOOGLE_CLIENT_SECRET=gcs-0123456789" }, /FAIL  client bundles: VITE_GOOGLE_CLIENT_SECRET/],
+        ["env client secret in a client bundle", { ".env": good[".env"] + "GITHUB_CLIENT_SECRET=ghs-0123456789abc\n", "build/static/js/main.js": "x='ghs-0123456789abc'" }, /FAIL  client bundles: GITHUB_CLIENT_SECRET can reach browsers/],
       ];
       for (const [name, change, pattern] of fails) {
         const r = await run(app({ ...good, ...change }), "doctor");

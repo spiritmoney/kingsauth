@@ -79,7 +79,9 @@ async function checkDatabase(ctx: Ctx, url: string | undefined): Promise<Check[]
   }
 }
 
-async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<{ file?: string; options?: any; error?: string }> {
+type Loaded = { file?: string; options?: any; error?: string; secrets?: { name: string; value: string }[] };
+
+async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<Loaded> {
   const file = configPath ?? authCandidates.find((f) => existsSync(join(ctx.cwd, f)));
   if (!file) return {};
   // Let the auth file see the env file, as the framework would at runtime,
@@ -90,7 +92,8 @@ async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<{ file?: 
     const mod = await import(pathToFileURL(join(ctx.cwd, file)).href);
     const auth = mod.auth ?? mod.default;
     if (!auth?.options) return { file, error: "it does not export `auth`" };
-    return { file, options: auth.options };
+    const secrets = auth[Symbol.for("kingsauth.doctor.secrets")];
+    return { file, options: auth.options, secrets: typeof secrets === "function" ? secrets() : [] };
   } catch (err) {
     return { file, error: (err as Error).message.split("\n")[0] };
   } finally {
@@ -167,41 +170,68 @@ function* walk(dir: string, budget = { files: 20000 }): Generator<string> {
   }
 }
 
-function checkClientBundles(ctx: Ctx, env: Record<string, string>): Check {
-  const leaks: string[] = [];
+// Names that hold OAuth client secrets, by the usual conventions
+// (GOOGLE_CLIENT_SECRET, KINGSCHAT_OAUTH_SECRET, ...).
+const clientSecretName = /CLIENT_SECRET|OAUTH_SECRET/;
+
+function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loaded): Check {
+  // Every secret we know of: the app secret, the client secrets in the
+  // auth file, and env values whose names say they are client secrets.
+  const secrets: { name: string; value: string; oauth: boolean }[] = [];
+  const add = (name: string, value: string | undefined, oauth: boolean) => {
+    if (value && value.length >= 8 && !secrets.some((s) => s.value === value)) secrets.push({ name, value, oauth });
+  };
+  add("KINGSAUTH_SECRET", env.KINGSAUTH_SECRET, false);
+  for (const s of loaded.secrets ?? []) add(s.name, s.value, true);
+  for (const [k, v] of Object.entries(env)) if (clientSecretName.test(k)) add(k, v, true);
+
+  const leaks: { where: string; oauth: boolean; name: string }[] = [];
   // A public prefix makes a value part of the browser bundle.
   for (const f of envFiles.concat([".env.production", ".env.development"])) {
     const p = join(ctx.cwd, f);
     if (!existsSync(p)) continue;
     for (const [k, v] of Object.entries(parseEnv(readFileSync(p, "utf8")))) {
-      const pub = publicPrefixes.some((pre) => k.startsWith(pre));
-      if (pub && (k.includes("KINGSAUTH_SECRET") || (env.KINGSAUTH_SECRET && v === env.KINGSAUTH_SECRET))) leaks.push(`${f}: ${k}`);
+      if (!publicPrefixes.some((pre) => k.startsWith(pre))) continue;
+      const known = secrets.find((s) => s.value === v);
+      if (k.includes("KINGSAUTH_SECRET")) leaks.push({ where: `${f}: ${k}`, oauth: false, name: "KINGSAUTH_SECRET" });
+      else if (clientSecretName.test(k)) leaks.push({ where: `${f}: ${k}`, oauth: true, name: k });
+      else if (known) leaks.push({ where: `${f}: ${k}`, oauth: known.oauth, name: known.name });
     }
   }
-  const secret = env.KINGSAUTH_SECRET;
   const dirs = clientDirs.map((d) => join(ctx.cwd, d)).filter((d) => existsSync(d));
   let scanned = 0;
-  if (secret && secret.length >= 8) {
+  if (secrets.length) {
     for (const d of dirs) {
       for (const file of walk(d)) {
         if (statSync(file).size > 10 * 1024 * 1024) continue;
         scanned++;
-        if (readFileSync(file, "utf8").includes(secret)) leaks.push(relative(ctx.cwd, file));
+        const text = readFileSync(file, "utf8");
+        for (const s of secrets) if (text.includes(s.value)) leaks.push({ where: relative(ctx.cwd, file), oauth: s.oauth, name: s.name });
       }
     }
   }
   if (leaks.length) {
+    const names = [...new Set(leaks.map((l) => l.name))];
+    const where = [...new Set(leaks.map((l) => l.where))];
+    const fixes: string[] = [];
+    if (leaks.some((l) => !l.oauth)) {
+      fixes.push("Import your auth file only from server code, never give the secret a public prefix, rotate it with `npx kingsauth secret`, and rebuild.");
+    }
+    if (leaks.some((l) => l.oauth)) {
+      fixes.push("Keep OAuth client secrets in server-only env vars with no public prefix, make a new client secret in the provider's console, and rebuild.");
+    }
     return {
       name: "client bundles",
       status: "fail",
-      message: `The secret can reach browsers: ${leaks.slice(0, 5).join(", ")}${leaks.length > 5 ? "..." : ""}.`,
-      fix: "Import your auth file only from server code, never give the secret a public prefix, rotate it with `npx kingsauth secret`, and rebuild.",
+      message: `${names.join(", ")} can reach browsers: ${where.slice(0, 5).join(", ")}${where.length > 5 ? "..." : ""}.`,
+      fix: fixes.join(" "),
     };
   }
   if (!dirs.length) {
     return { name: "client bundles", status: "pass", message: "No client build found to scan. Run doctor again after building for production." };
   }
-  return { name: "client bundles", status: "pass", message: `The secret is not in ${scanned} client file(s).` };
+  const what = secrets.length <= 1 ? "The secret is" : `None of the ${secrets.length} secrets is`;
+  return { name: "client bundles", status: "pass", message: `${what} in ${scanned} client file(s).` };
 }
 
 export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: string }): Promise<Check[]> {
@@ -211,7 +241,7 @@ export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: strin
     checkSecret(env),
     ...(await checkDatabase(ctx, databaseURL(ctx, opts.dbUrl))),
     ...checkOrigins(loaded, env),
-    checkClientBundles(ctx, env),
+    checkClientBundles(ctx, env, loaded),
   ];
 }
 

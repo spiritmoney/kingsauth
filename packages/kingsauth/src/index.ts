@@ -277,8 +277,21 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     basePath: config.basePath ?? "/api/auth",
   });
 
-  return { handler, getSession, maintain, setRole, options };
+  const auth: KingsAuth = { handler, getSession, maintain, setRole, options };
+  // For `npx kingsauth doctor`, which runs in this process and checks that
+  // no client secret ended up in a browser bundle. Hidden from listing and
+  // from JSON; nothing is sent anywhere.
+  Object.defineProperty(auth, doctorSecrets, {
+    enumerable: false,
+    value: () => (config.oauthProviders ?? [])
+      .filter((p) => p.clientSecret)
+      .map((p) => ({ name: `the OAuth client secret for "${p.id}"`, value: p.clientSecret as string })),
+  });
+  return auth;
 }
+
+/** @internal Read by `npx kingsauth doctor`. */
+export const doctorSecrets = Symbol.for("kingsauth.doctor.secrets");
 
 export { memoryAdapter } from "./memory.ts";
 export { migrate, migrationStatus, listMigrations } from "./migrate.ts";

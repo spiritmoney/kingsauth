@@ -24,9 +24,22 @@ export const auth = kingsAuth({
 | Option | Type | What it does |
 | --- | --- | --- |
 | `baseURL` | string | The public address of your app, such as `https://app.example.com`. Links in emails and OAuth redirect addresses are built from it. With `https`, the session cookie is `__Host-kingsauth.session` and marked `Secure`. |
-| `secret` | string | At least 32 random characters. Run `npx kingsauth secret` to make one. It signs nothing you can see: it keys the hashes of session tokens, codes and links, so keep it stable and private. Changing it signs everyone out. |
+| `secret` | string | At least 32 random characters. Run `npx kingsauth secret` to make one. It signs nothing you can see: it keys the hashes of session tokens, codes and links, so keep it stable and private. Changing it has side effects: see [Changing the secret](#changing-the-secret). |
 | `trustedOrigins` | string[] | Exact origins allowed to send `POST` requests, such as `["https://app.example.com"]`. Requests from any other origin get `403 origin_not_trusted`. Redirect targets (`callbackURL`, `redirectTo`) must be a path on your site or a URL on one of these origins. |
 | `database` | StoreAdapter | Where user data lives. See [Database](#database). |
+
+### Changing the secret
+
+Change `secret` when it may have leaked, and otherwise leave it alone. Changing it:
+
+- signs everyone out, since sessions are looked up by a hash keyed with it;
+- makes codes and links already sent stop working (email codes, magic links, password reset and verification links), so people ask for new ones;
+- breaks OAuth sign-ins that are in progress: someone who is at the provider's consent screen when you change it comes back to `state_mismatch` and starts again;
+- makes saved authenticator app secrets unreadable, so people with two-step verification sign in with a backup code or a passkey and set up their app again (see [Two-step verification](#two-step-verification)).
+
+Pick a quiet moment, and tell people with two-step verification beforehand.
+
+Changing an OAuth provider's client secret (in the provider's console) has a smaller effect: sign-ins that are in progress at that moment fail with `oauth_token_failed` and the person tries again. Update `clientSecret` in your server's settings as soon as you make the new one.
 
 ## Sign-in methods
 

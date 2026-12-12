@@ -86,7 +86,7 @@ npx kingsauth doctor
 | migrations | Every migration is applied and unedited, and every column KingsAuth needs exists. |
 | config | Your auth file loads. |
 | trustedOrigins | It is not empty, lists exact origins, includes `baseURL`, and uses `https` outside localhost. |
-| client bundles | The secret does not appear in your built client files, and no env name meant for the browser (such as `NEXT_PUBLIC_` or `VITE_`) holds it. |
+| client bundles | Neither the secret nor any OAuth client secret appears in your built client files, and no env name meant for the browser (such as `NEXT_PUBLIC_` or `VITE_`) holds one. Client secrets are read from your auth file's `oauthProviders` and from env names containing `CLIENT_SECRET` or `OAUTH_SECRET`. |
 
 | Flag | What it does |
 | --- | --- |
