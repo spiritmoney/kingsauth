@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +66,55 @@ type runState struct {
 	// SessionID is the session key a setup operation turns on.
 	SessionID string            `json:"sessionId,omitempty"`
 	In        []json.RawMessage `json:"in"`
-	Out       []string          `json:"out"`
+	// InHash is the SHA-256 (hex) of every message in In, and InChain the
+	// running hash over them in order. A replay checks both before it
+	// feeds a single message to the party.
+	InHash  []string `json:"inHash"`
+	InChain string   `json:"inChain"`
+	// Bind is a check value of the derived seed (see runSeed). It is
+	// recomputed before a replay: if the plan, the signers or anything the
+	// seed is bound to differ from what the run started with, the replay
+	// never begins.
+	Bind string   `json:"bind"`
+	Out  []string `json:"out"`
+}
+
+// errReplay marks a run whose stored history does not hold together:
+// a message or the plan differs from what the seed was used with. Such a
+// run is destroyed, seed and all.
+var errReplay = errors.New("wallet step history changed")
+
+func fullHash(m []byte) string {
+	h := sha256.Sum256(m)
+	return hex.EncodeToString(h[:])
+}
+
+func chainNext(prev, h string) string {
+	sum := sha256.Sum256([]byte("kingsauth wallet run chain v1\x00" + prev + "\x00" + h))
+	return hex.EncodeToString(sum[:])
+}
+
+// runSeed derives the seed a run's app party draws its randomness from.
+// The stored seed alone is never used: it is bound to the run id, the user,
+// the kind, the chain, the wallet and the plan (operation, digest, base,
+// address and the set of participants), so the same bytes cannot answer a
+// run with another digest or another set of signers, even if a stored
+// record were altered or copied.
+func seedBind(derived []byte) string {
+	sum := sha256.Sum256(append([]byte("kingsauth wallet run bind v1\x00"), derived...))
+	return hex.EncodeToString(sum[:])
+}
+
+func runSeed(seed []byte, id, userID, kind, chain, walletID string, plan mpc.Plan) []byte {
+	signers := append([]string(nil), plan.Signers...)
+	sort.Strings(signers)
+	m := hmac.New(sha256.New, seed)
+	for _, part := range []string{"kingsauth wallet run seed v2", id, userID, kind, chain, walletID,
+		string(plan.Op), plan.Digest, plan.Base, plan.Address, strings.Join(signers, ",")} {
+		m.Write([]byte(part))
+		m.Write([]byte{0})
+	}
+	return m.Sum(nil)
 }
 
 // liveRun is a run held in this process's memory.
@@ -143,17 +193,17 @@ func (s *Service) beginRun(ctx context.Context, pr *Principal, kind, chain, wall
 	if err != nil {
 		return "", ptr(s.internal(err))
 	}
-	run, err := start(mpc.WithSeed(context.Background(), seed))
+	id, err := s.newID()
 	if err != nil {
 		return "", ptr(s.internal(err))
 	}
-	id, err := s.newID()
+	derived := runSeed(seed, id, pr.UserID, kind, chain, walletID, plan)
+	run, err := start(mpc.WithSeed(context.Background(), derived))
 	if err != nil {
-		run.Close()
 		return "", ptr(s.internal(err))
 	}
 	p := &pending{id: id, kind: kind, userID: pr.UserID, sessionID: pr.SessionID, chain: chain, txID: txID,
-		state: runState{Plan: plan, Seed: seed, WalletID: walletID, In: []json.RawMessage{}, Out: []string{}, SessionID: sessionID}}
+		state: runState{Plan: plan, Seed: seed, Bind: seedBind(derived), WalletID: walletID, In: []json.RawMessage{}, InHash: []string{}, Out: []string{}, SessionID: sessionID}}
 	if tx != nil {
 		j := TxToJSON(tx)
 		p.state.Tx = &j
@@ -251,6 +301,11 @@ func (s *Service) loadRun(ctx context.Context, id string, pr *Principal, kind st
 		lr.run = nil
 	}
 	if err := s.rebuild(ctx, p); err != nil {
+		// A history that does not hold together ends the run for good:
+		// its seed is deleted and nothing more is ever answered with it.
+		if errors.Is(err, errReplay) {
+			s.destroyRun(ctx, p)
+		}
 		p.release()
 		s.dropLive(id)
 		s.host.Log("warn", "wallet step could not be rebuilt", map[string]any{"error": err.Error()})
@@ -266,14 +321,34 @@ func (s *Service) rebuild(ctx context.Context, p *pending) error {
 	if err != nil {
 		return err
 	}
-	run, err := start(mpc.WithSeed(context.Background(), p.state.Seed))
+	// Check the history before anything touches the seed.
+	st := p.state
+	if len(st.InHash) != len(st.In) {
+		return fmt.Errorf("%w: message count", errReplay)
+	}
+	chain := ""
+	for i, m := range st.In {
+		h := fullHash(m)
+		if h != st.InHash[i] {
+			return fmt.Errorf("%w: message %d", errReplay, i)
+		}
+		chain = chainNext(chain, h)
+	}
+	if chain != st.InChain {
+		return fmt.Errorf("%w: message order", errReplay)
+	}
+	derived := runSeed(st.Seed, p.id, p.userID, p.kind, p.chain, st.WalletID, st.Plan)
+	if seedBind(derived) != st.Bind {
+		return fmt.Errorf("%w: the plan or its participants", errReplay)
+	}
+	run, err := start(mpc.WithSeed(context.Background(), derived))
 	if err != nil {
 		return err
 	}
 	for _, m := range p.state.In {
 		if err := run.Deliver(m); err != nil {
 			run.Close()
-			return err
+			return fmt.Errorf("%w: %v", errReplay, err)
 		}
 	}
 	want := map[string]int{}
@@ -299,11 +374,11 @@ func (s *Service) rebuild(ctx context.Context, p *pending) error {
 		}
 		if err := run.Err(); err != nil {
 			run.Close()
-			return err
+			return fmt.Errorf("%w: %v", errReplay, err)
 		}
 		if missing > 0 && run.Done() && len(run.Take()) == 0 {
 			run.Close()
-			return errors.New("replay gave different answers")
+			return fmt.Errorf("%w: different answers", errReplay)
 		}
 	}
 	p.live.run = run
@@ -341,7 +416,12 @@ func (s *Service) starterFor(ctx context.Context, p *pending) (starter, error) {
 // sent, moving the version on. Only the request that moves it may send its
 // answers.
 func (s *Service) commitStep(ctx context.Context, p *pending, in []json.RawMessage, out []json.RawMessage) error {
-	p.state.In = append(p.state.In, in...)
+	for _, m := range in {
+		h := fullHash(m)
+		p.state.In = append(p.state.In, m)
+		p.state.InHash = append(p.state.InHash, h)
+		p.state.InChain = chainNext(p.state.InChain, h)
+	}
 	for _, m := range out {
 		p.state.Out = append(p.state.Out, msgHash(m))
 	}
@@ -365,9 +445,19 @@ func (s *Service) endRun(ctx context.Context, p *pending) bool {
 	if err != nil {
 		s.host.Log("error", "could not end a wallet step", map[string]any{"error": err.Error()})
 	}
-	p.live.run.Close()
+	if p.live.run != nil {
+		p.live.run.Close()
+	}
+	clear(p.state.Seed)
 	s.dropLive(p.id)
 	return err == nil && row != nil
+}
+
+// destroyRun deletes a run whose history cannot be trusted, with its seed,
+// and stops its send from counting toward the daily limit.
+func (s *Service) destroyRun(ctx context.Context, p *pending) {
+	s.audit(ctx, p.userID, "wallet.run.aborted", map[string]any{"chain": p.chain, "kind": p.kind, "run": p.id})
+	s.failRun(ctx, p)
 }
 
 // failRun ends a run that went wrong. A send that never finished stops

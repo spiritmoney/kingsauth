@@ -10,7 +10,22 @@ The split key from Phase 2 can now own a smart account: a Safe v1.4.1 (`SafeL2`)
 
 In order of priority.
 
-### 1. The device's check of a user operation (largest risk)
+### 1. Replay safety for signing (top item)
+
+A wallet step can be continued by any server process, so the app party is rebuilt from a stored seed and the client's messages. If the same seed ever answered two different histories, the app's piece of the key could leak, and a second signature on another digest could follow. The rules, in `engine/wallet/service/runs.go`:
+
+- **The seed is bound to its run.** The stored 32 bytes are never used directly. The party's randomness comes from `runSeed`: HMAC-SHA256 of the stored seed over the run id, user, kind, chain, wallet, operation, digest, base, address and the sorted set of signers. A check value of the result (`Bind`) is stored and compared before any replay begins, so a run whose plan, digest or signers changed never starts.
+- **Every inbound message is hashed.** Each client message is stored with its SHA-256 and a running chain hash. A replay checks every hash, the count and the chain before it feeds the party; any difference aborts.
+- **Answers are checked too.** The hash of every answer already sent is stored; a replay that answers differently aborts.
+- **An abort ends the run.** The record, seed and all, is deleted, the send stops counting toward the daily limit, `wallet.run.aborted` goes to the audit log, and nothing is answered or signed. The step must be started again with a fresh seed.
+- **A seed is never reused.** It is drawn fresh for each run and deleted when the run finishes, fails, is cancelled or expires; the in-memory copy is zeroed.
+- **One answer per step** by the version check (Phase 3 hardening), unchanged.
+
+Questions: is the derived seed enough to rule out any reuse across runs, including a restored database backup that brings a deleted run back (we cannot defend against that: the run would then answer the same messages again, which is the same answers, but a different client message at the same step would be answered with the same seed)? Is the 3-minute lifetime short enough to make a restored backup of a finished run useless?
+
+Tests: `TestReplayAbortsOnAnotherDigest`, `TestReplayAbortsOnAnotherSignerSet`, `TestReplayAbortsOnChangedMessage`, `TestReplayAbortsOnRewrittenHistory`, `TestReplayAbortsOnDroppedOrReorderedMessages`, `TestSeedIsBoundToItsRun`, `TestSeedIsGoneWhenARunEnds`. Each must end with no answer, no signature and no run in the store.
+
+### 2. The device's check of a user operation (largest risk)
 
 The device is the person's last line: whatever it signs, the account does.
 
@@ -28,7 +43,7 @@ Questions we most want answered:
 - Is the SafeOp hash (`engine/wallet/safe/userop.go`, `SafeOpHash`) exactly the module's `getOperationHash`, for every field? Our tests compare it with the deployed module's own answer, but only for the values the tests use.
 - Is checking `paymasterAndData` by the paymaster address enough, given the paymaster's own data is opaque to us?
 
-### 2. The Safe integration
+### 3. The Safe integration
 
 | Path | What |
 | --- | --- |
@@ -44,7 +59,7 @@ Things to check:
 - A Safe cannot be pointed at itself or at any contract in the table: `Reserved` refuses them in configuration and sends.
 - The AllowanceModule has no published code hash; we check only that code is there on Ethereum Sepolia. Our local copy is compiled from Safe's source with solc 0.7.6.
 
-### 3. Session keys
+### 4. Session keys
 
 | Path | What |
 | --- | --- |
@@ -53,7 +68,7 @@ Things to check:
 
 Things to check: the key never leaves the server unsealed and is never logged; an expired or revoked key cannot sign (the sealed key is deleted); the key's gas float is the only native coin it holds. Expiry and revoking happen on the server, by deleting the sealed key: the delegate and its allowance stay in the Safe, held by a key nobody has any more, and what is left of the gas float stays at the key's address.
 
-### 4. Bundler and paymaster
+### 5. Bundler and paymaster
 
 | Path | What |
 | --- | --- |
@@ -62,7 +77,7 @@ Things to check: the key never leaves the server unsealed and is never logged; a
 
 Both services are chosen by the developer and reached through the host's `fetch`. We treat them as able to refuse or delay service but not to change what is signed.
 
-### 5. Wallet hardening
+### 6. Wallet hardening
 
 | Path | What |
 | --- | --- |
