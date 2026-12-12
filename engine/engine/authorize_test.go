@@ -38,3 +38,23 @@ func TestAuthorize(t *testing.T) {
 		t.Fatal("a banned user must be refused")
 	}
 }
+
+func TestAuthorizeLimitsWalletSteps(t *testing.T) {
+	e, _ := testEngine(t)
+	cookie := signedUp(t, e, "ada@example.com")
+	ctx := context.Background()
+	req := func(path string) Request {
+		return Request{Method: "POST", URL: origin + "/api/auth" + path, IP: "203.0.113.9", Headers: map[string]string{"origin": origin, "cookie": cookie}}
+	}
+	for i := 0; i < 20; i++ {
+		if _, r := e.Authorize(ctx, req("/wallet/send")); r != nil {
+			t.Fatalf("send %d: %+v", i, r)
+		}
+	}
+	if _, r := e.Authorize(ctx, req("/wallet/create")); r == nil || r.Status != 429 {
+		t.Fatal("the 21st wallet step in a minute should be limited")
+	}
+	if _, r := e.Authorize(ctx, req("/wallet/run")); r != nil {
+		t.Fatal("protocol messages are not limited")
+	}
+}

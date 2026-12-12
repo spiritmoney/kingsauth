@@ -39,6 +39,9 @@ var defaultRules = map[string]RateRule{
 	// Anything that sends an email: codes, links, resets, verification.
 	"send-email": {Window: 60, Max: 5, AccountWindow: 15 * 60, AccountMax: 5},
 	"oauth":      {Window: 60, Max: 20},
+	// Starting a wallet step (create, send, recover): each costs the
+	// server real work, so a signed-in account cannot start them endlessly.
+	"wallet": {Window: 60, Max: 20, AccountWindow: 60 * 60, AccountMax: 30},
 }
 
 func (e *Engine) rule(action string) RateRule {

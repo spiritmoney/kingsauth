@@ -255,6 +255,8 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
         ["public env name", { ".env.local": `NEXT_PUBLIC_KINGSAUTH_SECRET=${secret}` }, /FAIL  client bundles: .*NEXT_PUBLIC_KINGSAUTH_SECRET/],
         ["OAuth client secret in a client bundle", { "dist/assets/index.js": `const c="${oauthSecret}";` }, /FAIL  client bundles: the OAuth client secret for "acme" can reach browsers: dist[\/\\]assets[\/\\]index\.js/],
         ["public OAuth client secret env name", { ".env.local": "VITE_GOOGLE_CLIENT_SECRET=gcs-0123456789" }, /FAIL  client bundles: VITE_GOOGLE_CLIENT_SECRET/],
+        ["wallet key in a client bundle", { ".env": good[".env"] + "KINGSAUTH_WALLET_KEY=wk-0123456789abcdef0123456789abcdef\n", "dist/assets/app.js": "k='wk-0123456789abcdef0123456789abcdef'" }, /FAIL  client bundles: KINGSAUTH_WALLET_KEY can reach browsers[\s\S]*server-only env var/],
+        ["public wallet key env name", { ".env.local": "NEXT_PUBLIC_KINGSAUTH_WALLET_KEY=wk-0123456789abcdef0123456789abcdef" }, /FAIL  client bundles: NEXT_PUBLIC_KINGSAUTH_WALLET_KEY|FAIL  client bundles: KINGSAUTH_WALLET_KEY/],
         ["env client secret in a client bundle", { ".env": good[".env"] + "GITHUB_CLIENT_SECRET=ghs-0123456789abc\n", "build/static/js/main.js": "x='ghs-0123456789abc'" }, /FAIL  client bundles: GITHUB_CLIENT_SECRET can reach browsers/],
       ];
       for (const [name, change, pattern] of fails) {

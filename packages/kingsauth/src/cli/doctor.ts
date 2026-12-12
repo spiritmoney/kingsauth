@@ -182,6 +182,7 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
     if (value && value.length >= 8 && !secrets.some((s) => s.value === value)) secrets.push({ name, value, oauth });
   };
   add("KINGSAUTH_SECRET", env.KINGSAUTH_SECRET, false);
+  add("KINGSAUTH_WALLET_KEY", env.KINGSAUTH_WALLET_KEY, false);
   for (const s of loaded.secrets ?? []) add(s.name, s.value, true);
   for (const [k, v] of Object.entries(env)) if (clientSecretName.test(k)) add(k, v, true);
 
@@ -194,6 +195,7 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
       if (!publicPrefixes.some((pre) => k.startsWith(pre))) continue;
       const known = secrets.find((s) => s.value === v);
       if (k.includes("KINGSAUTH_SECRET")) leaks.push({ where: `${f}: ${k}`, oauth: false, name: "KINGSAUTH_SECRET" });
+      else if (k.includes("KINGSAUTH_WALLET_KEY")) leaks.push({ where: `${f}: ${k}`, oauth: false, name: "KINGSAUTH_WALLET_KEY" });
       else if (clientSecretName.test(k)) leaks.push({ where: `${f}: ${k}`, oauth: true, name: k });
       else if (known) leaks.push({ where: `${f}: ${k}`, oauth: known.oauth, name: known.name });
     }
@@ -214,8 +216,11 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
     const names = [...new Set(leaks.map((l) => l.name))];
     const where = [...new Set(leaks.map((l) => l.where))];
     const fixes: string[] = [];
-    if (leaks.some((l) => !l.oauth)) {
+    if (leaks.some((l) => l.name === "KINGSAUTH_SECRET")) {
       fixes.push("Import your auth file only from server code, never give the secret a public prefix, rotate it with `npx kingsauth secret`, and rebuild.");
+    }
+    if (leaks.some((l) => l.name === "KINGSAUTH_WALLET_KEY")) {
+      fixes.push("Keep KINGSAUTH_WALLET_KEY in a server-only env var with no public prefix and rebuild. It seals your server's wallet pieces, which stay in your database, so keep database access tight while it is exposed.");
     }
     if (leaks.some((l) => l.oauth)) {
       fixes.push("Keep OAuth client secrets in server-only env vars with no public prefix, make a new client secret in the provider's console, and rebuild.");
