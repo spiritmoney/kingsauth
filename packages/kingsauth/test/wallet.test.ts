@@ -1,0 +1,230 @@
+// Wallets end to end: the server (kingsAuth with wallet.wasm) and the
+// client (kingsauth/client, running the device and backup pieces) in one
+// process, with a fake chain behind the developer's RPC address. Runs with
+// the memory store and, when available, Postgres.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import pg from "pg";
+import { kingsAuth, memoryAdapter, type StoreAdapter } from "../src/index.ts";
+import { pgAdapter } from "../src/adapters/index.ts";
+import { createClient, memoryStorage, KingsAuthError } from "../src/client/index.ts";
+import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
+
+const origin = "http://localhost:3000";
+const rpcUrl = "https://rpc.test/base-sepolia";
+const walletKey = "w".repeat(40);
+const bob = "0x00000000000000000000000000000000000000b0";
+
+function fakeChain() {
+  const chain = { balance: 10n ** 19n, nonce: 0, sent: [] as string[] };
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url !== rpcUrl) throw new Error(`unexpected outbound call to ${url}`);
+    const call = JSON.parse(String(init?.body));
+    const hex = (n: bigint | number) => "0x" + n.toString(16);
+    const results: Record<string, unknown> = {
+      eth_getTransactionCount: hex(chain.nonce),
+      eth_getBlockByNumber: { baseFeePerGas: hex(10n ** 9n) },
+      eth_maxPriorityFeePerGas: hex(10n ** 8n),
+      eth_estimateGas: hex(21000),
+      eth_getBalance: hex(chain.balance),
+    };
+    let result = results[call.method];
+    if (call.method === "eth_sendRawTransaction") {
+      chain.sent.push(call.params[0]);
+      chain.nonce++;
+      result = "0x" + createHash("sha256").update(call.params[0]).digest("hex");
+    }
+    return Response.json({ jsonrpc: "2.0", id: call.id, result });
+  }) as typeof globalThis.fetch;
+  return { chain, fetch };
+}
+
+function server(database: StoreAdapter, fetch: typeof globalThis.fetch, wallets: object = {}, extra: object = {}) {
+  return kingsAuth({
+    ...extra,
+    baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database,
+    emailAndPassword: { enabled: true }, password: { breachCheck: false }, maintenance: false,
+    wallets: { chains: { "base-sepolia": { rpcUrl } }, walletKey, ...wallets }, fetch,
+  });
+}
+
+async function signUp(auth: ReturnType<typeof kingsAuth>, email: string) {
+  const res = await auth.handler(new Request(origin + "/api/auth/sign-up/email", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email, password: "a long passphrase" }),
+  }));
+  assert.equal(res.status, 200);
+  return res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("kingsauth.session="))!;
+}
+
+// A client on one device, signed in with cookie. tamper can change a
+// server answer before the client sees it.
+function device(auth: ReturnType<typeof kingsAuth>, cookie: string, tamper?: (path: string, body: any) => any) {
+  return createClient({
+    baseURL: origin,
+    storage: memoryStorage(),
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set("cookie", cookie);
+      headers.set("origin", origin);
+      const res = await auth.handler(new Request(String(input), { ...init, headers }));
+      if (!tamper) return res;
+      const path = new URL(String(input)).pathname;
+      const body = await res.json();
+      return Response.json(tamper(path, body), { status: res.status });
+    }) as typeof fetch,
+  });
+}
+
+async function walletFlow(database: StoreAdapter) {
+  const { chain, fetch } = fakeChain();
+  const auth = server(database, fetch);
+  const cookie = await signUp(auth, "ada@example.com");
+  const phone = device(auth, cookie);
+
+  await assert.rejects(phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "short" } }),
+    (e: KingsAuthError) => e.code === "weak_passphrase");
+  await assert.rejects(phone.wallet.create({ chain: "ethereum", backup: { kind: "file", passphrase: "a long backup passphrase" } }),
+    (e: KingsAuthError) => e.code === "chain_not_enabled");
+
+  const made = await phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } });
+  const address = made.wallet.address;
+  assert.match(address, /^0x[0-9a-fA-F]{40}$/);
+  assert.equal(made.backupFile?.address, address);
+  assert.ok(!JSON.stringify(made.backupFile).includes("device"), "the backup file holds only sealed data");
+  assert.ok(await phone.wallet.hasDeviceShare({ chain: "base-sepolia", address }));
+  await assert.rejects(phone.wallet.create({ chain: "base-sepolia", backup: { kind: "file", passphrase: "a long backup passphrase" } }),
+    (e: KingsAuthError) => e.code === "wallet_exists");
+
+  const listed = await phone.wallet.list();
+  assert.deepEqual(listed.wallets.map((w) => w.address), [address]);
+  assert.equal(listed.limits.perTransaction, "0.1");
+
+  const sent = await phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" });
+  assert.match(sent.hash, /^0x[0-9a-f]{64}$/);
+  assert.equal(chain.sent.length, 1);
+  assert.ok(chain.sent[0].startsWith("0x02"), "an EIP-1559 transaction was broadcast");
+  assert.equal(sent.explorerUrl, `https://sepolia.basescan.org/tx/${sent.hash}`);
+  const txs = await phone.wallet.transactions({ chain: "base-sepolia" });
+  assert.equal((txs.transactions[0] as any).status, "sent");
+  assert.equal((txs.transactions[0] as any).value, "0.01");
+
+  // The client refuses a transaction other than the one asked for.
+  const fooled = device(auth, cookie, (path, body) => {
+    if (path.endsWith("/wallet/send") && body.tx) body.tx.to = "0x00000000000000000000000000000000000000e5";
+    return body;
+  });
+  await assert.rejects(fooled.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" }),
+    (e: KingsAuthError) => e.code === "transaction_mismatch");
+  await assert.rejects(device(auth, cookie).wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" }),
+    (e: KingsAuthError) => e.code === "device_share_missing", "the cancelled send freed the wallet");
+
+  // A person can stop at the fee.
+  await assert.rejects(phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01", confirm: (tx) => {
+    assert.equal(tx.value, "0.01");
+    assert.equal(tx.maxFee, "0.00005292"); // 25,200 gas at 2.1 gwei
+    return false;
+  } }), (e: KingsAuthError) => e.code === "cancelled");
+
+  // Lost phone: recover on a new laptop with the file backup.
+  const laptop = device(auth, cookie);
+  const prf = new Uint8Array(randomBytes(32));
+  await assert.rejects(laptop.wallet.recover({
+    chain: "base-sepolia", backup: { kind: "file", file: made.backupFile!, passphrase: "the wrong passphrase" },
+    newBackup: { kind: "prf", secret: prf },
+  }), (e: KingsAuthError) => e.code === "backup_not_opened");
+  const recovered = await laptop.wallet.recover({
+    chain: "base-sepolia", backup: { kind: "file", file: JSON.stringify(made.backupFile), passphrase: "a long backup passphrase" },
+    newBackup: { kind: "prf", secret: prf, credentialId: "cred-1" },
+  });
+  assert.equal(recovered.wallet.address, address);
+  assert.equal(recovered.wallet.backupKind, "prf");
+  assert.equal((await laptop.wallet.send({ chain: "base-sepolia", to: bob, value: "0.02" })).hash.length, 66);
+  await assert.rejects(phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" }),
+    (e: KingsAuthError) => e.code === "run_failed", "the old device piece no longer signs");
+
+  // And again from the passkey backup, onto a third device.
+  const tablet = device(auth, cookie);
+  const again = await tablet.wallet.recover({
+    chain: "base-sepolia", backup: { kind: "prf", secret: prf }, newBackup: { kind: "file", passphrase: "another long passphrase" },
+  });
+  assert.equal(again.wallet.address, address);
+  assert.equal((await tablet.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" })).hash.length, 66);
+  assert.equal(chain.sent.length, 3);
+
+  // Somebody else sees nothing and cannot drive these runs.
+  const eve = device(auth, await signUp(auth, "eve@example.com"));
+  assert.deepEqual((await eve.wallet.list()).wallets, []);
+  await assert.rejects(eve.request("POST", "/wallet/run", { runId: "x", messages: [] }), (e: KingsAuthError) => e.code === "run_not_found");
+}
+
+test("wallets: create, send, recover (memory store)", async () => {
+  await walletFlow(memoryAdapter());
+});
+
+test("wallets: create, send, recover (Postgres)", { skip: skipWithoutPostgres }, async () => {
+  const db = await freshDatabase();
+  const pool = new pg.Pool({ connectionString: db.url });
+  try {
+    await walletFlow(pgAdapter(pool));
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
+});
+
+test("wallets: limits and step-up", async () => {
+  const { fetch } = fakeChain();
+  const auth = server(memoryAdapter(), fetch, { perTransactionLimit: "0.03", dailyLimit: "0.05" }, { stepUpSeconds: 1 });
+  const cookie = await signUp(auth, "ada@example.com");
+  const phone = device(auth, cookie);
+  await phone.wallet.create({ chain: "base-sepolia", backup: { kind: "prf", secret: new Uint8Array(randomBytes(32)) } });
+  await new Promise((r) => setTimeout(r, 1100)); // the sign-up's step-up goes stale
+  await assert.rejects(phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.04" }),
+    (e: KingsAuthError) => e.code === "step_up_required" && String(e.details.reasons) === "above_limit,new_recipient");
+  await assert.rejects(phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.01" }),
+    (e: KingsAuthError) => e.code === "step_up_required" && String(e.details.reasons) === "new_recipient");
+  await assert.rejects(phone.wallet.recover({ chain: "base-sepolia", backup: { kind: "prf" }, newBackup: { kind: "file", passphrase: "a long backup passphrase" } }),
+    (e: KingsAuthError) => e.code === "step_up_required");
+  await phone.request("POST", "/step-up", { password: "a long passphrase" });
+  await phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.03" });
+  await assert.rejects(phone.wallet.send({ chain: "base-sepolia", to: bob, value: "0.03" }),
+    (e: KingsAuthError) => e.code === "daily_limit_reached" && e.details.remaining === "0.02");
+});
+
+test("wallets: refuse to start without a wallet key", () => {
+  const base = {
+    baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database: memoryAdapter(),
+    wallets: { chains: { "base-sepolia": { rpcUrl } } },
+  };
+  const saved = process.env.KINGSAUTH_WALLET_KEY;
+  delete process.env.KINGSAUTH_WALLET_KEY;
+  try {
+    assert.throws(() => kingsAuth(base), /KINGSAUTH_WALLET_KEY is not set/);
+    assert.throws(() => kingsAuth({ ...base, wallets: { ...base.wallets, walletKey: "k".repeat(32) } }), /different from KINGSAUTH_SECRET/);
+    process.env.KINGSAUTH_WALLET_KEY = walletKey;
+    assert.doesNotThrow(() => kingsAuth(base));
+  } finally {
+    if (saved === undefined) delete process.env.KINGSAUTH_WALLET_KEY;
+    else process.env.KINGSAUTH_WALLET_KEY = saved;
+  }
+});
+
+test("wallets: a bad wallet setting stops every request; no wallets means no wallet routes", async () => {
+  const { fetch } = fakeChain();
+  const bad = server(memoryAdapter(), fetch, { chains: { ethereum: { rpcUrl } } });
+  await assert.rejects(bad.handler(new Request(origin + "/api/auth/ok")), /testnets only/);
+
+  const off = kingsAuth({ baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database: memoryAdapter(), maintenance: false });
+  assert.equal((await off.handler(new Request(origin + "/api/auth/wallets"))).status, 404);
+
+  const on = server(memoryAdapter(), fetch);
+  assert.equal((await on.handler(new Request(origin + "/api/auth/wallets"))).status, 401);
+  const cookie = await signUp(on, "ada@example.com");
+  const foreign = await on.handler(new Request(origin + "/api/auth/wallet/create", {
+    method: "POST", headers: { origin: "https://evil.example", cookie, "content-type": "application/json" }, body: "{}",
+  }));
+  assert.equal(foreign.status, 403);
+});

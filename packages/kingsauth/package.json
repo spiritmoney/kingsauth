@@ -17,6 +17,10 @@
       "types": "./lib/plugins/index.d.ts",
       "default": "./lib/plugins/index.js"
     },
+    "./client": {
+      "types": "./lib/client/index.d.ts",
+      "default": "./lib/client/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -30,7 +34,7 @@
     "node": ">=22.6"
   },
   "scripts": {
-    "build": "tsc -p . && ./scripts/build-engine.sh && ./scripts/copy-docs.sh",
+    "build": "./scripts/build-engine.sh && tsc -p . && ./scripts/copy-docs.sh",
     "build:engine": "./scripts/build-engine.sh",
     "prepack": "npm run build",
     "test": "node --test test/*.test.ts",

@@ -13,3 +13,7 @@ build() {
 build engine
 build wallet
 cp "$(cd "$engine" && go env GOROOT)/lib/wasm/wasm_exec.js" "$here/dist/wasm_exec.js"
+# kingsauth/client checks wallet.wasm against this, in browsers too.
+printf 'export default %s;\n' "{\"engine.wasm\":\"$(cat "$here/dist/engine.wasm.sha256")\",\"wallet.wasm\":\"$(cat "$here/dist/wallet.wasm.sha256")\"}" > "$here/dist/checksums.js"
+printf 'declare const checksums: Record<"engine.wasm" | "wallet.wasm", string>;\nexport default checksums;\n' > "$here/dist/checksums.d.ts"
+printf 'export {};\n' > "$here/dist/wasm_exec.d.ts"

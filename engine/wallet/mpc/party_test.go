@@ -204,3 +204,25 @@ func TestPlansAreChecked(t *testing.T) {
 	}
 	_ = device
 }
+
+func TestRunTimesOutWithoutATimer(t *testing.T) {
+	base, err := NewBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := StartKeygen(context.Background(), Plan{Op: OpKeygen, Base: base}, Device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	r.Wait(context.Background(), 2*time.Second) // first-round messages
+	r.Take()
+	r.deadline = time.Now().Add(-time.Second)
+	r.Wait(context.Background(), time.Minute)
+	if err := r.Err(); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("want a timeout, got %v", err)
+	}
+	if err := r.Deliver([]byte(`{}`)); err == nil {
+		t.Fatal("a timed-out run accepted a message")
+	}
+}

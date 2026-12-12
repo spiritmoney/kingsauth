@@ -1,12 +1,15 @@
-// Loads the bundled WebAssembly engine once per process and checks that the
-// file on disk is the one this release shipped.
+// Loads the bundled WebAssembly files once per process and checks that each
+// file on disk is the one this release shipped. wallet.wasm is loaded only
+// when wallets are turned on.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { startGo } from "./go.ts";
 
 export interface EngineInstance {
   handle(requestJSON: string): Promise<string>;
+  authorize(requestJSON: string): Promise<string>;
   maintain(): Promise<string>;
 }
 
@@ -16,34 +19,41 @@ export interface EngineModule {
   create(configJSON: string, host: object): EngineInstance | { error: string };
 }
 
-const distDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-let loading: Promise<EngineModule> | undefined;
-
-export function loadEngine(): Promise<EngineModule> {
-  loading ??= load();
-  return loading;
+export interface WalletInstance {
+  handle(requestJSON: string): Promise<string>;
 }
 
-async function load(): Promise<EngineModule> {
+export interface WalletModule {
+  version: string;
+  hostInterface: string;
+  create(configJSON: string, host: object): WalletInstance | { error: string };
+}
+
+const distDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+let engine: Promise<EngineModule> | undefined;
+let wallet: Promise<WalletModule> | undefined;
+
+export function loadEngine(): Promise<EngineModule> {
+  engine ??= load("engine", "__kingsauthEngine");
+  return engine;
+}
+
+export function loadWallet(): Promise<WalletModule> {
+  wallet ??= load("wallet", "__kingsauthWallet");
+  return wallet;
+}
+
+async function load<T>(name: string, global: string): Promise<T> {
   const [bytes, expected] = await Promise.all([
-    readFile(join(distDir, "engine.wasm")),
-    readFile(join(distDir, "engine.wasm.sha256"), "utf8"),
+    readFile(join(distDir, `${name}.wasm`)),
+    readFile(join(distDir, `${name}.wasm.sha256`), "utf8"),
   ]);
   const actual = createHash("sha256").update(bytes).digest("hex");
   if (actual !== expected.trim()) {
     throw new Error(
-      "kingsauth: the engine file does not match this release. Reinstall the package with `npm install kingsauth`.",
+      `kingsauth: ${name}.wasm does not match this release. Reinstall the package with \`npm install kingsauth\`.`,
     );
   }
   await import(join(distDir, "wasm_exec.js"));
-  const Go = (globalThis as any).Go;
-  const go = new Go();
-  const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
-  void go.run(instance); // main() never returns; it waits for calls
-  for (let i = 0; i < 100 && !(globalThis as any).__kingsauthEngine; i++) {
-    await new Promise((r) => setImmediate(r));
-  }
-  const mod = (globalThis as any).__kingsauthEngine as EngineModule | undefined;
-  if (!mod) throw new Error("kingsauth: the engine did not start.");
-  return mod;
+  return startGo<T>(bytes, global);
 }

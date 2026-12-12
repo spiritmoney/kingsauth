@@ -139,6 +139,36 @@ export const schema: Record<string, Model> = {
       createdAt: f("created_at", "timestamp"),
     },
   },
+  wallet: {
+    table: "wallet",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      chain: f("chain", "string"),
+      address: f("address", "string"),
+      appShare: f("app_share", "string"),
+      backupKind: f("backup_kind", "string"),
+      backupBlob: f("backup_blob", "string", true),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
+  wallet_tx: {
+    table: "wallet_tx",
+    fields: {
+      id: f("id", "string"),
+      walletId: f("wallet_id", "string"),
+      userId: f("user_id", "string"),
+      chain: f("chain", "string"),
+      to: f("to_address", "string"),
+      value: f("value_wei", "string"),
+      nonce: f("nonce", "bigint"),
+      status: f("status", "string"),
+      hash: f("hash", "string", true),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

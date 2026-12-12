@@ -116,6 +116,10 @@ type pending struct {
 
 const maxRunWait = 10 * time.Second
 
+// maxBackupBlob bounds a sealed passkey backup. A sealed share is about
+// 200 KB of text.
+const maxBackupBlob = 1 << 20
+
 // New checks the configuration and fails closed.
 func New(cfg Config, host hostapi.Host) (*Service, error) {
 	if host == nil {
@@ -460,7 +464,7 @@ type backupBody struct {
 func (b backupBody) check() bool {
 	switch b.Kind {
 	case "prf":
-		return b.Blob != "" && len(b.Blob) < 64<<10
+		return b.Blob != "" && len(b.Blob) < maxBackupBlob
 	case "file":
 		return true
 	}
@@ -525,6 +529,7 @@ func (s *Service) createFinish(ctx context.Context, req Request, pr *Principal) 
 	}
 	s.dropRun(p.id)
 	app := p.run.Shares()[mpc.App]
+	p.run.Close()
 	if app == nil {
 		return s.internal(errors.New("no app share"))
 	}
@@ -712,6 +717,7 @@ func (s *Service) sendFinish(ctx context.Context, req Request, pr *Principal) Re
 	}
 	s.dropRun(p.id)
 	sig, err := p.run.Signature()
+	p.run.Close()
 	if err != nil {
 		s.setTxStatus(ctx, p.txID, "failed", "")
 		return s.internal(err)
@@ -826,6 +832,7 @@ func (s *Service) recoverFinish(ctx context.Context, req Request, pr *Principal)
 	}
 	s.dropRun(p.id)
 	app := p.run.Shares()[mpc.App]
+	p.run.Close()
 	w, err := s.host.Store().FindOne(ctx, "wallet", hostapi.Where{"id": p.walletID})
 	if err != nil || w == nil {
 		return s.storeError(fmt.Errorf("wallet missing: %v", err))

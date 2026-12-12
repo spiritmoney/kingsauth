@@ -3,7 +3,7 @@
 // kingsAuth() returns a standard (Request) => Response handler. Mount it at
 // /api/auth/* in any framework that speaks web Requests, or use an adapter.
 import { randomBytes } from "node:crypto";
-import { loadEngine, type EngineInstance } from "./engine.ts";
+import { loadEngine, loadWallet, type EngineInstance, type WalletInstance } from "./engine.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 
 import type { Row, StoreAdapter } from "./store.ts";
@@ -77,11 +77,34 @@ export interface KingsAuthConfig {
    * 730 days are deleted, with an email 30 days before. 0 means no limit.
    */
   retention?: { auditLogDays?: number; inactiveAccountDays?: number; inactiveWarningDays?: number };
-  /** The fetch used for outbound calls (breach check, OAuth). Defaults to the global fetch. */
+  /**
+   * Wallets: one per person, per chain, in this app, with the key split
+   * three ways (the person's device, this app, a backup). Testnets only
+   * for now. Loads wallet.wasm, separately from the main engine.
+   */
+  wallets?: WalletsConfig;
+  /** The fetch used for outbound calls (breach check, OAuth, wallet RPC). Defaults to the global fetch. */
   fetch?: typeof fetch;
   session?: { idleSeconds?: number; absoluteSeconds?: number };
   basePath?: string;
   logger?: (level: string, message: string, fields: Row) => void;
+}
+
+export interface WalletsConfig {
+  /** Chains to turn on, by key (such as "base-sepolia"), each with your RPC address. */
+  chains: Record<string, { rpcUrl: string }>;
+  /**
+   * Seals the app's piece of each key. Defaults to
+   * process.env.KINGSAUTH_WALLET_KEY. At least 32 characters, and not the
+   * same as the app secret. KingsAuth will not start without it.
+   */
+  walletKey?: string;
+  /** Sending more than this (native units, such as "0.1") needs a fresh step-up. Default "0.1". */
+  perTransactionLimit?: string;
+  /** The most one wallet sends in any 24 hours, in native units. Default "1". */
+  dailyLimit?: string;
+  /** Ask for a fresh step-up before the first send to an address. Default true. */
+  confirmNewRecipients?: boolean;
 }
 
 export interface OAuthProviderConfig {
@@ -138,6 +161,17 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     );
   }
   const db = config.database;
+  const walletKey = config.wallets ? (config.wallets.walletKey ?? process.env.KINGSAUTH_WALLET_KEY) : undefined;
+  if (config.wallets) {
+    if (!walletKey) {
+      throw new Error(
+        "kingsauth: wallets are on but KINGSAUTH_WALLET_KEY is not set. Run `npx kingsauth secret` and add the value as KINGSAUTH_WALLET_KEY.",
+      );
+    }
+    if (walletKey === config.secret) {
+      throw new Error("kingsauth: KINGSAUTH_WALLET_KEY must be different from KINGSAUTH_SECRET.");
+    }
+  }
   const log = config.logger ?? ((level, message, fields) => {
     if (level === "error" || level === "warn") console[level](`[kingsauth] ${message}`, fields);
   });
@@ -218,6 +252,27 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return made;
   }));
 
+  let walletEngine: Promise<WalletInstance> | undefined;
+  const walletReady = () => (walletEngine ??= loadWallet().then((mod) => {
+    const w = config.wallets!;
+    const made = mod.create(JSON.stringify({
+      basePath: config.basePath ?? "/api/auth",
+      walletKey,
+      chains: w.chains,
+      perTransactionLimit: w.perTransactionLimit,
+      dailyLimit: w.dailyLimit,
+      confirmNewRecipients: w.confirmNewRecipients,
+    }), host);
+    if ("error" in made) throw new Error(made.error);
+    return made;
+  }));
+
+  function isWalletRoute(url: string): boolean {
+    const path = new URL(url).pathname.replace(/\/$/, "");
+    const base = config.basePath ?? "/api/auth";
+    return path === base + "/wallets" || path.startsWith(base + "/wallet/");
+  }
+
   function clientIP(request: Request): string {
     for (const name of config.ipAddress?.headers ?? []) {
       const v = request.headers.get(name);
@@ -254,12 +309,22 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
 
   async function handler(request: Request): Promise<Response> {
     const e = await ready();
+    // A wallet setting that is wrong stops every request, like any other.
+    if (config.wallets) await walletReady();
     schedule();
     const headers: Record<string, string> = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
     const body = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
     const ip = clientIP(request);
-    const out = JSON.parse(await e.handle(JSON.stringify({ method: request.method, url: request.url, headers, body, ip })));
+    const reqJSON = JSON.stringify({ method: request.method, url: request.url, headers, body, ip });
+    let out;
+    if (config.wallets && isWalletRoute(request.url)) {
+      const w = await walletReady();
+      const auth = JSON.parse(await e.authorize(reqJSON));
+      out = auth.response ?? JSON.parse(await w.handle(JSON.stringify({ method: request.method, url: request.url, headers, body, ip, principal: auth.principal })));
+    } else {
+      out = JSON.parse(await e.handle(reqJSON));
+    }
     const responseHeaders = new Headers(out.headers);
     for (const c of out.cookies ?? []) responseHeaders.append("set-cookie", c);
     return new Response(out.body, { status: out.status, headers: responseHeaders });

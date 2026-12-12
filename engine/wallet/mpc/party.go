@@ -72,7 +72,10 @@ func idsFromBase(hexBase string) (tss.SortedPartyIDs, error) {
 	return tss.SortPartyIDs(ids), nil
 }
 
-// RunTimeout bounds how long one run may take, start to finish.
+// RunTimeout bounds how long one run may take, start to finish. It is
+// checked whenever the run is used (Deliver and Wait) rather than by a
+// timer: under WebAssembly a pending Go timer keeps the host process
+// alive, even after the run is closed.
 const RunTimeout = 3 * time.Minute
 
 // Run holds this side's parties for one protocol run.
@@ -86,6 +89,7 @@ type Run struct {
 	localParty   map[int]Party      // and what they are
 	participants map[int]bool       // everyone who takes part
 	address      [20]byte           // the wallet, for sign and reshare
+	deadline     time.Time          // when the run gives up
 
 	mu      sync.Mutex
 	changed chan struct{} // closed and replaced whenever something happens
@@ -112,9 +116,9 @@ func (r *Run) fail(err error) {
 }
 
 func newRun(ctx context.Context, plan Plan, ids tss.SortedPartyIDs) *Run {
-	ctx, cancel := context.WithTimeout(ctx, RunTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	return &Run{
-		plan: plan, ctx: ctx, cancel: cancel, ids: ids,
+		plan: plan, ctx: ctx, cancel: cancel, ids: ids, deadline: time.Now().Add(RunTimeout),
 		local: map[int]*link{}, localParty: map[int]Party{}, participants: map[int]bool{},
 		changed: make(chan struct{}), shares: map[Party]*Share{},
 	}
@@ -191,6 +195,9 @@ func (r *Run) send(from *link, msg *tss.JsonMessage) error {
 // Deliver hands this side a message from the other side. The sender must
 // be a party of the other side: no one may speak for a party held here.
 func (r *Run) Deliver(wire []byte) error {
+	if r.expired() {
+		return r.Err()
+	}
 	var msg tss.JsonMessage
 	if err := json.Unmarshal(wire, &msg); err != nil {
 		return fmt.Errorf("mpc: decode message: %w", err)
@@ -229,6 +236,10 @@ func (r *Run) Take() []json.RawMessage {
 // Wait returns when there are messages for the other side, the run is
 // finished or failed, or d has passed.
 func (r *Run) Wait(ctx context.Context, d time.Duration) {
+	if r.expired() {
+		return
+	}
+	d = min(d, time.Until(r.deadline))
 	t := time.NewTimer(d)
 	defer t.Stop()
 	for {
@@ -250,6 +261,21 @@ func (r *Run) Wait(ctx context.Context, d time.Duration) {
 			return
 		}
 	}
+}
+
+// expired fails an unfinished run once its deadline has passed.
+func (r *Run) expired() bool {
+	if time.Now().Before(r.deadline) {
+		return false
+	}
+	r.mu.Lock()
+	finished := r.waiting == 0 && r.err == nil
+	r.mu.Unlock()
+	if finished {
+		return false
+	}
+	r.fail(errors.New("mpc: run timed out"))
+	return true
 }
 
 // Done reports whether this side's parties have all finished.

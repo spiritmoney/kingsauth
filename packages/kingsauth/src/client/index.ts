@@ -1,0 +1,380 @@
+// kingsauth/client: the typed client for the browser and Node. It calls your
+// KingsAuth routes and, for wallets, runs the device and backup pieces of
+// each wallet key on this device, talking to your server's piece through
+// POST {basePath}/wallet/run. No screens: build your own.
+import "../../dist/wasm_exec.js";
+import checksums from "../../dist/checksums.js";
+import { startGo } from "../go.ts";
+import {
+  DEFAULT_PRF_SALT, MIN_PASSPHRASE, openFile, openPRF, prfFromPasskey, sealToFile, sealWithPRF, unb64,
+  type BackupFile, type PRFBlob,
+} from "./backup.ts";
+import { indexedDBStorage, memoryStorage, type WalletStorage } from "./storage.ts";
+
+export { memoryStorage, indexedDBStorage, prfFromPasskey, type WalletStorage, type BackupFile };
+
+export interface ClientOptions {
+  /** Your app's address. Defaults to the page's origin in a browser. */
+  baseURL?: string;
+  /** Where your KingsAuth handler is mounted. Default "/api/auth". */
+  basePath?: string;
+  /** The fetch to use. In the browser it sends cookies (credentials: "include"). */
+  fetch?: typeof fetch;
+  /**
+   * Where wallet.wasm is: a URL, or its bytes. Defaults to the copy in this
+   * package (bundlers that understand `new URL(..., import.meta.url)` pick
+   * it up). Its checksum is checked either way.
+   */
+  walletWasm?: string | URL | ArrayBuffer | Uint8Array;
+  /** Where device shares are kept. IndexedDB in a browser, memory elsewhere. */
+  storage?: WalletStorage;
+}
+
+export class KingsAuthError extends Error {
+  code: string;
+  status: number;
+  details: Record<string, unknown>;
+  constructor(code: string, message: string, status = 0, details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "KingsAuthError";
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export interface Wallet {
+  id: string;
+  chain: string;
+  address: string;
+  chainId: number;
+  symbol: string;
+  backupKind: "prf" | "file";
+  createdAt: number;
+  explorerUrl: string;
+}
+
+/** How to seal a new backup: with a passkey (PRF) or a passphrase file. */
+export type NewBackup =
+  | { kind: "file"; passphrase: string }
+  | { kind: "prf"; secret?: Uint8Array<ArrayBuffer>; credentialId?: string; salt?: Uint8Array<ArrayBuffer> };
+
+/** How to open the existing backup during recovery. */
+export type ExistingBackup =
+  | { kind: "file"; file: BackupFile | string; passphrase: string }
+  | { kind: "prf"; secret?: Uint8Array<ArrayBuffer> };
+
+export interface TransactionPreview {
+  chain: string;
+  to: string;
+  /** In native units. */
+  value: string;
+  /** The most the network fee can be, in native units. */
+  maxFee: string;
+  nonce: number;
+}
+
+interface Party {
+  startRun(plan: string, local: string): { id: number } | { error: string };
+  deliver(id: number, messages: string): string;
+  wait(id: number, ms: number): Promise<{ messages: unknown[]; done: boolean; error?: string }>;
+  result(id: number): { shares: Record<string, string>; address: string; signature?: unknown } | { error: string };
+  close(id: number): void;
+  shareInfo(share: string): { party: string; address: string } | { error: string };
+  txSigningHash(tx: string): { digest: string } | { error: string };
+  chains(): { key: string; id: number; symbol: string; testnet: boolean }[];
+  parseUnits(v: string): string;
+  formatUnits(v: string): string;
+}
+
+interface Plan { op: string; base?: string; digest?: string; signers?: string[]; address?: string }
+
+interface TxJSON {
+  chainId: string; nonce: number; maxPriorityFeePerGas: string; maxFeePerGas: string;
+  gas: number; to: string; value: string; data: string;
+}
+
+let party: Promise<Party> | undefined;
+
+async function loadParty(src?: ClientOptions["walletWasm"]): Promise<Party> {
+  let bytes: ArrayBuffer | Uint8Array;
+  if (src instanceof ArrayBuffer || src instanceof Uint8Array) {
+    bytes = src;
+  } else {
+    const url = src ? new URL(String(src), (globalThis as any).location?.href) : new URL("../../dist/wallet.wasm", import.meta.url);
+    if (url.protocol === "file:") {
+      const fs = "node:fs/promises";
+      const { readFile } = await import(/* @vite-ignore */ fs);
+      bytes = await readFile(url);
+    } else {
+      const res = await fetch(url);
+      if (!res.ok) throw new KingsAuthError("wallet_wasm_missing", `wallet.wasm could not be loaded from ${url} (${res.status}).`);
+      bytes = await res.arrayBuffer();
+    }
+  }
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", view as Uint8Array<ArrayBuffer>));
+  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== checksums["wallet.wasm"]) {
+    throw new KingsAuthError("wallet_wasm_mismatch", "wallet.wasm does not match this release of kingsauth/client. Serve the file from the same package version.");
+  }
+  return startGo<Party>(view as Uint8Array<ArrayBuffer>, "__kingsauthWallet");
+}
+
+export function createClient(options: ClientOptions = {}) {
+  const loc = (globalThis as any).location;
+  const baseURL = (options.baseURL ?? loc?.origin ?? "").replace(/\/$/, "");
+  if (!baseURL) throw new KingsAuthError("bad_config", "createClient needs baseURL outside a browser.");
+  const basePath = options.basePath ?? "/api/auth";
+  const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { credentials: "include", ...init }));
+  let storage = options.storage;
+  const store = () => (storage ??= (globalThis as any).indexedDB ? indexedDBStorage() : memoryStorage());
+  const wasm = () => (party ??= loadParty(options.walletWasm).catch((err) => { party = undefined; throw err; }));
+
+  async function request<T = any>(method: string, route: string, body?: unknown): Promise<T> {
+    const res = await doFetch(baseURL + basePath + route, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let out: any = {};
+    try { out = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
+    if (!res.ok) {
+      const { error, ...details } = out;
+      throw new KingsAuthError(error?.code ?? "http_error", error?.message ?? `Request failed with ${res.status}.`, res.status, details);
+    }
+    return out as T;
+  }
+
+  const shareKey = (chain: string, address: string) => `kingsauth.wallet.${chain}.${address.toLowerCase()}`;
+
+  // Plays this device's parties until both sides have finished. One loop
+  // sends this side's messages as soon as they exist; the other waits for
+  // the server's.
+  async function drive(p: Party, runId: string, id: number): Promise<void> {
+    const deadline = Date.now() + 3 * 60_000;
+    let serverDone = false;
+    let failure: unknown;
+    const deliver = (messages: unknown[]) => {
+      if (!messages.length) return;
+      const err = p.deliver(id, JSON.stringify(messages));
+      if (err) throw new KingsAuthError("run_failed", err);
+    };
+    const step = async (messages: unknown[], waitMs: number) => {
+      const res = await request<{ messages: unknown[]; done: boolean; error?: string }>("POST", "/wallet/run", { runId, messages, waitMs });
+      if (res.error) throw new KingsAuthError("run_failed", "The wallet step failed on the server. Try again.");
+      deliver(res.messages);
+      if (res.done) serverDone = true;
+    };
+    const guard = () => {
+      if (failure) throw failure;
+      if (Date.now() > deadline) throw new KingsAuthError("run_timeout", "The wallet step took too long. Try again.");
+    };
+    // Once this side is done its last messages are in hand, so the sender
+    // stops. (Looping on an already-finished wait would settle only
+    // microtasks and starve the network replies the receiver needs.)
+    const sender = async () => {
+      for (;;) {
+        guard();
+        const local = await p.wait(id, 500);
+        if (local.error) throw new KingsAuthError("run_failed", local.error);
+        if (local.messages.length) await step(local.messages, 0);
+        if (local.done) return;
+      }
+    };
+    const receiver = async () => {
+      while (!serverDone) {
+        guard();
+        await step([], 5000);
+      }
+    };
+    const both = [sender(), receiver()].map((pr) => pr.catch((err) => { failure ??= err; throw err; }));
+    try {
+      await Promise.all(both);
+    } catch {
+      await Promise.allSettled(both);
+      throw failure;
+    }
+  }
+
+  async function run(plan: Plan, local: { parties?: string[]; shares?: string[] }, runId: string) {
+    const p = await wasm();
+    const started = p.startRun(JSON.stringify(plan), JSON.stringify(local));
+    if ("error" in started) throw new KingsAuthError("run_failed", started.error);
+    try {
+      await drive(p, runId, started.id);
+      const res = p.result(started.id);
+      if ("error" in res) throw new KingsAuthError("run_failed", res.error);
+      return res;
+    } catch (err) {
+      await request("POST", "/wallet/cancel", { runId }).catch(() => undefined);
+      throw err;
+    } finally {
+      p.close(started.id);
+    }
+  }
+
+  async function sealBackup(backup: NewBackup, share: string, chain: string, address: string): Promise<{ kind: "prf" | "file"; blob?: string; file?: BackupFile }> {
+    if (backup.kind === "file") {
+      if ((backup.passphrase ?? "").length < MIN_PASSPHRASE) {
+        throw new KingsAuthError("weak_passphrase", `Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
+      }
+      return { kind: "file", file: await sealToFile(share, backup.passphrase, chain, address) };
+    }
+    if (backup.kind === "prf") {
+      let { secret, credentialId, salt } = backup;
+      if (!secret) ({ secret, credentialId, salt } = await prfFromPasskey({ credentialId, salt }));
+      const blob = await sealWithPRF(share, secret, chain, address, salt ?? DEFAULT_PRF_SALT, credentialId);
+      return { kind: "prf", blob: JSON.stringify(blob) };
+    }
+    throw new KingsAuthError("bad_request", "backup.kind must be \"file\" or \"prf\".");
+  }
+
+  async function openBackup(backup: ExistingBackup, stored: { kind: string; blob?: string | null }): Promise<string> {
+    try {
+      if (backup.kind === "file") {
+        const file = typeof backup.file === "string" ? JSON.parse(backup.file) as BackupFile : backup.file;
+        return await openFile(file, backup.passphrase);
+      }
+      if (!stored.blob) throw new Error("no passkey backup is stored for this wallet");
+      const blob = JSON.parse(stored.blob) as PRFBlob;
+      const secret = backup.secret ?? (await prfFromPasskey({ credentialId: blob.credentialId, salt: unb64(blob.prfSalt) })).secret;
+      return await openPRF(blob, secret);
+    } catch (err) {
+      throw new KingsAuthError("backup_not_opened", "The backup could not be opened. Check the passphrase, file or passkey.", 0, { cause: String(err) });
+    }
+  }
+
+  const wallet = {
+    /** Your wallets, the chains turned on and the sending limits. */
+    list: () => request<{ wallets: Wallet[]; chains: unknown[]; limits: { perTransaction: string; daily: string; confirmNewRecipients: boolean } }>("GET", "/wallets"),
+
+    /** Recent sends from your wallet on a chain. */
+    transactions: ({ chain }: { chain: string }) => request<{ transactions: unknown[] }>("GET", `/wallet/transactions?chain=${encodeURIComponent(chain)}`),
+
+    /**
+     * Makes your wallet on a chain. The key is made in three pieces: this
+     * device keeps one, your app's server keeps one, and the backup is
+     * sealed with a passkey or a passphrase. With a file backup, give
+     * the returned file to the person to keep.
+     */
+    async create({ chain, backup }: { chain: string; backup: NewBackup }): Promise<{ wallet: Wallet; backupFile?: BackupFile }> {
+      if (backup?.kind === "file" && (backup.passphrase ?? "").length < MIN_PASSPHRASE) {
+        throw new KingsAuthError("weak_passphrase", `Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
+      }
+      const start = await request<{ runId: string; plan: Plan }>("POST", "/wallet/create", { chain });
+      if (start.plan?.op !== "keygen") throw new KingsAuthError("bad_plan", "The server sent an unexpected plan.");
+      const res = await run(start.plan, { parties: ["device", "backup"] }, start.runId);
+      const { device, backup: backupShare } = res.shares;
+      const sealed = await sealBackup(backup, backupShare, chain, res.address);
+      const key = shareKey(chain, res.address);
+      await store().set(key, device);
+      try {
+        const done = await request<{ wallet: Wallet }>("POST", "/wallet/create/finish", {
+          runId: start.runId, address: res.address, backup: { kind: sealed.kind, blob: sealed.blob },
+        });
+        return { wallet: done.wallet, backupFile: sealed.file };
+      } catch (err) {
+        await store().delete(key);
+        throw err;
+      }
+    },
+
+    /**
+     * Sends from your wallet. The client checks the transaction the server
+     * built (recipient, amount, chain and what is signed) before this
+     * device signs. `confirm` can show the person the fee and stop.
+     */
+    async send({ chain, to, value, confirm }: {
+      chain: string; to: string; value: string;
+      confirm?: (tx: TransactionPreview) => boolean | Promise<boolean>;
+    }): Promise<{ hash: string; explorerUrl: string; transactionId: string }> {
+      const p = await wasm();
+      const wei = p.parseUnits(value);
+      if (!wei) throw new KingsAuthError("invalid_amount", "Give an amount in native units, such as \"0.01\".");
+      const start = await request<{ runId: string; plan: Plan; tx: TxJSON }>("POST", "/wallet/send", { chain, to, value });
+      const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
+      const { plan, tx } = start;
+      const c = p.chains().find((x) => x.key === chain);
+      const digest = p.txSigningHash(JSON.stringify(tx));
+      if (
+        plan.op !== "sign" || !c || tx.chainId !== String(c.id) || tx.to.toLowerCase() !== to.toLowerCase() ||
+        tx.value !== wei || tx.data !== "" || "error" in digest || digest.digest !== plan.digest
+      ) {
+        await cancel();
+        throw new KingsAuthError("transaction_mismatch", "The server's transaction does not match what you asked to send, so nothing was signed.");
+      }
+      const preview: TransactionPreview = {
+        chain, to: tx.to, value: p.formatUnits(tx.value),
+        maxFee: p.formatUnits((BigInt(tx.maxFeePerGas) * BigInt(tx.gas)).toString()), nonce: tx.nonce,
+      };
+      if (confirm && !(await confirm(preview))) {
+        await cancel();
+        throw new KingsAuthError("cancelled", "The send was cancelled.");
+      }
+      const device = await store().get(shareKey(chain, plan.address!));
+      if (!device) {
+        await cancel();
+        throw new KingsAuthError("device_share_missing", "This device does not hold this wallet's key piece. Recover the wallet on this device first.");
+      }
+      await run(plan, { shares: [device] }, start.runId);
+      return request("POST", "/wallet/send/finish", { runId: start.runId });
+    },
+
+    /**
+     * A lost or new device: rebuilds this device's piece from the backup
+     * and your app's piece. The address stays the same; the old device's
+     * piece and the old backup stop working, so a new backup is sealed.
+     * Needs a fresh step-up.
+     */
+    async recover({ chain, backup, newBackup }: { chain: string; backup: ExistingBackup; newBackup: NewBackup }): Promise<{ wallet: Wallet; backupFile?: BackupFile }> {
+      if (newBackup?.kind === "file" && (newBackup.passphrase ?? "").length < MIN_PASSPHRASE) {
+        throw new KingsAuthError("weak_passphrase", `Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
+      }
+      const start = await request<{ runId: string; plan: Plan; backup: { kind: string; blob?: string | null } }>("POST", "/wallet/recover", { chain });
+      const cancel = () => request("POST", "/wallet/cancel", { runId: start.runId }).catch(() => undefined);
+      if (start.plan?.op !== "reshare") {
+        await cancel();
+        throw new KingsAuthError("bad_plan", "The server sent an unexpected plan.");
+      }
+      let old: string;
+      try {
+        old = await openBackup(backup, start.backup);
+      } catch (err) {
+        await cancel();
+        throw err;
+      }
+      const p = await wasm();
+      const info = p.shareInfo(old);
+      if ("error" in info || info.party !== "backup" || info.address.toLowerCase() !== start.plan.address!.toLowerCase()) {
+        await cancel();
+        throw new KingsAuthError("backup_not_opened", "This backup belongs to another wallet.");
+      }
+      const res = await run(start.plan, { shares: [old], parties: ["device", "backup"] }, start.runId);
+      const sealed = await sealBackup(newBackup, res.shares.backup, chain, res.address);
+      const key = shareKey(chain, res.address);
+      const previous = await store().get(key);
+      await store().set(key, res.shares.device);
+      try {
+        const done = await request<{ wallet: Wallet }>("POST", "/wallet/recover/finish", {
+          runId: start.runId, address: res.address, backup: { kind: sealed.kind, blob: sealed.blob },
+        });
+        return { wallet: done.wallet, backupFile: sealed.file };
+      } catch (err) {
+        if (previous) await store().set(key, previous);
+        else await store().delete(key);
+        throw err;
+      }
+    },
+
+    /** Whether this device holds its piece of a wallet's key. */
+    async hasDeviceShare({ chain, address }: { chain: string; address: string }): Promise<boolean> {
+      return (await store().get(shareKey(chain, address))) !== null;
+    },
+  };
+
+  return { request, wallet };
+}
+
+export type KingsAuthClient = ReturnType<typeof createClient>;
