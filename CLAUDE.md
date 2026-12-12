@@ -7,9 +7,11 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 - `engine/` Go engine, compiled to WebAssembly. It does no I/O; everything goes through `hostapi.Host`.
   - `engine/engine` routes, sessions, sign-in.
   - `engine/wallet/evm` EVM transactions: Keccak-256, RLP, EIP-1559, EIP-55, signer recovery. Standard library only.
+  - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23 from `KarpelesLab/tss-lib/v2` v2.5.0. `SignTx` checks `tx.Sender()` before returning.
+  - `engine/cmd/testnet-send` creates a split-key wallet and broadcasts a signed transaction on a testnet.
 - `packages/kingsauth/` npm package: WebAssembly loader with checksum check, `(Request) => Response` handler, Node adapter, native password hashing, in-memory store for tests, benchmarks.
-- `mpc/` Rust contract for key splitting (device, app, backup; any two sign). May move into Go, see below.
-- `docs/phase-0/` Phase 0 report and threat model.
+- `mpc/` Rust contract for key splitting. Superseded by `engine/wallet/mpc`; kept as a reference until Phase 2.
+- `docs/phase-0/` Phase 0 report, threat model, key-splitting library choice.
 
 ## Commands
 
@@ -20,7 +22,7 @@ node bench/bench.ts      # size, cold start, per-request cost
 cd mpc && cargo test
 ```
 
-Needs Go 1.24+, Node 22.6+ (runs .ts directly), Rust.
+Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), Node 22.6+ (runs .ts directly), Rust.
 
 ## Fixed decisions
 
@@ -29,24 +31,19 @@ Needs Go 1.24+, Node 22.6+ (runs .ts directly), Rust.
 - Password hashing runs on the host (argon2id, scrypt fallback), not in WebAssembly: it was 10x slower there.
 - Session tokens are stored only as HMAC-SHA256 hashes with the app secret.
 - Wallets are created only through `wallet.create()`; one per user, per chain, per app.
-- Key splitting: 2-of-3 (device, app, backup). DKLs23 for ECDSA, FROST for Solana.
+- Key splitting: 2-of-3 (device, app, backup). DKLs23 for ECDSA, FROST for Solana, both from `github.com/KarpelesLab/tss-lib/v2` (MIT, pure Go, pre-audit: testnets only until audited). See `docs/phase-0/key-splitting.md`.
 
 ## Current phase: Phase 0, then Phase 1
 
 Phase 0 gate 1 (WebAssembly or native) passed: 4.1 MB installed, 66 ms cold start, 0.22 ms per request.
 
-Phase 0 gate 2 (split keys sign a testnet transaction) is open. Work on EVM testnets first; KingsChat credentials and Espees network access are not available yet.
+Phase 0 gate 2 (split keys sign a testnet transaction) is open on one step. Library chosen, 2-of-3 key generation and signing built and tested, every pair of shares signs a transaction whose sender checks out. Not yet broadcast: the build environment cannot reach testnet nodes and the wallet needs faucet funds. KingsChat credentials and Espees network access are not available yet.
 
 ### Next steps
 
-1. Choose the DKLs23 / FROST library and record why:
-   - `github.com/KarpelesLab/tss-lib/v2` (`dklstss`, `frosttss`): pure Go, fits inside the engine, but the DKLs23 and FROST parts are pre-audit. Needs Go 1.25.
-   - Silence Labs `sl-dkls23` (Rust): audited, but under the Silence Laboratories License Agreement, not open source. Check terms before use.
-   - Fetch through the normal module proxy with checksum verification on.
-2. Wire 2-of-3 key generation and signing into `engine/wallet`, sign an `evm.Tx`, check it with `tx.Sender()` before sending.
-3. Script that broadcasts on Base Sepolia or Ethereum Sepolia and prints the explorer link.
-4. Update `docs/phase-0/report.md` with the gate result.
-5. Phase 1: Postgres adapter, `npx kingsauth init | migrate | generate | doctor`, 5-minute setup test for a person and an AI agent.
+1. Run `cd engine && go run ./cmd/testnet-send -rpc <Base Sepolia RPC>`, fund the printed address from a faucet, run again, and put the explorer link in `docs/phase-0/report.md`. That closes gate 2.
+2. Size: key splitting alone builds to 12.6 MB of WebAssembly. Plan a separate wallet file and trim the library's logging and protobuf dependencies before Phase 2.
+3. Phase 1: Postgres adapter, `npx kingsauth init | migrate | generate | doctor`, 5-minute setup test for a person and an AI agent.
 
 ## Writing rules for docs and user-facing text
 

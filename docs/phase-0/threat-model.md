@@ -50,12 +50,14 @@ Built in Phase 1. The design must meet these rules before it ships.
 
 | Threat | How KingsAuth handles it | Status |
 | --- | --- | --- |
-| One party stealing funds | Keys are created as three shares by distributed key generation; any two sign, no one alone can | Contract fixed; protocol pending download |
+| One party stealing funds | Keys are created as three shares by distributed key generation; any two sign, no one alone can | Built and tested on testnets |
 | The developer's server is compromised | It holds only the app share; it cannot sign without the device or backup | By design |
-| Lost device | Backup and app shares sign together; shares are then refreshed so the lost share is useless | Contract fixed |
+| Lost device | Backup and app shares sign together; shares are then refreshed so the lost share is useless | Signing built and tested; refresh in Phase 2 |
 | Weak backup | The backup share is encrypted with a key derived from the user's passkey (WebAuthn PRF) or a backup file with a strong passphrase | Phase 2 |
 | Share material in logs | Share types never print their contents | Built and tested |
-| Bugs in the protocol code | Only audited, pinned libraries (DKLs23 and FROST); an external audit of the integration before real funds | Phase 2 |
+| Bugs in the protocol code | Pinned, checksum-verified libraries (DKLs23 and FROST); every signature checked by the engine's own code before use; testnets only until an external audit of the library and our integration | Library pinned; audit before real funds |
+| A party pretending to be another | Each message is bound to the link it arrived on and rejected if its sender does not match; across the network every message must be authenticated by the session that carries it | In-process check built; network transport in Phase 2 |
+| A wrong signature being broadcast | The engine recovers the sender of every signed transaction and refuses to return it unless it is the wallet itself | Built and tested |
 | Bugs in smart accounts | Audited account contracts; upgrades need a KingsAuth multisig and a 7-day timelock, and users can opt out | Phase 3 |
 | The wallet service misbehaving | It never holds keys or funds; it relays and sponsors only, and has a kill switch | Phase 3 |
 

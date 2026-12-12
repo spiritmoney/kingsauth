@@ -8,8 +8,7 @@ description = "Key splitting for KingsAuth wallets: 2-of-3 threshold signing, co
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# Phase 0 proof of concept adds, once the workspace can reach crates.io:
-#   dkls23  = "<pinned, audited release>"   # ECDSA: Espees network, EVM chains, Tron
-#   frost-ed25519 = "<pinned>"               # EdDSA: Solana
-#   wasm-bindgen  = "<pinned>"
+# Key splitting now runs in Go inside the engine (engine/wallet/mpc).
+# This crate stays as a reference for the contract until Phase 2.
+# See docs/phase-0/key-splitting.md.
 [dependencies]

@@ -4,3 +4,4 @@ mpc/target/
 third_party/
 *.test
 .env*
+.testnet-shares/
