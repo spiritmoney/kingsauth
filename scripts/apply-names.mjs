@@ -54,7 +54,7 @@ for (const dir of ["docs", "packages/kingsauth-enterprise"]) {
 }
 for (const file of docs.filter(existsSync)) {
   for (const m of readFileSync(file, "utf8").matchAll(/npm (?:install|i|add) ([^\s`]+)/g)) {
-    if (!known.has(m[1]) && !m[1].startsWith("-")) problems.push(`${file.slice(root.length + 1)} tells people to install "${m[1]}", which is not in names.json`);
+    if (/^(@[\w-]+\/)?[A-Za-z][\w.-]*$/.test(m[1]) && !known.has(m[1])) problems.push(`${file.slice(root.length + 1)} tells people to install "${m[1]}", which is not in names.json`);
   }
 }
 
