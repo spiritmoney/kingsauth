@@ -1,0 +1,12 @@
+<!-- @dsCard group="Navigation" height=360 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Sidebar preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:260}},h(K.Sidebar,{current:'#b',groups:[{title:'Get Started',items:[{label:'Introduction',href:'#a'},{label:'Installation',href:'#b'}]},{title:'Concepts',items:[{label:'Users and sessions',href:'#c'}]}]})));
+</script>
+</body>
+</html>

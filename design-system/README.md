@@ -27,9 +27,9 @@ KingsAuth speaks to developers and to the people who sign in to their apps. Both
 
 ## Visual foundations
 
-**Pure black and white.** There is no accent color. Hierarchy comes from type, space and hairlines, never from hue.
+**Black and white, with three status tones.** There is no accent color. Hierarchy comes from type, space and hairlines, never from hue. The only hues are three muted status colours, `danger`, `success` and `warning`, used only for messages, form errors, destructive buttons and status tags (Badge, Callout, Toast, a field in error). A page where they appear anywhere else is wrong.
 
-- **Colors** are six semantic tokens in two themes. Dark is the primary theme.
+- **Colors** are six semantic tokens in two themes, plus the three status tones. Dark is the primary theme.
   - `bg` the ground, `surface` raised cards and inputs, `line` hairlines, `muted` secondary text, `fg` primary text and the primary button fill, `on-fg` text on an fg fill.
   - Body text is `fg` on `bg` or `surface`. Secondary text is `muted`. Never put `muted` on `line`.
 - **Type** pairs JetBrains Mono for headings, labels, buttons and code with Inter for body text.
@@ -45,6 +45,10 @@ KingsAuth speaks to developers and to the people who sign in to their apps. Both
 ## Logo
 
 The mark is an original K built from **six large blocks, two per stroke**: the stem is two tall blocks; the upper arm is two squares stepping up and right; the lower arm is two squares stepping down and right; 4px gaps between all blocks. White (`fg` dark) on dark grounds, black (`fg` light) on light. The wordmark is lowercase `kingsauth` in JetBrains Mono 500. Never recolor, round, outline or rearrange the blocks. Files are in the Logos asset group; in code use the `Logo` component.
+
+## Code
+
+Code is shown with a monochrome theme: keywords in weight 500, strings and numbers at 78% opacity, comments in `muted` italic, punctuation in `muted`. No hue. The classes (`tok-k`, `tok-s`, `tok-n`, `tok-c`, `tok-p`, `tok-f`, `tok-a`) are in `components/bundle.css`, and a code panel is a `.ka-code`.
 
 ## Iconography
 
@@ -64,6 +68,18 @@ All components are in `components/bundle.js` as `window.KingsAuth` and expect Re
 | `SignInCard` | KingsChat and email as equals |
 | `CodePanel` | Mono code sample, no syntax colors |
 | `TopBar` | Mark, wordmark, lowercase links, hairline rule |
+| `AnnouncementBar` | One line above the top bar, `fg` fill, one link |
+| `VersionBadge` | The current version in a hairline tag |
+| `Badge`, `Chip` | A status or role word; a name (framework, database) |
+| `Callout` | Note, tip, warning, danger and success set into text |
+| `Breadcrumbs`, `PrevNext` | Where you are; the page before and after |
+| `Tabs` | Code or content variants, arrow-key navigable |
+| `Dialog`, `Drawer`, `SearchDialog` | Overlays that trap focus and close on Esc |
+| `Toast` | A short message after an action |
+| `EmptyState`, `Skeleton` | Nothing yet; still loading |
+| `Sidebar`, `ProjectSwitcher` | Collapsible menu groups; the project picker |
+| `Table`, `Stat` | Keys, members and usage; a number with context |
+| `Marquee`, `MockupCard` | Rows of names that drift; a feature drawn as a small window |
 
 ## Sign-in screens in docs and samples
 

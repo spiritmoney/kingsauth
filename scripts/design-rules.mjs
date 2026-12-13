@@ -15,8 +15,10 @@ export async function designRules(page, where) {
     for (const el of document.querySelectorAll("body, body *")) {
       const cs = getComputedStyle(el);
       if (cs.display === "none") continue;
-      // Black and white only: every colour the page draws is a grey.
-      for (const prop of ["color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "outlineColor"]) {
+      // Black and white only: every colour the page draws is a grey. The three status tones (danger, success, warning)
+      // are allowed only in a status context: a status tag, callout or toast, a destructive button, a field in error.
+      const inStatus = !!el.closest('[data-kind="danger"], [data-kind="success"], [data-kind="warning"], .ka-btn-danger, .ka-field-error, [aria-invalid="true"], [data-status]');
+      if (!inStatus) for (const prop of ["color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "outlineColor"]) {
         if (!grey(cs[prop])) out.push(`${name(el)} ${prop} ${cs[prop]}`);
       }
       if (cs.boxShadow !== "none") out.push(`${name(el)} has a shadow`);

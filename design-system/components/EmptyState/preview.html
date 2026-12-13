@@ -1,0 +1,12 @@
+<!-- @dsCard group="Content" height=240 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>EmptyState preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:520}},h(K.EmptyState,{title:'No API keys yet',text:'Create a key to let your app talk to KingsAuth.',action:h(K.Button,null,'Create a key')})));
+</script>
+</body>
+</html>

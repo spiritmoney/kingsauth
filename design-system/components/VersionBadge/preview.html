@@ -1,0 +1,12 @@
+<!-- @dsCard group="Layout" height=80 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VersionBadge preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,display:'flex',gap:12}},h(K.VersionBadge,{version:'0.1.0',href:'#'}),h(K.VersionBadge,{version:'0.1.0'})));
+</script>
+</body>
+</html>

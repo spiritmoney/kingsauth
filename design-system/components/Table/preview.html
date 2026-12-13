@@ -1,0 +1,12 @@
+<!-- @dsCard group="Content" height=260 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Table preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:560}},h(K.Table,{label:'API keys',columns:[{key:'name',label:'Name'},{key:'prefix',label:'Prefix'},{key:'n',label:'Calls',num:true}],rows:[{name:'Production',prefix:'kwp_prj1',n:'1,386'},{name:'Staging',prefix:'kwp_prj2',n:'41'}]})));
+</script>
+</body>
+</html>

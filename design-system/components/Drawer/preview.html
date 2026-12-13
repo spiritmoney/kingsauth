@@ -1,0 +1,12 @@
+<!-- @dsCard group="Overlay" height=420 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Drawer preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(K.Drawer,{open:true,onClose:function(){},title:'Menu'},h('a',{href:'#',className:'ka-btn ka-btn-ghost'},'docs'),h('a',{href:'#',className:'ka-btn ka-btn-ghost'},'features'),h('a',{href:'#',className:'ka-btn ka-btn-ghost'},'dashboard')));
+</script>
+</body>
+</html>

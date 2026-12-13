@@ -1,0 +1,12 @@
+<!-- @dsCard group="Content" height=120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Skeleton preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:360,display:'flex',flexDirection:'column',gap:8}},h(K.Skeleton,{width:'60%',height:20}),h(K.Skeleton),h(K.Skeleton,{width:'80%'})));
+</script>
+</body>
+</html>
