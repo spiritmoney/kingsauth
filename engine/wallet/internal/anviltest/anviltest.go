@@ -92,8 +92,11 @@ func StartAs(t testing.TB, chainID uint64) *Chain {
 	extra := strings.Fields(os.Getenv("KINGSAUTH_ANVIL_ARGS"))
 	// Pin the hardfork on a local chain. Without it, newer anvil versions pick
 	// the hardfork of the chain id (Ethereum Sepolia's id gets one that is too
-	// old for the Safe contracts, and account creation fails with AA13).
-	if fork == "" && !strings.Contains(strings.Join(extra, " "), "--hardfork") {
+	// old for the Safe contracts, and account creation fails with AA13). Not
+	// on OP Stack chains (Base and friends): anvil runs those in its OP mode,
+	// where "cancun" is not a hardfork name and it refuses to start.
+	opStack := map[uint64]bool{10: true, 8453: true, 84532: true, 11155420: true}
+	if fork == "" && !opStack[chainID] && !strings.Contains(strings.Join(extra, " "), "--hardfork") {
 		args = append(args, "--hardfork", "cancun")
 	}
 	args = append(args, extra...)
