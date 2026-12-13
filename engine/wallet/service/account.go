@@ -223,7 +223,7 @@ func (s *Service) buildUserOp(ctx context.Context, c evm.Chain, w hostapi.Row, c
 			return nil, nil, &r
 		}
 		s.host.Log("warn", "wallet RPC failed", map[string]any{"chain": c.Key, "error": err.Error()})
-		r := errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		r := rpcFailed(c.Key, err)
 		return nil, nil, &r
 	}
 	owner, err := evm.ParseAddress(rowString(w, "address"))
@@ -382,7 +382,7 @@ func (s *Service) sendFromAccount(ctx context.Context, c evm.Chain, w hostapi.Ro
 	if r.native.Sign() > 0 || op.Paymaster == nil {
 		balance, err := s.rpcQuantity(ctx, c.Key, "eth_getBalance", from, "latest")
 		if err != nil {
-			return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+			return rpcFailed(c.Key, err)
 		}
 		cost := new(big.Int).Set(r.native)
 		if op.Paymaster == nil {

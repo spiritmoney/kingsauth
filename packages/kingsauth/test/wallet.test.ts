@@ -219,6 +219,10 @@ test("wallets: a bad wallet setting stops every request; no wallets means no wal
   const bad = server(memoryAdapter(), fetch, { chains: { ethereum: { rpcUrl } } });
   await assert.rejects(bad.handler(new Request(origin + "/api/auth/ok")), /testnets only/);
 
+  // paymasterUrl is the short form of paymaster: { url }; two different ones are refused.
+  const clash = server(memoryAdapter(), fetch, { chains: { "base-sepolia": { rpcUrl, account: "safe", bundlerUrl: "https://bundler.example.com", paymasterUrl: "https://a.example.com", paymaster: { url: "https://b.example.com" } } } });
+  await assert.rejects(clash.handler(new Request(origin + "/api/auth/ok")), /both paymasterUrl and paymaster.url/);
+
   const off = kingsAuth({ baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database: memoryAdapter(), maintenance: false });
   assert.equal((await off.handler(new Request(origin + "/api/auth/wallets"))).status, 404);
 

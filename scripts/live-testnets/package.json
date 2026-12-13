@@ -1,0 +1,24 @@
+{
+  "name": "kingsauth-live-testnets",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runs wallets end to end on real test networks (or a local rehearsal chain) and writes down what happened.",
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "start": "node run.ts",
+    "local": "node run.ts --local",
+    "compile": "node contracts/compile.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "kingsauth": "*",
+    "viem": "^2.38.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "solc": "^0.8.30",
+    "typescript": "^7.0.2"
+  }
+}

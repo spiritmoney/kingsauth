@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"sort"
@@ -196,6 +197,12 @@ type fakeChain struct {
 	// tokens are balances eth_call balanceOf answers with.
 	tokens map[string]*big.Int
 	calls  []string
+	// chainID is what eth_chainId answers; zero means Base Sepolia.
+	chainID uint64
+	// status, when set, is the HTTP status every call answers with.
+	status int
+	// unreachable makes every call fail the way a dead host does.
+	unreachable bool
 }
 
 func (c *fakeChain) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPResponse, error) {
@@ -203,6 +210,12 @@ func (c *fakeChain) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPRe
 	defer c.mu.Unlock()
 	if c.down {
 		return hostapi.HTTPResponse{Status: 503}, nil
+	}
+	if c.unreachable {
+		return hostapi.HTTPResponse{}, errors.New("dial tcp: no such host")
+	}
+	if c.status != 0 {
+		return hostapi.HTTPResponse{Status: c.status}, nil
 	}
 	var call struct {
 		Method string            `json:"method"`
@@ -213,6 +226,12 @@ func (c *fakeChain) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPRe
 	}
 	var result any
 	switch call.Method {
+	case "eth_chainId":
+		id := c.chainID
+		if id == 0 {
+			id = 84532
+		}
+		result = fmt.Sprintf("0x%x", id)
 	case "eth_getTransactionCount":
 		result = fmt.Sprintf("0x%x", c.nonce)
 	case "eth_getBlockByNumber":

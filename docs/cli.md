@@ -89,6 +89,12 @@ npx kingsauth doctor
 | config | Your auth file loads. |
 | trustedOrigins | It is not empty, lists exact origins, includes `baseURL`, and uses `https` outside localhost. |
 | client bundles | Neither the secret, the wallet key (`KINGSAUTH_WALLET_KEY`) nor any OAuth client secret appears in your built client files, and no env name meant for the browser (such as `NEXT_PUBLIC_` or `VITE_`) holds one. Client secrets are read from your auth file's `oauthProviders` and from env names containing `CLIENT_SECRET` or `OAUTH_SECRET`. |
+| wallets: key | When your auth file sets `wallets`: `KINGSAUTH_WALLET_KEY` is set, at least 32 characters, and not the same as `KINGSAUTH_SECRET`. |
+| wallets `<chain>` RPC | `rpcUrl` is set and `https`, the provider answers, and it serves the chain you named (a Base Sepolia address on an Ethereum Sepolia chain fails). A refused key, a rate limit and an unreachable provider each get their own message. |
+| wallets `<chain>` bundler | With `account: "safe"`: `bundlerUrl` is set, serves the same chain, and serves EntryPoint v0.7. |
+| wallets `<chain>` contracts | With `account: "safe"`: EntryPoint v0.7 is deployed on the chain. |
+| wallets `<chain>` paymaster | With a paymaster: it is `https`, `wallets.plan` is `"pro"`, and the provider answers ERC-7677 calls. |
+| wallets `<chain>` session keys | With `sessionKeys`: the chain is Ethereum Sepolia, the account is a smart account, and Safe's AllowanceModule is deployed there. |
 | kingschat | When your auth file sets `kingschat`: the client ID is set, and the redirect address (`baseURL` plus `/api/auth/callback/kingschat`) is `https` or localhost. |
 
 | Flag | What it does |
@@ -97,6 +103,9 @@ npx kingsauth doctor
 | `--config <file>` | Your auth file, when it is not where `init` puts it. |
 | `--json` | Machine-readable output: `{ ok, checks: [{ name, status, message, fix }] }`. |
 | `--strict` | Treat warnings as failures. |
+| `--offline` | Do not call your RPC, bundler or paymaster. Their checks then warn that they were not asked. |
+
+Provider addresses usually hold an API key, so doctor prints only the host (`https://rpc.example/...`), never the full address.
 
 Exits with `1` when a check fails (or warns, with `--strict`), so it fits in CI after your production build.
 

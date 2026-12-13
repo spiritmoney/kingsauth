@@ -105,6 +105,73 @@ jobs:
           npm run typecheck
           npm test
 
+  wallet-service-image:
+    name: Wallet service image (build, start with compose, check readiness)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t kingsauth-wallet-service services/wallet
+      - name: The image runs as a normal user and refuses to start without its secrets
+        run: |
+          test "$(docker run --rm --entrypoint id kingsauth-wallet-service -u)" != 0
+          set +e
+          out=$(docker run --rm -e NODE_ENV=production kingsauth-wallet-service 2>&1); code=$?
+          set -e
+          echo "$out"
+          test "$code" = 1
+          echo "$out" | grep -q "ENTITLEMENT_SEED is not set"
+      - name: Start the service and its database with compose
+        working-directory: services/wallet
+        run: |
+          cat > .env <<EOF
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          ENTITLEMENT_SEED=$(openssl rand -hex 32)
+          ADMIN_TOKEN=$(openssl rand -hex 16)
+          MAIL_URL=https://mail.example.com/send
+          MAIL_TOKEN=test-token
+          MAIL_FROM="KingsAuth <no-reply@example.com>"
+          PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 16)
+          EOF
+          docker compose up -d --build
+          for i in $(seq 1 40); do curl -sf localhost:8080/ready && break; sleep 2; done
+          curl -sf localhost:8080/live
+          curl -sf localhost:8080/health | grep -q '"ok":true'
+          docker compose logs wallet-service | grep -q "migration applied"
+      - name: A stop is a graceful stop
+        working-directory: services/wallet
+        run: |
+          docker compose stop wallet-service
+          docker compose logs wallet-service | grep -q '"msg":"stopped"'
+      - name: Clean up
+        if: always()
+        working-directory: services/wallet
+        run: docker compose down -v
+
+  live-testnets-rehearsal:
+    name: Live test network suite (rehearsal on a local chain)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Foundry (Anvil)
+        uses: foundry-rs/foundry-toolchain@v1
+      - run: npm ci
+      - run: npm run build -w kingsauth
+      - name: Type check and test the runner
+        run: |
+          npm run typecheck -w kingsauth-live-testnets
+          npm test -w kingsauth-live-testnets
+      - name: The workflow file is valid and every chain is covered
+        run: node scripts/live-testnets/check-workflow.mjs
+
   dashboard:
     name: Dashboard (tests, with a real browser)
     runs-on: ubuntu-latest

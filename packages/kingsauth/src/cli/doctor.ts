@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listMigrations, migrationStatus } from "../migrate.ts";
 import { schema } from "../schema.ts";
+import { checkWallets, type WalletCheckOptions } from "./wallet-checks.ts";
 import { databaseURL, envFiles, loadEnv, parseEnv, redactURL, withClient, type Ctx } from "./util.ts";
 
 export type Status = "pass" | "warn" | "fail";
@@ -269,7 +270,7 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
   return { name: "client bundles", status: "pass", message: `${what} in ${scanned} client file(s).` };
 }
 
-export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: string }): Promise<Check[]> {
+export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: string; offline?: boolean; wallet?: WalletCheckOptions }): Promise<Check[]> {
   const env = loadEnv(ctx.cwd);
   const loaded = await loadAuthOptions(ctx, opts.config);
   return [
@@ -277,11 +278,12 @@ export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: strin
     ...(await checkDatabase(ctx, databaseURL(ctx, opts.dbUrl))),
     ...checkOrigins(loaded, env),
     ...checkKingsChat(loaded),
+    ...(loaded.options?.wallets ? await checkWallets(loaded.options.wallets, env, { offline: opts.offline, ...opts.wallet }) : []),
     checkClientBundles(ctx, env, loaded),
   ];
 }
 
-export async function doctorCommand(ctx: Ctx, opts: { dbUrl?: string; config?: string; json?: boolean; strict?: boolean }) {
+export async function doctorCommand(ctx: Ctx, opts: { dbUrl?: string; config?: string; json?: boolean; strict?: boolean; offline?: boolean }) {
   const checks = await runChecks(ctx, opts);
   const failed = checks.some((c) => c.status === "fail") || (opts.strict && checks.some((c) => c.status === "warn"));
   if (opts.json) {

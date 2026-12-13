@@ -41,6 +41,7 @@ Flags
   --config <file>        doctor, rotate-wallet-key: path to your auth file
   --json                 doctor, rotate-wallet-key: machine-readable output
   --strict               doctor: treat warnings as failures
+  --offline              doctor: do not call your RPC, bundler or paymaster
   --write                secret: add KINGSAUTH_SECRET to .env if it is not set
   --help, -h             Show this help
 
@@ -72,6 +73,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
         config: { type: "string" },
         json: { type: "boolean" },
         strict: { type: "boolean" },
+        offline: { type: "boolean" },
         write: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -101,7 +103,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
       case "generate":
         return await generateCommand(ctx, { orm: v.orm, out: v.out });
       case "doctor":
-        return await doctorCommand(ctx, { dbUrl: v["db-url"], config: v.config, json: v.json, strict: v.strict });
+        return await doctorCommand(ctx, { dbUrl: v["db-url"], config: v.config, json: v.json, strict: v.strict, offline: v.offline });
       case "secret":
         return await secretCommand(ctx, { write: v.write });
       case "rotate-wallet-key":

@@ -238,11 +238,11 @@ func (s *Service) sessionCreate(ctx context.Context, req Request, pr *Principal)
 	account := s.holder(w)
 	enable := true
 	if dep, err := s.deployed(ctx, c.Key, account); err != nil {
-		return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		return rpcFailed(c.Key, err)
 	} else if dep {
 		on, err := s.ethCall(ctx, c.Key, mustAddr(account), safe.IsModuleEnabledCall(module))
 		if err != nil {
-			return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+			return rpcFailed(c.Key, err)
 		}
 		enable = len(on) < 32 || on[31] != 1
 	}
@@ -257,7 +257,7 @@ func (s *Service) sessionCreate(ctx context.Context, req Request, pr *Principal)
 	if op.Paymaster == nil || float.Sign() > 0 {
 		balance, err := s.rpcQuantity(ctx, c.Key, "eth_getBalance", account, "latest")
 		if err != nil {
-			return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+			return rpcFailed(c.Key, err)
 		}
 		cost := new(big.Int).Set(float)
 		if op.Paymaster == nil {
@@ -483,7 +483,7 @@ func (s *Service) sessionSend(ctx context.Context, req Request, pr *Principal) R
 	delegate := mustAddr(rowString(row, "delegate"))
 	out, err := s.ethCall(ctx, chain, module, safe.TokenAllowanceCall(mustAddr(account), delegate, tokenAddr))
 	if err != nil || len(out) < 64 {
-		return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		return rpcFailed(chain, err)
 	}
 	left := new(big.Int).Sub(new(big.Int).SetBytes(out[:32]), new(big.Int).SetBytes(out[32:64]))
 	if left.Cmp(amount) < 0 {
