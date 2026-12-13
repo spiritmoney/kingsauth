@@ -1,8 +1,71 @@
-# Wallets
+# Give users wallets
 
-KingsAuth is a framework-agnostic authentication and authorization framework, built first for Loveworld Kingdom developers and then for everyone. Its wallets give each signed-in person one wallet per chain in your app, with no seed phrase to write down and no single place where the whole key lives.
+Give every user a wallet for Espees and other tokens, with no seed phrase to lose. Each wallet's key is split into three parts, and any two can approve a payment.
 
-Wallets run on **testnets only** for now. The key-splitting library has not been audited yet; mainnets come after that audit. Wallets that facilitate Espees transactions will use the same design once the Espees network's testnet is available.
+```js
+wallets: {
+  chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
+},
+```
+
+Wallets run on test networks only for now. The key-splitting library has not been audited yet, and mainnets come after that audit. Wallets that facilitate Espees transactions use the same design once the Espees network's test network is available. For the idea in plain words, read [Wallets explained](wallets-explained.md).
+
+## What you'll build
+
+A button that creates a wallet for the signed-in person, and a screen that shows its balance and sends a payment.
+
+## Before you start
+
+- A working app with sign-in ([Quickstart](setup.md)).
+- An RPC address for a test network. This is the address of a node your server uses to read and send on that network. Many providers offer free ones.
+
+## Steps
+
+1. Make a wallet key and keep it apart from `KINGSAUTH_SECRET`.
+
+   ```sh
+   npx kingsauth secret   # put the value in KINGSAUTH_WALLET_KEY
+   ```
+
+2. Turn wallets on, then create the tables.
+
+   ```sh
+   npx kingsauth migrate
+   ```
+
+3. Create a wallet from your screen. The person's device keeps one part, and the backup is sealed with their passkey.
+
+   ```js
+   import { createClient } from "kingsauth/client";
+
+   const client = createClient();
+   const { wallet } = await client.wallet.create({ chain: "base-sepolia", backup: { kind: "prf" } });
+   ```
+
+4. Read the balance and send.
+
+   ```js
+   await client.wallet.balance("base-sepolia");
+   await client.wallet.send({ chain: "base-sepolia", to: "0x...", value: "0.01" });
+   ```
+
+## Test it
+
+Create a wallet, then send a little test coin to its address from a faucet (a site that gives free test coins). Read the balance, then send some on.
+
+## Behind the scenes
+
+Your server builds each transaction and the person's device checks it before signing. The signed transaction must match the wallet's own address before it is sent. Every create, send and recovery goes in the audit log.
+
+## Next steps
+
+- [Send Espees and tokens](send-espees-and-tokens.md): tokens and contracts.
+- [Smart wallets](smart-wallets.md): wallets that follow rules.
+- [Recovering a lost device](recover-a-lost-device.md): get a wallet back.
+
+## Reference
+
+The sections below are the full reference. Read them when you need an exact option.
 
 ## How the key is split
 

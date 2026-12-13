@@ -1,0 +1,12 @@
+<!-- @dsCard group="Status" height=100 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Badge preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,display:'flex',gap:8,flexWrap:'wrap'}},h(K.Badge,null,'Owner'),h(K.Badge,{kind:'solid'},'Pro'),h(K.Badge,{kind:'quiet'},'Free'),h(K.Badge,{kind:'success'},'Active'),h(K.Badge,{kind:'warning'},'Check'),h(K.Badge,{kind:'danger'},'Switched off')));
+</script>
+</body>
+</html>

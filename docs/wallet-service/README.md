@@ -1,6 +1,8 @@
 # The wallet service
 
-KingsAuth is a framework-agnostic authentication and authorization framework, built first for Loveworld Kingdom developers and then for everyone. Its wallets need no hosted service to work. The wallet service is the optional hosted part: it gives each of your projects a key, counts wallet transactions, takes payment for the Pro plan and tells your server which plan it is on.
+The wallet service is the optional hosted part of KingsAuth. It gives each of your projects a key, counts wallet transactions and tells your server which plan it is on. You use it through the [dashboard](../dashboard.md).
+
+Wallets need no hosted service to work. The service adds a project key, counting, and payment for the Pro plan.
 
 **It never holds keys or funds.** It does not see your users, their addresses, their amounts or their key pieces. It sees an email address for you, the names of your projects, and for every wallet transaction an id, a time and a kind (`send`, `session` or `userop`).
 

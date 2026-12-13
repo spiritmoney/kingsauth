@@ -4,6 +4,7 @@
 // KINGSAUTH_TEST_DATABASE_URL (CI does). Run `npm run build` first.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { goTab, journey, newProject, signOut, takeKey } from "./journey.ts";
 import { launchBrowser, startDashboard, startWalletService } from "./helpers.ts";
 // @ts-ignore plain JavaScript shared with the other apps
 import { bothThemes, designRules, keyboardPath } from "../../../../scripts/design-rules.mjs";
@@ -89,84 +90,32 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1100, height
       await page.getByLabel("Email").fill(email);
       await page.getByLabel("Password").fill("correct horse battery");
       await page.getByRole("button", { name: "Create account" }).click();
-      await page.getByRole("heading", { name: "Your projects" }).waitFor();
-      assert.match(await page.locator("#site-nav").innerText(), /Ada Obi/);
+      await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
+      await page.getByText("No projects yet").waitFor();
+      if (device === "desktop") assert.match(await page.locator("#site-nav").innerText(), /Ada Obi/);
       assert.equal(await page.locator("#demo-band").count(), 0);
+      await designRules(page, `the first-run projects page on a ${device}`);
 
-      // Create a project: the key is shown once.
-      await page.getByLabel("Project name").fill("Notes app");
-      await page.getByRole("button", { name: "Create a project" }).click();
-      await page.getByRole("heading", { name: "Notes app" }).waitFor();
-      const key = (await page.locator("#revealed-key").innerText()).trim();
-      assert.match(key, /^kwp_prj[0-9a-f]+_[0-9a-f]{40}$/);
-      await page.getByRole("button", { name: "I have saved it" }).click();
-      await page.getByRole("heading", { name: "Copy your key now" }).waitFor({ state: "detached" });
-      assert.ok(!(await page.content()).includes(key.split("_")[2]), "the whole key is not on the page any more");
-      await designRules(page, `a project page on a ${device}`);
-      await bothThemes(page, `a project page on a ${device}`);
+      // The whole walk through the dashboard, against the real wallet service.
+      await journey(page, device, { project: "Notes app", renamed: "Notes", onlyProject: true });
 
       // Usage against the 1,000 free: counted by the wallet service, read from the server.
-      assert.match(await page.locator("#usage-text").innerText(), /^0 of 1,000$/);
+      await newProject(page, "Usage check");
+      await takeKey(page);
       const projectId = /\/projects\/(prj[0-9a-f]+)/.exec(page.url())![1];
       const month = new Date().toISOString().slice(0, 7);
       for (let i = 0; i < 250; i++) await wallet.store.put("usage", `${projectId}:e${i}`, { projectId, month, at: Date.now(), kind: "send" });
       await page.reload();
-      assert.match(await page.locator("#usage-text").innerText(), /^250 of 1,000$/);
+      await page.locator("#stat-usage").waitFor();
+      assert.match(await page.locator("#stat-usage").innerText(), /^250 of 1,000$/);
+      assert.ok((await page.locator(".chart-bar").count()) >= 1, "the chart has bars");
+      await designRules(page, `a project overview on a ${device}`);
+      await bothThemes(page, `a project overview on a ${device}`);
+      await goTab(page, device, "Usage");
       assert.equal(await page.locator("progress").getAttribute("value"), "250");
 
-      // Keys: make one, see it once, revoke it.
-      await page.getByLabel("Name for the new key").fill("CI");
-      await page.getByRole("button", { name: "Create a key" }).click();
-      await page.locator("#revealed-key").waitFor();
-      await page.getByRole("button", { name: "I have saved it" }).click();
-      await page.waitForFunction(() => document.querySelectorAll("#keys-h ~ div table tbody tr").length === 2);
-      await page.getByRole("button", { name: "Revoke the key CI" }).click();
-      await page.waitForFunction(() => document.querySelectorAll("#keys-h ~ div table tbody tr").length === 1);
-
-      // Plan: the upgrade button reaches the stubbed payments and says so.
-      assert.equal(await page.locator("#plan-badge").textContent(), "Free");
-      assert.match(await page.locator("#entitlement").innerText(), /current/i);
-      assert.match(await page.locator("#payments-not-live").innerText(), /Payments not live/i);
-      await page.getByRole("button", { name: "Upgrade to Pro" }).click();
-      await page.locator("#payment-note").waitFor();
-      assert.match(await page.locator("#payment-note").innerText(), /Payments are not live yet/);
-      assert.equal(await page.locator("#plan-badge").textContent(), "Free");
-
-      // Kill switch.
-      assert.equal(await page.locator("#kill-state").textContent(), "On");
-      await page.getByRole("button", { name: "Switch off" }).click();
-      await page.getByRole("button", { name: "Switch on" }).waitFor();
-      assert.equal(await page.locator("#kill-state").textContent(), "Switched off");
-      assert.match(await page.locator("#entitlement").innerText(), /switched off/i);
-      await page.getByRole("button", { name: "Switch on" }).click();
-      await page.getByRole("button", { name: "Switch off" }).waitFor();
-
-      // Team: invite someone. The email goes through the console mailer, so it is in the server's log.
-      await page.getByLabel("Email to invite").fill("bola@example.com");
-      await page.getByLabel("Role").last().selectOption("developer");
-      await page.getByRole("button", { name: "Send invitation" }).click();
-      await page.getByText("bola@example.com as developer").waitFor();
-     
-      assert.match(app.log(), /accept-invitation\?token=/);
-
-      // Rename.
-      await page.locator("#settings-h ~ form input").first().fill("Notes");
-      await page.getByRole("button", { name: "Rename" }).click();
-      await page.getByRole("heading", { name: "Notes", exact: true }).waitFor();
-      const unnamed = await page.evaluate(() => [...document.querySelectorAll("input,select,textarea")].filter((el) => !(el as HTMLInputElement).labels?.length && !el.getAttribute("aria-label")).length);
-      assert.equal(unnamed, 0, "every field has a label");
-
-      // Delete: the name must be typed.
-      await page.getByLabel("Type the project's name to delete it").fill("wrong");
-      await page.getByRole("button", { name: "Delete project" }).click();
-      await page.getByText("That is not the project's name.").waitFor();
-      await page.getByLabel("Type the project's name to delete it").fill("Notes");
-      await page.getByRole("button", { name: "Delete project" }).click();
-      await page.getByRole("heading", { name: "Your projects" }).waitFor();
-      await page.getByText("No projects yet.").waitFor();
-
       // Sign out and back in.
-      await page.getByRole("button", { name: "Sign out" }).click();
+      await signOut(page, device);
       await page.getByRole("tab", { name: "Sign in" }).waitFor();
       await page.getByLabel("Email").fill(email);
       await page.getByLabel("Password").fill("wrong password here");
@@ -174,7 +123,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1100, height
       await page.locator("#auth-error").waitFor();
       await page.getByLabel("Password").fill("correct horse battery");
       await page.getByRole("button", { name: "Sign in", exact: true }).last().click();
-      await page.getByRole("heading", { name: "Your projects" }).waitFor();
+      await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
 
       assert.deepEqual(problems, [], "no console errors or blocked resources");
       // The only refusal is the wrong password typed on purpose.

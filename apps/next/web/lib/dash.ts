@@ -130,13 +130,30 @@ export async function handleReal(req: Request, path: string): Promise<Response> 
   if (method === "GET" && !sub) {
     const a = await access(id, "project:read");
     if (a.err) return a.err;
-    const [p, ent, keys] = await Promise.all([svc(a, "GET", ""), svc(a, "GET", "/entitlement"), svc(a, "GET", "/keys")]);
+    const months = Array.from({ length: 6 }, (_, i) => {
+      const d = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - (5 - i), 1));
+      return d.toISOString().slice(0, 7);
+    });
+    const [p, ent, keys, ...usage] = await Promise.all([
+      svc(a, "GET", ""), svc(a, "GET", "/entitlement"), svc(a, "GET", "/keys"),
+      ...months.map((mo) => svc(a, "GET", `/usage?month=${mo}`)),
+    ]);
     if (p.status !== 200) return passErr(p);
     const roles = await myRoles();
+    const monthly = months.map((month, i) => ({ month, count: usage[i].status === 200 ? Number(usage[i].json.count ?? 0) : 0 }));
+    // What the service and the team record today: when the project and its keys were made, and who was invited.
+    const teamNow = await authCall("GET", `/org/invitations?orgId=${encodeURIComponent(a.link.orgId)}`);
+    const activity = [
+      { at: p.json.project.createdAt as number, text: "Project created" },
+      ...(keys.status === 200 ? (keys.json.keys as any[]).map((k) => ({ at: k.createdAt as number, text: `Key "${k.name}" created` })) : []),
+      ...(teamNow.status === 200 ? (teamNow.json.invitations as any[]).map((i) => ({ at: Number(i.createdAt ?? i.expiresAt), text: `Invitation sent to ${i.email}` })) : []),
+    ].filter((e) => Number.isFinite(e.at)).sort((x, y) => y.at - x.at).slice(0, 12);
     return json(200, {
       project: { ...p.json.project, orgId: a.link.orgId, role: roles.get(a.link.orgId) ?? "" },
       entitlement: ent.status === 200 ? ent.json.entitlement : null,
       keys: keys.status === 200 ? keys.json.keys : [],
+      series: { daily: null, monthly },
+      activity,
       can: await capabilities(person.id, a.link.orgId),
       paymentsLive: false,
     });

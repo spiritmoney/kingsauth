@@ -1,5 +1,6 @@
-import { Home } from "@/components/Projects";
+import { Suspense } from "react";
+import { Home } from "@/components/dashboard/Home";
 
 export default function Page() {
-  return <Home />;
+  return <Suspense><Home /></Suspense>;
 }

@@ -4,13 +4,33 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api.ts";
 import { useDashboard, useTitle } from "./Shell.tsx";
 import { Button, ErrorBox, Field, Input, Mark } from "./ui.tsx";
+import { MockupCard } from "./ds/index.tsx";
 
 /** The system's sign-in card. In demo mode there is one button; otherwise KingsChat first (when set up), then email and passkeys. */
 export function SignIn() {
   useTitle("Sign in");
   const { config } = useDashboard();
   if (config.missing.length) return <NotSetUp missing={config.missing} />;
-  return <div className="auth">{config.demo ? <DemoCard /> : <RealCard />}</div>;
+  return (
+    <div className="signin">
+      <div className="auth">{config.demo ? <DemoCard /> : <RealCard />}</div>
+      <aside className="signin-panel" aria-label="About the dashboard">
+        <p className="ka-label">KingsAuth dashboard</p>
+        <h2>Authentication for the kingdom.</h2>
+        <p>Manage the projects that use KingsAuth wallets: your keys, your usage and your plan.</p>
+        <ul>
+          <li>Make a project and copy its key.</li>
+          <li>See this month&apos;s wallet transactions.</li>
+          <li>Invite your team and give each person a role.</li>
+        </ul>
+        <MockupCard title="dashboard / overview">
+          <div className="ka-mock-row"><span>Transactions this month</span><b>412 / 1,000</b></div>
+          <div className="ka-mock-row"><span>Active keys</span><b>2</b></div>
+          <div className="ka-mock-row"><span>Plan</span><b>Free</b></div>
+        </MockupCard>
+      </aside>
+    </div>
+  );
 }
 
 function NotSetUp({ missing }: { missing: string[] }) {

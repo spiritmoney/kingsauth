@@ -1,0 +1,12 @@
+<!-- @dsCard group="Navigation" height=260 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ProjectSwitcher preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:260}},h(K.ProjectSwitcher,{current:'a',projects:[{id:'a',name:'Church directory',href:'#'},{id:'b',name:'Notes app',href:'#'}]})));
+</script>
+</body>
+</html>

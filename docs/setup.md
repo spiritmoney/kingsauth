@@ -1,8 +1,20 @@
-# Setup
+# Quickstart
 
-This page takes an app from nothing to working sign-in. It is written so that a person and an AI agent can both follow it step by step.
+You will take an app from nothing to a working sign-in. A person and an AI agent can both follow these steps.
 
-You need Node 22.6 or later and a Postgres database. KingsAuth will not start without a database: user data lives in your Postgres, never anywhere else.
+```sh
+npx kingsauth init --yes
+npx kingsauth migrate
+npx kingsauth doctor
+```
+
+## What you'll build
+
+An app that can sign people up, sign them in and tell your server who they are. You will check it with a `curl` command, so no screens are needed yet.
+
+## Before you start
+
+You need Node 22.6 or later and a Postgres database. KingsAuth will not start without a database: user data lives in your Postgres, never anywhere else. [Installation](installation.md) has the details.
 
 ## 1. Add KingsAuth
 
@@ -64,7 +76,7 @@ npx kingsauth doctor
 
 `doctor` checks the secret, the database connection, the migrations, `trustedOrigins`, and that neither your secret, your wallet key nor any OAuth client secret appears in a client bundle. It exits with 1 when a check fails, so you can run it in CI. Add `--json` for machine-readable output.
 
-## 5. Sign up and sign in
+## 5. Test it: sign up and sign in
 
 Start your app (`npm start` for the Node server `init` writes; stop it with Ctrl+C). From your own screens, or with `curl`:
 
@@ -105,3 +117,13 @@ npx kingsauth doctor --json
 ```
 
 Exit codes: 0 success, 1 a check or command failed, 2 wrong usage. Error responses from the routes always carry a stable `error.code`; [errors.md](errors.md) lists them all with the fix for each.
+
+## Behind the scenes
+
+`init` wrote an auth file that makes one `auth` object, and a route that hands every request under `/api/auth` to `auth.handler`. The handler takes a standard web request and returns a standard response, so it fits any framework. Your database holds the user, the session and the audit log.
+
+## Next steps
+
+- [Basic usage](basic-usage.md): read the session, protect a page and sign out.
+- [Sign in with KingsChat](kingschat.md): add the sign-in your users already have.
+- [Going live checklist](going-live.md): what to check before you launch.

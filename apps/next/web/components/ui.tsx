@@ -40,4 +40,5 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 export const Input = (props: ComponentProps<"input">) => <input className="ka-input" {...props} />;
 export const Select = (props: ComponentProps<"select">) => <select className="ka-input" {...props} />;
 
-export const ErrorBox = ({ id, message }: { id?: string; message: string }) => (message ? <p className="notice bad" id={id} role="alert">{message}</p> : null);
+/** A message under a form field or at the top of a form. Status colour comes from the design system's .ka-field-error. */
+export const ErrorBox = ({ id, message }: { id?: string; message: string }) => (message ? <p className="ka-field-error" id={id} role="alert">{message}</p> : null);

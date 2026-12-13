@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
+import { journey, goTab, signOut } from "./journey.ts";
 import { appDir, launchBrowser, startDashboard, type Running } from "./helpers.ts";
 // @ts-ignore plain JavaScript shared with the other apps
 import { bothThemes, designRules, keyboardPath } from "../../../../scripts/design-rules.mjs";
@@ -34,7 +35,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
     const refused: string[] = [];
     page.on("response", (r) => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
 
-    // The demo band is there before anyone signs in, and the card is one button.
+    // The demo band is there before anyone signs in, and the card is one button, beside a panel about the product.
     await page.goto(app.baseURL + "/dashboard");
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
     await page.locator("#demo-band").waitFor();
@@ -48,75 +49,46 @@ for (const [device, viewport] of Object.entries(sizes)) {
     assert.deepEqual(band, { position: "fixed", bottom: 0 }, "fixed to the bottom of the screen");
 
     await page.getByRole("button", { name: "Continue as demo user" }).click();
-    await page.getByRole("heading", { name: "Your projects" }).waitFor();
-    await page.getByRole("link", { name: /Notes app/ }).waitFor();
-    await page.getByRole("link", { name: /Church directory/ }).waitFor();
-    await page.locator("#demo-band").waitFor();
+    await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
+    await page.getByRole("link", { name: "Notes app" }).waitFor();
+    await page.getByRole("link", { name: "Church directory" }).waitFor();
     await designRules(page, `the projects page on a ${device}`);
     await bothThemes(page, `the projects page on a ${device}`);
 
-    // A seeded project: usage, plan, keys, team.
-    await page.getByRole("link", { name: /Church directory/ }).click();
-    await page.getByRole("heading", { name: "Church directory", exact: true }).waitFor();
-    await page.locator("#demo-band").waitFor();
-    assert.match(await page.locator("#usage-text").innerText(), /^1,386 of 1,000$/);
-    assert.equal(await page.locator("#plan-badge").textContent(), "Pro");
-    assert.match(await page.locator("#payments-not-live").innerText(), /Payments not live/i);
-    await designRules(page, `a project page on a ${device}`);
-    await bothThemes(page, `a project page on a ${device}`);
-    const spill = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    assert.ok(spill <= 1, `the page is ${spill}px wider than the screen`);
-    // The band never hides the last thing on the page.
-    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-    const covered = await page.evaluate(() => { const last = document.querySelector("main")!.lastElementChild!.getBoundingClientRect(); return last.bottom > document.querySelector("#demo-band")!.getBoundingClientRect().top + 0.5; });
-    assert.equal(covered, false, "the demo band covers nothing");
-    await page.goto(app.baseURL + "/dashboard"); // back to the projects
+    // A seeded project: 30 days of use, keys, activity, in both themes, nothing spilling sideways.
+    await page.getByRole("link", { name: "Church directory" }).click();
+    await page.getByRole("heading", { level: 1, name: "Church directory", exact: true }).waitFor();
+    assert.match(await page.locator("#stat-usage").innerText(), /^1,386 of 1,000$/);
+    assert.equal(await page.locator("#stat-plan").innerText(), "Pro");
+    assert.equal(await page.locator(".chart-bar").count(), 30, "30 days of use");
+    assert.ok((await page.locator(".activity li").count()) >= 4, "recent activity is listed");
+    await designRules(page, `a project overview on a ${device}`);
+    await bothThemes(page, `a project overview on a ${device}`);
+    for (const tab of ["API keys", "Usage", "Plan", "Team", "Settings"]) {
+      await goTab(page, device, tab);
+      await page.waitForLoadState("networkidle");
+      await page.waitForFunction(() => document.querySelector("h1") && !document.querySelector('[aria-busy="true"]') && !document.querySelector('[role="dialog"]'));
+      await page.waitForTimeout(400);
+      await page.waitForFunction(() => document.querySelector("h1") && !document.querySelector('[aria-busy="true"]') && !document.querySelector('[role="dialog"]'));
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByRole("heading", { level: 2 }).first().waitFor();
+      await designRules(page, `${tab} on a ${device}`);
+      const spill = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(spill <= 1, `${tab}: the page is ${spill}px wider than the screen`);
+    }
+    // The project switcher moves between projects.
+    if (device === "desktop") {
+      await page.locator("#project-switcher").click();
+      await page.getByRole("option", { name: "Notes app" }).getByRole("link").click();
+      await page.getByRole("heading", { level: 1, name: "Notes app", exact: true }).waitFor();
+    }
+    await page.goto(app.baseURL + "/dashboard");
 
-    // Create a project: the key is shown once.
-    await page.getByLabel("Project name").fill("Choir rota");
-    await page.getByRole("button", { name: "Create a project" }).click();
-    await page.getByRole("heading", { name: "Choir rota", exact: true }).waitFor();
-    const key = (await page.locator("#revealed-key").innerText()).trim();
-    assert.match(key, /^kwp_prj[0-9a-f]+_[0-9a-f]{40}$/);
-    await page.getByRole("button", { name: "I have saved it" }).click();
-    await page.getByRole("heading", { name: "Copy your key now" }).waitFor({ state: "detached" });
-    assert.ok(!(await page.content()).includes(key.split("_")[2]), "the whole key is not on the page any more");
-    assert.match(await page.locator("#usage-text").innerText(), /^0 of 1,000$/);
-
-    // Keys, kill switch, upgrade, team: each answers.
-    await page.getByLabel("Name for the new key").fill("CI");
-    await page.getByRole("button", { name: "Create a key" }).click();
-    await page.locator("#revealed-key").waitFor();
-    await page.getByRole("button", { name: "I have saved it" }).click();
-    await page.waitForFunction(() => document.querySelectorAll("#keys-h ~ div table tbody tr").length === 2);
-    await page.getByRole("button", { name: "Revoke the key CI" }).click();
-    await page.waitForFunction(() => document.querySelectorAll("#keys-h ~ div table tbody tr").length === 1);
-    await page.getByRole("button", { name: "Upgrade to Pro" }).click();
-    assert.match(await page.locator("#payment-note").innerText(), /Payments are not live yet/);
-    assert.equal(await page.locator("#plan-badge").textContent(), "Free");
-    await page.getByRole("button", { name: "Switch off" }).click();
-    await page.getByRole("button", { name: "Switch on" }).waitFor();
-    assert.equal(await page.locator("#kill-state").textContent(), "Switched off");
-    await page.getByRole("button", { name: "Switch on" }).click();
-    await page.getByRole("button", { name: "Switch off" }).waitFor();
-    await page.getByLabel("Email to invite").fill("bola@example.com");
-    await page.getByLabel("Role").last().selectOption("developer");
-    await page.getByRole("button", { name: "Send invitation" }).click();
-    await page.getByText("bola@example.com as developer").waitFor();
-    const unnamed = await page.evaluate(() => [...document.querySelectorAll("input,select,textarea")].filter((el) => !(el as HTMLInputElement).labels?.length && !el.getAttribute("aria-label")).length);
-    assert.equal(unnamed, 0, "every field has a label");
-
-    // Delete: the name must be typed.
-    await page.getByLabel("Type the project's name to delete it").fill("wrong");
-    await page.getByRole("button", { name: "Delete project" }).click();
-    await page.getByText("That is not the project's name.").waitFor();
-    await page.getByLabel("Type the project's name to delete it").fill("Choir rota");
-    await page.getByRole("button", { name: "Delete project" }).click();
-    await page.getByRole("heading", { name: "Your projects" }).waitFor();
-    assert.equal(await page.getByRole("link", { name: /Choir rota/ }).count(), 0);
+    // One person's walk through the dashboard.
+    await journey(page, device, { project: "Choir rota", renamed: "Choir", onlyProject: false });
 
     // Sign out, and the card is back.
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await signOut(page, device);
     await page.getByRole("button", { name: "Continue as demo user" }).waitFor();
     assert.deepEqual(problems, [], "no console errors");
     assert.deepEqual(refused, [], "nothing was refused");

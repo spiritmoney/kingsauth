@@ -1,0 +1,12 @@
+<!-- @dsCard group="Content" height=140 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Stat preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:260}},h(K.Stat,{label:'Transactions',value:'1,386',hint:'of 1,000 free this month'})));
+</script>
+</body>
+</html>

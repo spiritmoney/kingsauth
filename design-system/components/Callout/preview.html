@@ -1,0 +1,12 @@
+<!-- @dsCard group="Content" height=300 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Callout preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:520}},h(K.Callout,{kind:'note',title:'Note'},'Sessions last 7 days when idle.'),h(K.Callout,{kind:'warning',title:'Warning'},'Keep this key on your server.'),h(K.Callout,{kind:'danger',title:'Danger'},'Deleting a project cannot be undone.')));
+</script>
+</body>
+</html>

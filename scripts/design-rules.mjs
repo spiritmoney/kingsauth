@@ -15,8 +15,10 @@ export async function designRules(page, where) {
     for (const el of document.querySelectorAll("body, body *")) {
       const cs = getComputedStyle(el);
       if (cs.display === "none") continue;
-      // Black and white only: every colour the page draws is a grey.
-      for (const prop of ["color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "outlineColor"]) {
+      // Black and white only: every colour the page draws is a grey. The three status tones (danger, success, warning)
+      // are allowed only in a status context: a status tag, callout or toast, a destructive button, a field in error.
+      const inStatus = !!el.closest('[data-kind="danger"], [data-kind="success"], [data-kind="warning"], .ka-btn-danger, .ka-field-error, [aria-invalid="true"], [data-status]');
+      if (!inStatus) for (const prop of ["color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "outlineColor"]) {
         if (!grey(cs[prop])) out.push(`${name(el)} ${prop} ${cs[prop]}`);
       }
       if (cs.boxShadow !== "none") out.push(`${name(el)} has a shadow`);
@@ -37,7 +39,7 @@ export async function designRules(page, where) {
     const font = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : ""; };
     if (!/JetBrains Mono/.test(font("h1"))) out.push("h1 is not in JetBrains Mono: " + font("h1"));
     if (!/JetBrains Mono/.test(font("button.ka-btn"))) out.push("buttons are not in JetBrains Mono");
-    if (!/JetBrains Mono/.test(font("label.ka-label, .ka-label"))) out.push("labels are not in JetBrains Mono");
+    if (document.querySelector(".ka-label") && !/JetBrains Mono/.test(font("label.ka-label, .ka-label"))) out.push("labels are not in JetBrains Mono");
     if (!/Inter/.test(font("body"))) out.push("body text is not in Inter");
     // The top bar is 57px (it may wrap on a phone) and carries the lowercase wordmark.
     const bar = document.querySelector(".ka-topbar");
@@ -51,16 +53,25 @@ export async function designRules(page, where) {
 }
 
 /** Dark is the default; the toggle switches to light, is remembered, and light follows the rules too. */
+/** Clicks the theme button. On a phone the button sits in the menu drawer, so open that first and close it after. */
+async function clickTheme(page, name) {
+  const direct = page.getByRole("button", { name });
+  if (await direct.first().isVisible().catch(() => false)) { await direct.first().click(); return; }
+  await page.getByRole("button", { name: "Open the menu" }).click();
+  await page.getByRole("dialog").getByRole("button", { name }).click();
+  if (await page.getByRole("dialog").count()) await page.keyboard.press("Escape");
+}
+
 export async function bothThemes(page, where) {
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark", "dark is the default");
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(10, 10, 10)");
-  await page.getByRole("button", { name: "Switch to the light theme" }).click();
+  await clickTheme(page, "Switch to the light theme");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(250, 250, 250)");
   await designRules(page, where);
   await page.reload();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light", "the choice is remembered");
-  await page.getByRole("button", { name: "Switch to the dark theme" }).click();
+  await clickTheme(page, "Switch to the dark theme");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
 }
 

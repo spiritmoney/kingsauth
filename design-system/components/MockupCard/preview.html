@@ -1,0 +1,12 @@
+<!-- @dsCard group="Content" height=260 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>MockupCard preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:300}},h(K.MockupCard,{title:'sign in'},h('div',{className:'ka-mock-btn fill'},'Continue with KingsChat'),h('div',{className:'ka-mock-field'},'user@email.com'))));
+</script>
+</body>
+</html>

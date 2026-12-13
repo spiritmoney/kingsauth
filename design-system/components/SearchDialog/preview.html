@@ -1,0 +1,12 @@
+<!-- @dsCard group="Overlay" height=420 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>SearchDialog preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(K.SearchDialog,{open:true,onClose:function(){},results:[{page:'Authentication',title:'Passkeys',text:'Let people sign in with a fingerprint or face.',href:'#'},{page:'Wallets',title:'Give users wallets',text:'One wallet per user.',href:'#'}]}));
+</script>
+</body>
+</html>

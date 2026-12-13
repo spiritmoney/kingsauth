@@ -1,0 +1,56 @@
+# Protect pages and API routes
+
+Signed-out people should not reach private pages or private data. You protect a route by asking KingsAuth who is calling, then who may do what.
+
+```ts
+const { user } = await auth.getSession(request.headers);
+if (!user) return new Response("Please sign in", { status: 401 });
+```
+
+## What you'll build
+
+An API route that only signed-in people can call, a route that only people with a permission can call, and a route a script can call with an API key.
+
+## Before you start
+
+A working app with sign-in ([Quickstart](setup.md)). For permissions, turn on [organizations and roles](permissions.md).
+
+## Steps
+
+1. **Require a signed-in person.**
+
+   ```ts
+   const { user } = await auth.getSession(request.headers);
+   if (!user) return new Response("Please sign in", { status: 401 });
+   ```
+
+2. **Require a permission.**
+
+   ```ts
+   if (!(await auth.can(user, "post:delete"))) return new Response("Not allowed", { status: 403 });
+   ```
+
+   Add `{ orgId, unitId }` as a third argument to check a person's roles in one organization.
+
+3. **Let a script in with an API key.** The script sends `Authorization: Bearer ka_...`.
+
+   ```ts
+   const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+   if (!(await auth.can({ apiKey: key }, "report:read", { orgId }))) return new Response("Not allowed", { status: 403 });
+   ```
+
+4. **Ask for a fresh check before risky actions.** Routes that change a password, delete an account or send money answer `403 step_up_required`. Your screen asks for the password, a code or a passkey, then tries again.
+
+## Test it
+
+Call the route without a cookie and check you get `401`. Sign in and call it again. Call a permission route as someone without the role and check you get `403`.
+
+## Behind the scenes
+
+Hiding a button on your screen is only a convenience. The check on your server is the one that counts. Every decision a policy function makes goes to the audit log.
+
+## Next steps
+
+- [Teams and permissions](permissions.md): roles, units and your own rules.
+- [Users and sessions](users-and-sessions.md): how step-up works.
+- [Going live checklist](going-live.md): before you launch.

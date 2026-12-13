@@ -1,0 +1,12 @@
+<!-- @dsCard group="Navigation" height=240 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Tabs preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{style:{padding:20,maxWidth:520}},h(K.Tabs,{label:'Framework',tabs:[{id:'next',label:'Next.js',content:h(K.CodePanel,{code:'npx kingsauth init'})},{id:'express',label:'Express',content:h(K.CodePanel,{code:'app.use("/api/auth", toNodeHandler(auth.handler))'})}]})));
+</script>
+</body>
+</html>

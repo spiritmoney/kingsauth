@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Sidebar } from "@/components/docs/Sidebar";
-import { pageByUrl, pages } from "@/lib/content";
+import { Breadcrumbs, PrevNext, SidebarGroups } from "@/components/ds";
+import { PageTools } from "@/components/docs/PageTools";
+import { Toc } from "@/components/docs/Toc";
+import { GITHUB, nav, ordered, pageByUrl, pages } from "@/lib/content";
 
 type Params = { slug?: string[] };
 const urlFor = (slug?: string[]) => (slug?.length ? `/docs/${slug.join("/")}` : "/docs");
@@ -17,51 +19,31 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   return { title: page.src === "README.md" ? { absolute: "KingsAuth docs" } : page.title, description: page.summary, alternates: { types: { "text/markdown": `/docs/${page.src}` } } };
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-const features = [
-  ["Sign-in", "Email, passkeys, KingsChat and company sign-in."],
-  ["Permissions", "Organizations, roles and API keys you define."],
-  ["Sessions", "Every device listed, with step-up and revoke."],
-  ["Wallets", "Split-key wallets that facilitate Espees transactions."],
-];
-
 export default async function DocsPage({ params }: { params: Promise<Params> }) {
   const page = pageByUrl.get(urlFor((await params).slug));
   if (!page) notFound();
-  const home = page.src === "README.md";
-  const toc = page.headings.filter((h) => h.depth === 2);
+  const toc = page.headings.filter((h) => h.depth === 2).map((h) => ({ id: h.id, text: h.text }));
   const md = `/docs/${page.src}`;
+  const i = ordered.findIndex((p) => p.src === page.src);
+  const prev = i > 0 ? ordered[i - 1] : null;
+  const next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
+  const crumbs = [{ label: "Docs", href: "/docs" }, ...(page.url === "/docs" ? [] : [{ label: page.group }]), ...(page.url === "/docs" ? [] : [{ label: page.title }])];
+  const groups = nav.map((g) => ({ title: g.name, items: g.pages.map((s) => ({ label: pages.get(s)!.title, href: pages.get(s)!.url })) }));
   return (
     <div className="layout">
-      <Sidebar current={page.src} />
+      <aside className="nav desktop-only"><SidebarGroups groups={groups} current={page.url} /></aside>
       <main id="content" tabIndex={-1} className="docs-main">
-        {home ? (
-          <>
-            <p className="display">Authentication for the kingdom.</p>
-            <div className="ka-features" role="list">
-              {features.map(([t, d], i) => (
-                <div className="ka-cell" role="listitem" key={t}>
-                  <span className="ka-cell-num">{two(i + 1)}</span>
-                  <span className="ka-cell-title">{t}</span>
-                  <span className="ka-cell-text">{d}</span>
-                </div>
-              ))}
-            </div>
-          </>
-        ) : null}
+        <Breadcrumbs items={crumbs} />
+        <PageTools markdownPath={md} pageUrl={page.url} editUrl={`${GITHUB}/edit/main/docs/${page.src}`} />
         <article dangerouslySetInnerHTML={{ __html: page.body }} />
+        <PrevNext prev={prev && { href: prev.url, title: prev.title }} next={next && { href: next.url, title: next.title }} />
         <footer className="page-foot">
           <a href={md}>View this page as Markdown</a>
           <span aria-hidden="true">/</span>
           <a href="/llms.txt">llms.txt</a>
         </footer>
       </main>
-      {toc.length > 2 ? (
-        <nav className="toc" aria-label="On this page">
-          <h2 className="ka-label">On this page</h2>
-          <ul>{toc.map((h) => <li key={h.id}><a href={`#${h.id}`}>{h.text}</a></li>)}</ul>
-        </nav>
-      ) : null}
+      {toc.length > 1 ? <Toc items={toc} /> : <div />}
     </div>
   );
 }

@@ -22,7 +22,10 @@ interface Project {
   id: string; name: string; plan: "free" | "pro"; paidUntil: number | null; cancelAtEnd: boolean;
   disabled: boolean; disabledBy: "owner" | null; createdAt: number; count: number;
   keys: Key[]; members: Member[]; invitations: Invitation[];
+  /** Transactions in each of the last 30 days, oldest first, and in each of the last 6 months. */
+  daily: number[]; monthly: number[]; events: Event[];
 }
+interface Event { at: number; text: string }
 interface State { projects: Map<string, Project> }
 
 function team(): Member[] {
@@ -32,14 +35,38 @@ function team(): Member[] {
     { id: "mem-" + rand(4), role: "developer", name: "Tunde Bello", email: "tunde@example.com", isYou: false },
   ];
 }
+/** The last 30 days of a project, shaped like real use: the part inside this month adds up to `count`. */
+function makeDaily(count: number, seedN: number): number[] {
+  const today = new Date().getUTCDate();
+  const wave = (i: number) => 1 + 0.6 * Math.sin((i + seedN) * 0.9) + ((i * 7 + seedN) % 5) * 0.12;
+  const days: number[] = [];
+  const inMonth = Math.min(30, today);
+  const weights = Array.from({ length: inMonth }, (_, i) => wave(i));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const part = weights.map((w) => Math.floor((count * w) / total));
+  part[part.length - 1] += count - part.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < 30 - inMonth; i++) days.push(Math.round((count / Math.max(inMonth, 1)) * wave(i + 3) * 0.8));
+  return [...days, ...part];
+}
+function makeMonthly(count: number, seedN: number): number[] {
+  const base = Math.max(count, 120);
+  return [0.35, 0.5, 0.62, 0.8, 0.95].map((f, i) => Math.round(base * f * (0.9 + ((i + seedN) % 3) * 0.08))).concat(count);
+}
 function seed(): State {
   const now = Date.now();
   const projects = new Map<string, Project>();
-  const add = (p: Omit<Project, "id" | "keys" | "members" | "invitations"> & { keyNames: string[] }) => {
+  const add = (p: Omit<Project, "id" | "keys" | "members" | "invitations" | "daily" | "monthly" | "events"> & { keyNames: string[] }) => {
     const id = "prj" + rand(6);
     const keys = p.keyNames.map((name, i): Key => ({ id: i === 0 ? "default" : rand(8), name, prefix: `kwp_${id}_${rand(2)}`, createdAt: p.createdAt + i * DAY }));
     const { keyNames: _drop, ...rest } = p;
-    projects.set(id, { ...rest, id, keys, members: team(), invitations: [{ id: "inv-" + rand(4), email: "grace@example.com", role: "viewer", expiresAt: now + 6 * DAY }] });
+    const events: Event[] = [
+      { at: p.createdAt, text: "Project created" },
+      ...keys.map((k) => ({ at: k.createdAt, text: `Key "${k.name}" created` })),
+      { at: now - 3 * DAY, text: "Ada Obi joined the team as admin" },
+      { at: now - 1 * DAY, text: "Invitation sent to grace@example.com" },
+    ];
+    projects.set(id, { ...rest, id, keys, members: team(), invitations: [{ id: "inv-" + rand(4), email: "grace@example.com", role: "viewer", expiresAt: now + 6 * DAY }],
+      daily: makeDaily(p.count, projects.size), monthly: makeMonthly(p.count, projects.size), events });
   };
   add({ name: "Notes app", plan: "free", paidUntil: null, cancelAtEnd: false, disabled: false, disabledBy: null, createdAt: now - 40 * DAY, count: 412, keyNames: ["Default key", "Staging server"] });
   add({ name: "Church directory", plan: "pro", paidUntil: now + 18 * DAY, cancelAtEnd: false, disabled: false, disabledBy: null, createdAt: now - 95 * DAY, count: 1386, keyNames: ["Default key", "Production server"] });
@@ -62,6 +89,15 @@ const entitlement = (p: Project) => {
   const t = Date.now();
   return { plan: p.disabled ? "free" : p.plan, features: p.plan === "pro" && !p.disabled ? ["paymaster", "session-keys"] : [], blocked, reason: blocked ? "quota" : p.disabled ? "disabled" : null, issuedAt: t, expiresAt: t + 3 * DAY };
 };
+
+const series = (p: Project) => {
+  const day = new Date();
+  return {
+    daily: p.daily.map((count, i) => ({ date: new Date(day.getTime() - (29 - i) * DAY).toISOString().slice(0, 10), count })),
+    monthly: p.monthly.map((count, i) => ({ month: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() - (5 - i), 1)).toISOString().slice(0, 7), count })),
+  };
+};
+const note = (p: Project, text: string) => { p.events.push({ at: Date.now(), text }); };
 
 const signedIn = (req: Request) => (req.headers.get("cookie") ?? "").split(/;\s*/).includes(`${COOKIE}=1`);
 const cookie = (value: string, maxAge: number) => `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
@@ -95,6 +131,8 @@ export async function handleDemo(req: Request, path: string): Promise<Response> 
       id, name, plan: "free", paidUntil: null, cancelAtEnd: false, disabled: false, disabledBy: null, createdAt: Date.now(), count: 0,
       keys: [{ id: "default", name: "Default key", prefix: `kwp_${id}_${secret.slice(0, 4)}`, createdAt: Date.now() }],
       members: team().slice(0, 1), invitations: [],
+      daily: new Array(30).fill(0), monthly: [0, 0, 0, 0, 0, 0],
+      events: [{ at: Date.now(), text: "Project created" }, { at: Date.now(), text: 'Key "Default key" created' }],
     };
     projects.set(id, p);
     return json(201, { project: view(p), apiKey: `kwp_${id}_${secret}` });
@@ -110,6 +148,8 @@ export async function handleDemo(req: Request, path: string): Promise<Response> 
     return json(200, {
       project: view(p), entitlement: entitlement(p),
       keys: p.keys,
+      series: series(p),
+      activity: [...p.events].sort((a, b) => b.at - a.at).slice(0, 12),
       can: { write: true, billing: true, delete: true, invite: true, manageMembers: true },
       paymentsLive: false,
     });
@@ -118,6 +158,7 @@ export async function handleDemo(req: Request, path: string): Promise<Response> 
     const name = String((await body()).name ?? "").trim();
     if (!name || name.length > 60) return fail(400, "invalid_name", "Give the project a name of up to 60 characters.");
     p.name = name;
+    note(p, `Project renamed to "${name}"`);
     return json(200, { project: view(p) });
   }
   if (method === "DELETE" && !sub) {
@@ -132,10 +173,12 @@ export async function handleDemo(req: Request, path: string): Promise<Response> 
       const secret = rand(20);
       const key: Key = { id: rand(8), name, prefix: `kwp_${id}_${secret.slice(0, 4)}`, createdAt: Date.now() };
       p.keys.push(key);
+      note(p, `Key "${name}" created`);
       return json(201, { key: { id: key.id, name }, apiKey: `kwp_${id}_${secret}`, note: "This is the only time the whole key is shown." });
     }
     if (method === "DELETE" && sub2) {
       if (!p.keys.some((k) => k.id === sub2)) return fail(404, "not_found", "No such key.");
+      note(p, `Key "${p.keys.find((k) => k.id === sub2)!.name}" revoked`);
       p.keys = p.keys.filter((k) => k.id !== sub2);
       return json(200, { revoked: true });
     }
@@ -144,6 +187,7 @@ export async function handleDemo(req: Request, path: string): Promise<Response> 
     const on = (await body()).on === true;
     p.disabled = on;
     p.disabledBy = on ? "owner" : null;
+    note(p, on ? "Project switched off" : "Project switched on");
     return json(200, { project: view(p) });
   }
   if (method === "POST" && sub === "upgrade") {
@@ -166,6 +210,7 @@ export async function handleDemo(req: Request, path: string): Promise<Response> 
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, "invalid_email", "Enter an email address.");
       if (!(role in teamRoles) || role === "owner") return fail(400, "invalid_role", "Choose a role.");
       p.invitations.push({ id: "inv-" + rand(4), email, role, expiresAt: Date.now() + 7 * DAY });
+      note(p, `Invitation sent to ${email}`);
     } else if (sub2 === "role") {
       const target = p.members.find((x) => x.id === b.memberId);
       if (!target) return fail(404, "not_found", "No such member.");
