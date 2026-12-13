@@ -5,8 +5,8 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 ## Layout
 
 - `engine/` Go engine, compiled to WebAssembly. It does no I/O; everything goes through `hostapi.Host`.
-  - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check, passkeys (WebAuthn; ES256 and RS256 signatures checked by the host through `hostapi.Signatures`, vectors in `engine/engine/testdata/signatures.json`), two-step verification and step-up, session lists, connecting accounts, admin API, retention and maintenance, `Authorize` for wallet routes. Permissions: `orgs.go` (organizations, nested units, members, invitations), `permissions.go` (roles from the auth file, `can`, the developer's policy hook), `apikeys.go` (keyed-hash API keys per person or organization). `docs_test.go` fails when a route, error code, permission, option or audit event is missing from `docs/`.
-  - `engine/hostapi` the host contract, v0.9.0. Bump the version when the interface changes.
+  - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check, passkeys (WebAuthn; ES256 and RS256 signatures checked by the host through `hostapi.Signatures`, vectors in `engine/engine/testdata/signatures.json`), two-step verification and step-up, session lists, connecting accounts, admin API, retention and maintenance, `Authorize` for wallet routes. Permissions: `orgs.go` (organizations, nested units, members, invitations), `permissions.go` (roles from the auth file, `can`, the developer's policy hook), `apikeys.go` (keyed-hash API keys per person or organization). `docs_test.go` fails when a route, error code, permission, option or audit event is missing from `docs/`. Enterprise (build tag `enterprise`, compiled to `engine-enterprise.wasm`; `enterprise_off.go` holds the stubs the main engine uses, `enterprise_config.go` the option types): `saml.go`, `samlxml.go`, `samlcert.go` (SAML 2.0 service provider), `scim.go`, `oidc.go` (KingsAuth as an OpenID Connect provider), `log_drain.go`, `sentinel.go`. Always in the main engine: `privacy.go` (export, deletion with a grace period, consent records).
+  - `engine/hostapi` the host contract, v0.10.0. Bump the version when the interface changes.
   - `engine/wallet/evm` EVM transactions: Keccak-256, RLP, EIP-1559, EIP-55, signer recovery. Standard library only.
   - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23. `party.go` runs a protocol across two sides (server and client) through a message relay: keygen, sign, reshare. `SignTx` checks `tx.Sender()` before returning.
   - `engine/wallet/service` the server side of wallets: app share sealed with `KINGSAUTH_WALLET_KEY`, limits, transaction building over host HTTP, broadcast, recovery. `runs.go` keeps wallet steps in the store (`wallet_run`): sealed seed plus the client's messages, rebuilt anywhere by deterministic replay (`mpc.WithSeed`), one answer per step by a version check. `intent.go` tokens and allow-listed calls; `account.go` smart accounts (user operations, `CheckUserOp` for the device, bundler); `pro.go` paymaster and fees in tokens; `sessions.go` session keys (sealed on the server, limits in the AllowanceModule). Pro features need `wallets.plan: "pro"`.
@@ -29,11 +29,13 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 - `docs/phase-1/` Phase 1 report with the setup timing and the agent trial.
 - `docs/phase-2/` Phase 2 report and the audit scope for key splitting.
 - `docs/phase-3/` Phase 3 report and the audit scope for smart accounts, session keys and wallet hardening.
+- `docs/phase-4/` Phase 4 report and the audit scope for the full external audit (everything since Phase 2).
 
 ## Commands
 
 ```sh
 cd engine && go vet ./... && go test -race ./...   # smart-account tests need anvil (Foundry) in PATH, else they skip
+cd engine && go test -race -tags enterprise ./engine   # the same suite plus SAML, SCIM, OIDC provider, log drains, Sentinel
 engine/wallet/scripts/fork-test.sh <Base Sepolia RPC>   # the same tests on a fork of real chain state
 cd engine/third_party/tss-lib && go test -short ./dklstss   # the trimmed library's own tests (slow)
 cd packages/kingsauth && ./scripts/build-engine.sh && node --test test/*.test.ts   # builds engine.wasm and wallet.wasm
@@ -58,13 +60,14 @@ Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), N
 - Key splitting: 2-of-3 (device, app, backup). DKLs23 for ECDSA, FROST for Solana, both from `github.com/KarpelesLab/tss-lib/v2` (MIT, pure Go, pre-audit: testnets only until audited). See `docs/phase-0/key-splitting.md`.
 - App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret, as `v2:<key id>:...` so `KINGSAUTH_WALLET_KEY_PREVIOUS` can open them during a rotation; KingsAuth refuses to start with wallets on and no wallet key. The server never sees the backup unsealed.
 - The main `engine.wasm` stays under 6 MB; wallets live in `wallet.wasm`.
+- Enterprise features (SAML, SCIM, OIDC provider, log drains, Sentinel) are built only into `engine-enterprise.wasm` (build tag `enterprise`); the main engine refuses a config that uses them. The package loads the enterprise engine by itself when one is configured. Plan features of wallets unlock only with a signed entitlement from the wallet service; release builds pin the production key with `KINGSAUTH_ENTITLEMENT_KEYS`.
 - Change `engine/third_party/tss-lib` only to trim it or to route its randomness through the party's own source, never its protocol arithmetic or messages, and record every change in its `KINGSAUTH.md`.
 
-## Current phase: Phase 3
+## Current phase: Phase 4
 
-Phase 3 has three parts, all built and tested. Hardening: passkey signatures checked by the host, wallet steps in the store, wallet key rotation, a shorter two-piece window on the device, tss-lib tracked against upstream. Permissions: organizations with nested units, members and invitations, roles from the auth file with `auth.can`, policy hooks, API keys. Smart accounts on EVM testnets: ERC-20 tokens and allow-listed calls, Safe accounts owned by the split key, the developer's bundler, Pro features (paymaster, fees in tokens, session keys), contract governance, fork tests. See `docs/phase-3/report.md`.
+Phase 4 is built and tested. Fixes first: replay safety for signing (seed bound to its run, every message hashed, abort on any change), session keys removed on chain, Pro features only with a signed entitlement. The hosted wallet service in `services/wallet` (sign-up, projects, metering, plans, entitlements, kill switches; payment providers are stubs). Enterprise: SAML 2.0, SCIM 2.0, an OpenID Connect provider, log drains, Sentinel, and the privacy toolkit. See `docs/phase-4/report.md`; the audit scope for everything since Phase 2 is `docs/phase-4/audit-scope.md`.
 
-Numbers at the end of Phase 3: `engine.wasm` 5.25 MB (100 ms cold start, 0.37 ms per request on this run), `wallet.wasm` 8.18 MB, 13.6 MB installed. hostapi is v0.9.0. A wallet is created in about 2 to 3 seconds.
+Numbers at the end of Phase 4: `engine.wasm` 5.37 MB (86 ms cold start, 0.13 ms per health request), `engine-enterprise.wasm` 6.43 MB, `wallet.wasm` 8.46 MB, 20.5 MB installed (the 15 MB Phase 1 figure is missed because both engines ship; see the report). hostapi is v0.10.0.
 
 Phase 1 gate: the agent half passed in 58 seconds. The person half has not been run. Phase 0 gate 2 is open on the funded testnet broadcast, which the project owner runs.
 
@@ -75,11 +78,14 @@ Phase 1 gate: the agent half passed in 58 seconds. The person half has not been 
 3. Run `engine/wallet/scripts/fork-test.sh <Base Sepolia RPC>` against real Base Sepolia state, and again with an Ethereum Sepolia RPC for the session key tests. Record the results in `docs/phase-3/report.md`.
 4. A testnet run with a real bundler and a real ERC-7677 paymaster, and a funded smart account.
 5. Check the AllowanceModule's deployed code on Ethereum Sepolia against our build from Safe's source (Safe publishes no hash for it).
-6. Hand `docs/phase-2/audit-scope.md` and `docs/phase-3/audit-scope.md` to the external auditors. Point them at the tss-lib randomness change. Mainnets wait for the audit.
-7. Decide where the backup party runs during wallet creation and recovery. What is left of the window is in the threat model. Wait for the auditors' view.
-8. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
-9. Wallets that facilitate Espees transactions, through the same chain table, once the Espees network's testnet is available.
-10. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer small hand-written code over large standard packages.
+6. Decide the package split: ship `engine-enterprise.wasm` as its own optional package so the main package stays small (installed size is now 20.5 MB).
+7. Wallet service: real payment providers behind the interface, the production entitlement key pinned in release builds (`KINGSAUTH_ENTITLEMENT_KEYS`), and the European deployment.
+8. Try SAML and SCIM against a real identity provider (Okta, Entra or similar); the tests use our own signed responses.
+9. Hand `docs/phase-4/audit-scope.md` (with the Phase 2 and Phase 3 scopes) to the external auditors. Point them at replay safety and the tss-lib randomness change. Mainnets wait for the audit.
+10. Decide where the backup party runs during wallet creation and recovery. What is left of the window is in the threat model.
+11. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
+12. Wallets that facilitate Espees transactions, through the same chain table, once the Espees network's testnet is available.
+13. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer putting large features in the enterprise build or small hand-written code over large standard packages.
 
 ## Writing rules for docs and user-facing text
 
