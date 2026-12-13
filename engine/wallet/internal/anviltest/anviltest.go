@@ -88,8 +88,15 @@ func StartAs(t testing.TB, chainID uint64) *Chain {
 		args = append(args, "--chain-id", fmt.Sprint(chainID), "--base-fee", "1000000000")
 	}
 	// Extra flags for anvil, for trying another hardfork, for example:
-	// KINGSAUTH_ANVIL_ARGS="--hardfork cancun".
-	args = append(args, strings.Fields(os.Getenv("KINGSAUTH_ANVIL_ARGS"))...)
+	// KINGSAUTH_ANVIL_ARGS="--hardfork prague".
+	extra := strings.Fields(os.Getenv("KINGSAUTH_ANVIL_ARGS"))
+	// Pin the hardfork on a local chain. Without it, newer anvil versions pick
+	// the hardfork of the chain id (Ethereum Sepolia's id gets one that is too
+	// old for the Safe contracts, and account creation fails with AA13).
+	if fork == "" && !strings.Contains(strings.Join(extra, " "), "--hardfork") {
+		args = append(args, "--hardfork", "cancun")
+	}
+	args = append(args, extra...)
 	cmd := exec.Command(bin, args...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
