@@ -61,6 +61,12 @@ export interface KingsAuthConfig {
    * Sends the audit log to your own HTTP endpoint: signed, batched and
    * retried. Needs the enterprise engine, which loads by itself.
    */
+  /**
+   * Watches for credential stuffing, impossible travel and session hijack,
+   * and answers each with "step_up" or "block" (or "off"). Needs the
+   * enterprise engine, which loads by itself.
+   */
+  sentinel?: SentinelConfig;
   logDrains?: { enabled: boolean; url: string; secret: string; batchSize?: number; maxDelaySeconds?: number; keepDays?: number };
   scim?: { enabled: boolean; defaultRole?: string; allowedDomains?: string[] };
   /**
@@ -197,6 +203,18 @@ export interface WalletsConfig {
   projectKey?: string;
   /** The address of the wallet service your project is on. */
   entitlementUrl?: string;
+}
+
+type SentinelAction = "off" | "step_up" | "block";
+
+export interface SentinelConfig {
+  enabled: boolean;
+  credentialStuffing?: { action?: SentinelAction; accounts?: number; failures?: number; windowMinutes?: number; blockMinutes?: number };
+  impossibleTravel?: { action?: SentinelAction; maxSpeedKmh?: number; minDistanceKm?: number };
+  sessionHijack?: { action?: SentinelAction };
+  /** Headers your CDN or proxy sets with the caller's position, such as x-vercel-ip-latitude. */
+  geo?: { latitudeHeader: string; longitudeHeader: string };
+  trustedIps?: string[];
 }
 
 export interface DrainReport {
@@ -463,7 +481,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   };
 
   let engine: Promise<EngineInstance> | undefined;
-  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled || config.oidcProvider?.enabled || config.logDrains?.enabled)).then((mod) => {
+  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled || config.oidcProvider?.enabled || config.logDrains?.enabled || config.sentinel?.enabled)).then((mod) => {
     const made = mod.create(JSON.stringify({
       baseURL: config.baseURL,
       secret: config.secret,
@@ -487,6 +505,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       scim: config.scim ?? {},
       oidcProvider: config.oidcProvider ?? {},
       logDrains: config.logDrains ?? {},
+      sentinel: config.sentinel ?? {},
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,

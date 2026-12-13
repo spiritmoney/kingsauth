@@ -360,6 +360,37 @@ export const schema: Record<string, Model> = {
       updatedAt: f("updated_at", "timestamp"),
     },
   },
+  sentinel_hit: {
+    table: "sentinel_hit",
+    fields: {
+      id: f("id", "string"),
+      key: f("key", "string"),
+      subject: f("subject", "string"),
+      at: f("at", "timestamp"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
+  sentinel_block: {
+    table: "sentinel_block",
+    fields: {
+      id: f("id", "string"),
+      action: f("action", "string"),
+      createdAt: f("created_at", "timestamp"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
+  sentinel_state: {
+    table: "sentinel_state",
+    fields: {
+      id: f("id", "string"),
+      ua: f("ua", "string"),
+      geo: f("geo", "string", true),
+      flagged: f("flagged", "boolean"),
+      reasons: f("reasons", "string"),
+      at: f("at", "timestamp"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

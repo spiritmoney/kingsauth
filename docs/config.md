@@ -288,6 +288,44 @@ function checkBatch(rawBody, header, secret) {
 
 The package sends every 15 seconds. Where servers do not run for long, call `auth.drainLogs()` from a scheduled job. Events carry the same details as the audit log, such as IP addresses, so your endpoint should be as private as your database.
 
+## Sentinel
+
+Watches for three attacks and answers each one the way you choose. Needs the [enterprise build](#enterprise-features), which loads by itself when Sentinel is on.
+
+```js
+sentinel: {
+  enabled: true,
+  geo: { latitudeHeader: "x-vercel-ip-latitude", longitudeHeader: "x-vercel-ip-longitude" },
+},
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns it on. Off, nothing is recorded. |
+| `credentialStuffing`: `action` | `"block"` | What to do when one address fails against many accounts: `"off"`, `"step_up"` or `"block"`. |
+| `accounts` | `10` | Different accounts failed from one address inside the window. 2 to 200. |
+| `failures` | `50` | Or this many failures in all, even against one account. At most 5000. |
+| `windowMinutes` | `15` | How far back to count. At most a day. |
+| `blockMinutes` | `30` | How long the address stays flagged. At most a week. |
+| `impossibleTravel`: `action` | `"step_up"` | A sign-in too far from the person's last one for the time that passed. |
+| `maxSpeedKmh` | `900` | The fastest anyone could get there. |
+| `minDistanceKm` | `200` | Shorter trips are never flagged. |
+| `sessionHijack`: `action` | `"block"` | A session cookie that turns up in a different browser, or in a place the person could not have reached. |
+| `geo`: `latitudeHeader`, `longitudeHeader` | none | The headers your CDN or proxy sets with the caller's position. Without them, travel is not checked. |
+| `trustedIps` | none | Addresses that are never flagged, such as your office. |
+
+What each action means:
+
+- **`"block"`** refuses the sign-in with `403 sentinel_blocked` (for stuffing, with a `retry-after`), or ends the hijacked session.
+- **`"step_up"`** lets the sign-in through, but the session must confirm itself again with [`POST /step-up`](routes.md#step-up) before anything sensitive. `GET /session` shows `session.risk` with `flagged` and the `reasons`, so your screens can ask. Confirming makes the session's browser and place the new normal.
+- **`"off"`** switches that signal off.
+
+Every signal is an [audit event](routes.md#audit-log): `sentinel.credential_stuffing`, `sentinel.impossible_travel`, `sentinel.session_hijack`.
+
+- **Set the position headers only from your own proxy.** Make sure it overwrites them, so a caller cannot send their own. Without that, the travel checks can be dodged.
+- **Addresses and accounts are stored as keyed hashes.** The records expire with the window; sessions keep a browser type (without version numbers) and a rounded position for 90 days.
+- A store that fails never locks people out: Sentinel lets the sign-in through and logs a warning.
+
 ## SCIM
 
 Lets a company's identity provider keep an organization's people and units in step with its own directory. Needs [organizations](#organizations).

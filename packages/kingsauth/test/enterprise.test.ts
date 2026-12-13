@@ -221,3 +221,23 @@ test("log drains: audit events reach the endpoint signed, in a batch", async () 
     server.close();
   }
 });
+
+test("sentinel: the package loads the enterprise engine and stops an impossible trip", async () => {
+  const auth = kingsAuth({
+    ...config(), saml: undefined, emailAndPassword: { enabled: true },
+    sentinel: { enabled: true, impossibleTravel: { action: "block" }, geo: { latitudeHeader: "x-lat", longitudeHeader: "x-lon" } },
+  });
+  const ok = await (await auth.handler(new Request(origin + "/api/auth/ok"))).json();
+  assert.equal(ok.enterprise, true);
+  const call = (path: string, body: object, lat: string, lon: string) =>
+    auth.handler(new Request(origin + path, {
+      method: "POST", headers: { "content-type": "application/json", origin, "x-lat": lat, "x-lon": lon },
+      body: JSON.stringify(body),
+    }));
+  const creds = { email: "ruth@example.com", password: "correct horse battery" };
+  assert.equal((await call("/api/auth/sign-up/email", creds, "6.52", "3.38")).status, 200);
+  assert.equal((await call("/api/auth/sign-in/email", creds, "6.52", "3.38")).status, 200);
+  const far = await call("/api/auth/sign-in/email", creds, "52.52", "13.40");
+  assert.equal(far.status, 403);
+  assert.equal((await far.json()).error.code, "sentinel_blocked");
+});

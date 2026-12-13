@@ -548,6 +548,7 @@ func (e *Engine) markStepUp(ctx context.Context, req Request, session hostapi.Ro
 		return e.storeError(err)
 	}
 	e.audit(ctx, rowString(session, "userId"), "session.step_up", map[string]any{"method": method, "ip": clientIP(req)})
+	e.sentinelCleared(ctx, req, session)
 	return jsonResponse(200, map[string]any{
 		"status": "verified", "stepUpExpiresAt": millis(now.Add(time.Duration(e.cfg.StepUpSeconds) * time.Second)),
 	})

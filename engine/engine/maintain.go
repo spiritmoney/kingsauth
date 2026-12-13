@@ -91,6 +91,9 @@ func (e *Engine) Maintain(ctx context.Context) (MaintainReport, error) {
 	if e.cfg.OIDCProvider.Enabled {
 		expiring = append(expiring, "oidc_token")
 	}
+	if e.cfg.Sentinel.Enabled {
+		expiring = append(expiring, "sentinel_hit", "sentinel_block", "sentinel_state")
+	}
 	for _, m := range expiring {
 		n, err := store.DeleteExpired(ctx, m, now)
 		rep.ExpiredRemoved += n

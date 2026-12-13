@@ -58,6 +58,7 @@ type Config struct {
 	SCIM          SCIMConfig          `json:"scim"`
 	OIDCProvider  OIDCProviderConfig  `json:"oidcProvider"`
 	LogDrains     LogDrainConfig      `json:"logDrains"`
+	Sentinel      SentinelConfig      `json:"sentinel"`
 }
 
 type EmailVerificationConfig struct {

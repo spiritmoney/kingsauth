@@ -119,3 +119,59 @@ type DrainReport struct {
 	Failing bool   `json:"failing"`
 	Error   string `json:"error,omitempty"`
 }
+
+// SentinelConfig watches sign-ins and sessions for three kinds of attack
+// and acts on each as configured: "off", "step_up" (the session has to
+// confirm it is the person again before sensitive actions) or "block".
+type SentinelConfig struct {
+	Enabled bool `json:"enabled"`
+	// CredentialStuffing: many different accounts failing from one address.
+	CredentialStuffing SentinelStuffing `json:"credentialStuffing"`
+	// ImpossibleTravel: signing in from further away than anyone could
+	// have travelled since the last sign-in. Needs Geo.
+	ImpossibleTravel SentinelTravel `json:"impossibleTravel"`
+	// SessionHijack: a session cookie used by another browser, or from
+	// somewhere its owner could not have reached.
+	SessionHijack SentinelHijack `json:"sessionHijack"`
+	// Geo names the request headers your CDN or proxy sets with the
+	// caller's position. Only headers you list are believed, so make sure
+	// the proxy overwrites them and the outside world cannot set them.
+	Geo SentinelGeo `json:"geo"`
+	// TrustedIPs are never blocked or challenged for credential stuffing,
+	// for example an office with many people behind one address.
+	TrustedIPs []string `json:"trustedIps"`
+}
+
+type SentinelStuffing struct {
+	Action string `json:"action"` // default "block"
+	// Accounts: this many different accounts failing from one address
+	// inside the window raises it. Default 10.
+	Accounts int `json:"accounts"`
+	// Failures: or this many failures in all. Default 50.
+	Failures      int `json:"failures"`
+	WindowMinutes int `json:"windowMinutes"` // default 15
+	// BlockMinutes is how long the address stays flagged. Default 30.
+	BlockMinutes int `json:"blockMinutes"`
+}
+
+type SentinelTravel struct {
+	Action        string  `json:"action"`        // default "step_up"
+	MaxSpeedKmh   float64 `json:"maxSpeedKmh"`   // default 900
+	MinDistanceKm float64 `json:"minDistanceKm"` // default 200
+}
+
+type SentinelHijack struct {
+	Action string `json:"action"` // default "block"
+}
+
+type SentinelGeo struct {
+	LatitudeHeader  string `json:"latitudeHeader"`
+	LongitudeHeader string `json:"longitudeHeader"`
+}
+
+// sentinelRisk is what Sentinel found at sign-in.
+type sentinelRisk struct {
+	stepUp  bool
+	reasons []string
+	geo     *[2]float64
+}

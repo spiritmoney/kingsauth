@@ -121,6 +121,9 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 	if r := e.limit(ctx, req, "sign-in", email); r != nil {
 		return *r
 	}
+	if r := e.sentinelGate(ctx, req); r != nil {
+		return *r
+	}
 	store := e.host.Store()
 	var user, account hostapi.Row
 	var err error
@@ -149,6 +152,7 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 	}
 	if user == nil || account == nil || !result.Match {
 		e.failed(ctx, "sign-in", email)
+		e.sentinelFailure(ctx, req, email)
 		e.audit(ctx, "", "sign_in.failure", map[string]any{"method": "email", "ip": clientIP(req)})
 		return fail
 	}
@@ -175,16 +179,25 @@ func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row
 	if err != nil {
 		return e.storeError(err)
 	}
+	risk, blocked := e.sentinelBefore(ctx, req, user)
+	if blocked != nil {
+		return *blocked
+	}
 	now := e.host.Now()
 	id, _ := e.newID()
+	stepUpAt := millis(now)
+	if risk.stepUp {
+		stepUpAt = 0 // sensitive actions need the person to confirm first
+	}
 	if _, err := e.host.Store().Create(ctx, "session", hostapi.Row{
 		"id": id, "userId": rowString(user, "id"), "tokenHash": e.tokenHash(token),
 		"userAgent": header(req, "user-agent"), "ipAddress": clientIP(req),
-		"createdAt": millis(now), "lastActiveAt": millis(now), "stepUpAt": millis(now),
+		"createdAt": millis(now), "lastActiveAt": millis(now), "stepUpAt": stepUpAt,
 		"expiresAt": millis(now.Add(time.Duration(e.cfg.SessionAbsolute) * time.Second)),
 	}); err != nil {
 		return e.storeError(err)
 	}
+	e.sentinelAfter(ctx, req, id, rowString(user, "id"), risk)
 	e.audit(ctx, rowString(user, "id"), "sign_in.success", map[string]any{"method": method, "ip": clientIP(req)})
 	e.touchUser(ctx, user)
 	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
@@ -200,13 +213,14 @@ func (e *Engine) getSession(ctx context.Context, req Request) Response {
 	if session == nil {
 		return jsonResponse(200, map[string]any{"session": nil, "user": nil})
 	}
-	out := jsonResponse(200, map[string]any{
-		"session": map[string]any{
-			"id": rowString(session, "id"), "expiresAt": session["expiresAt"],
-			"stepUpAt": session["stepUpAt"], "stepUpFresh": e.stepUpFresh(session),
-		},
-		"user": publicUser(user),
-	})
+	sess := map[string]any{
+		"id": rowString(session, "id"), "expiresAt": session["expiresAt"],
+		"stepUpAt": session["stepUpAt"], "stepUpFresh": e.stepUpFresh(session),
+	}
+	if risk := e.sentinelInfo(ctx, session); risk != nil {
+		sess["risk"] = risk
+	}
+	out := jsonResponse(200, map[string]any{"session": sess, "user": publicUser(user)})
 	// Sliding refresh, at most once a day.
 	now := e.host.Now()
 	if now.Sub(rowTime(session, "lastActiveAt")) > sessionRefreshAfter*time.Second {
@@ -261,6 +275,10 @@ func (e *Engine) currentSession(ctx context.Context, req Request) (hostapi.Row, 
 		return nil, nil, &r
 	}
 	if user == nil || e.banned(user) {
+		return nil, nil, nil
+	}
+	session, ok := e.sentinelSession(ctx, req, session)
+	if !ok {
 		return nil, nil, nil
 	}
 	return session, user, nil
