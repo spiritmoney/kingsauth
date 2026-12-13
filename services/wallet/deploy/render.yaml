@@ -1,0 +1,28 @@
+# Render Blueprint: the service and a managed Postgres in Frankfurt.
+# In Render: New > Blueprint, pick this repository, and set the values marked sync: false.
+services:
+  - type: web
+    name: kingsauth-wallet-service
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./services/wallet/Dockerfile
+    dockerContext: ./services/wallet
+    healthCheckPath: /ready
+    numInstances: 2
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: REGION, value: eu-central (Frankfurt) }
+      - { key: DATABASE_URL, fromDatabase: { name: kingsauth-wallet-db, property: connectionString } }
+      - { key: ENTITLEMENT_SEED, sync: false }
+      - { key: ENTITLEMENT_KID, value: k1 }
+      - { key: ADMIN_TOKEN, generateValue: true }
+      - { key: DASHBOARD_TOKEN, generateValue: true }
+      - { key: PAYMENT_WEBHOOK_SECRET, generateValue: true }
+      - { key: MAIL_URL, sync: false }
+      - { key: MAIL_TOKEN, sync: false }
+      - { key: MAIL_FROM, sync: false }
+databases:
+  - name: kingsauth-wallet-db
+    region: frankfurt
+    plan: basic-256mb

@@ -1,0 +1,53 @@
+# The wallet service with its own Postgres, for a single machine.
+#
+#   cp .env.example .env     # then fill in every value
+#   docker compose up -d --build
+#   curl http://localhost:8080/ready
+#
+# Every secret is required: Compose stops with a message naming the one that is
+# missing. For a trial on your laptop, see deploy/docker-compose.yml instead.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: wallet
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  wallet-service:
+    build: .
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://wallet:${POSTGRES_PASSWORD}@db:5432/wallet
+      ENTITLEMENT_SEED: ${ENTITLEMENT_SEED:?Set ENTITLEMENT_SEED in .env}
+      ENTITLEMENT_KID: ${ENTITLEMENT_KID:-k1}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      DASHBOARD_TOKEN: ${DASHBOARD_TOKEN:-}
+      MAIL_URL: ${MAIL_URL:?Set MAIL_URL in .env}
+      MAIL_TOKEN: ${MAIL_TOKEN:?Set MAIL_TOKEN in .env}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM in .env}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in .env}
+      REGION: ${REGION:-my server}
+      VERSION: ${VERSION:-local}
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+volumes:
+  dbdata:

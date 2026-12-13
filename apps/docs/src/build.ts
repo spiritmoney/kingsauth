@@ -20,7 +20,7 @@ const groups: { name: string; pages: string[] }[] = [
   { name: "Start here", pages: ["README.md", "setup.md"] },
   { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "permissions.md", "cli.md"] },
   { name: "Guides", pages: ["kingschat.md", "wallets.md", "packages.md"] },
-  { name: "Hosted wallet service", pages: ["wallet-service/README.md", "wallet-service/runbook.md"] },
+  { name: "Hosted wallet service", pages: ["wallet-service/README.md", "wallet-service/runbook.md", "hosting/wallet-service.md"] },
   {
     name: "Reports",
     pages: [
