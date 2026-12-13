@@ -6,7 +6,7 @@ KingsAuth adds sign-in, user accounts, teams and wallets to your app. It runs on
 npx kingsauth init
 ```
 
-That one command finds your framework, writes your auth file and connects KingsAuth to your app. The [Quickstart](setup.md) takes you from an empty app to a working sign-in in about ten minutes.
+That one command looks at how your app is built, creates one small settings file (your auth file, where you turn features on) and connects KingsAuth to your app. The [Quickstart](setup.md) takes you from an empty app to a working sign-in in about ten minutes.
 
 ## What KingsAuth gives you
 
@@ -39,7 +39,11 @@ KingsAuth ships no screens. You design every page, and KingsAuth does the hard w
                          "who is this?" and "may they?"
 ```
 
-Your screens call routes under `/api/auth`. KingsAuth checks the request, talks to your database and answers. Your own server code asks KingsAuth who is signed in and what they may do.
+KingsAuth gives your server a new set of web addresses that start with `/api/auth`. Your sign-in screens send their requests there. KingsAuth checks the request, talks to your database and answers. Your own server code asks KingsAuth who is signed in and what they may do.
+
+## Two questions
+
+Authentication asks who someone is. Authorization asks what they may do. KingsAuth answers both. If you are new to this, start with email and password and add the rest later.
 
 ## Start here
 

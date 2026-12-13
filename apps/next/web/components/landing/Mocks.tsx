@@ -27,8 +27,8 @@ export const mocks: Record<string, React.ReactNode> = {
   ),
   wallets: (
     <MockupCard title="wallet">
-      <Row a="Balance" b="12.50 USDC" />
-      <Row a="Network" b="Base Sepolia" />
+      <Row a="Balance" b="12.50 (practice coin)" />
+      <Row a="Network" b="Practice network" />
       <span className="ka-mock-btn fill">Send</span>
     </MockupCard>
   ),
@@ -42,14 +42,14 @@ export const mocks: Record<string, React.ReactNode> = {
   frameworks: (
     <MockupCard title="frameworks">
       <div className="mock-chips"><Chip>Next.js</Chip><Chip>Express</Chip><Chip>NestJS</Chip><Chip>Hono</Chip><Chip>SvelteKit</Chip><Chip>Nuxt</Chip></div>
-      <span>One handler: request in, response out.</span>
+      <span>One function on your server: it takes the web request and sends back a response.</span>
     </MockupCard>
   ),
   company: (
     <MockupCard title="company sign-in">
       <div className="mock-chips"><Chip>SAML</Chip><Chip>SCIM</Chip><Chip>OpenID Connect</Chip></div>
       <Row a="Acme Ltd" b="connected" />
-      <Row a="Users synced" b="248" />
+      <Row a="People kept up to date" b="248" />
     </MockupCard>
   ),
   watch: (
@@ -63,7 +63,7 @@ export const mocks: Record<string, React.ReactNode> = {
     <MockupCard title="your data">
       <span className="ka-mock-btn">Export my data</span>
       <span className="ka-mock-btn">Delete my account</span>
-      <span>Deleted after a grace period you choose.</span>
+      <span>Removed after a waiting time you choose, so a person can change their mind.</span>
     </MockupCard>
   ),
 };

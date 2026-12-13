@@ -12,8 +12,8 @@ const features: [string, string, string, string][] = [
   ["Sign in with KingsChat", "People sign in with the account they already have. No new password to remember.", "kingschat", "/docs/kingschat"],
   ["Email, codes and magic links", "Email and password, one-time codes, and links that sign people in.", "email", "/docs/email-and-password"],
   ["Passkeys and two-step codes", "Sign in with a fingerprint or face. Ask for a second step when it matters.", "passkeys", "/docs/passkeys"],
-  ["Wallets for every user", "A wallet for each person, with no seed phrase to lose.", "wallets", "/docs/wallets"],
-  ["Teams, roles and permissions", "Organizations, roles and API keys, plus a rule you write for who may do what.", "teams", "/docs/permissions"],
+  ["Wallets for every user", "Each person gets a wallet for digital money, without the twelve secret words other wallets make them write down.", "wallets", "/docs/wallets"],
+  ["Teams, roles and permissions", "Groups of people, such as a church zone or a company, each with roles like owner or viewer. Your developer can add exact rules for who may do what.", "teams", "/docs/permissions"],
   ["Works with any framework", "KingsAuth runs on your server. You build your own screens.", "frameworks", "/docs/nextjs"],
   ["Company sign-in", "Let a company's staff sign in with the system they already use.", "company", "/docs/saml"],
   ["Security watch", "See blocked sign-ins and new devices as they happen.", "watch", "/docs/security-watch"],
@@ -47,7 +47,7 @@ const addons = ["Enterprise add-on", "Wallets"];
 const security: [string, string][] = [
   ["Your database, your user data", "User data lives in your own Postgres. KingsAuth refuses to start without one."],
   ["No secrets in storage", "Session tokens, codes and links are stored only as hashes. Anyone who reads the database cannot sign in with them."],
-  ["Passwords checked and slowed", "Passwords are hashed with argon2id and checked against known breaches. Too many tries are slowed down."],
+  ["Passwords checked and slowed", "Passwords are scrambled with a strong, slow method, so nobody can read them back, and checked against known breaches. Too many tries are slowed down."],
   ["No sign-in by guesswork", "KingsAuth never joins two accounts because the emails look the same. People link accounts on purpose."],
   ["Wallet keys in three parts", "No single server, phone or backup can move funds alone."],
   ["Every change on record", "Sign-ins, role changes and wallet sends go to an audit log you can read and forward."],
@@ -72,7 +72,7 @@ export default function Landing() {
       <Reveal />
       <section className="hero" aria-labelledby="headline">
         <h1 className="display" id="headline">Authentication for the kingdom.</h1>
-        <p className="lede">Add sign-in, user accounts, teams and wallets to your app in minutes. Built first for Loveworld Kingdom developers, open to everyone.</p>
+        <p className="lede">Add sign-in, user accounts and teams to your app in minutes, and give each person a digital wallet if you want to. Built first for Loveworld Kingdom developers, open to everyone.</p>
         <div className="actions">
           <Link className="ka-btn" href="/docs/setup">Get started</Link>
           <Link className="ka-btn ka-btn-secondary" href="/dashboard">Open the dashboard</Link>
@@ -133,12 +133,12 @@ export default function Landing() {
             <li><b>Spending limits.</b> Set a daily limit, and ask for a fresh check on larger sends.</li>
           </ul>
           <p><Link href="/docs/wallets-explained">How wallets work →</Link></p>
-          <p className="ka-hint">Wallets run on test networks today. Wallets that facilitate Espees transactions come with the Espees network&apos;s test network.</p>
+          <p className="ka-hint">Wallets use practice networks today, where coins have no real value. Wallets that facilitate Espees transactions arrive when the Espees network&apos;s practice network opens.</p>
         </div>
         <div className="keys" role="img" aria-label="A wallet key in three parts: device, your server and backup. Any two approve a payment.">
           <div className="key"><span className="ka-label">Part 1</span><b>Device</b><span>The user&apos;s phone or browser</span></div>
-          <div className="key"><span className="ka-label">Part 2</span><b>Your server</b><span>Sealed in your database</span></div>
-          <div className="key"><span className="ka-label">Part 3</span><b>Backup</b><span>Sealed by a passkey or a file</span></div>
+          <div className="key"><span className="ka-label">Part 2</span><b>Your server</b><span>Locked and stored in your database</span></div>
+          <div className="key"><span className="ka-label">Part 3</span><b>Backup</b><span>Locked with a passkey, or saved in a protected file</span></div>
           <div className="keys-rule">Any two approve a payment.</div>
         </div>
       </section>
@@ -185,7 +185,7 @@ export default function Landing() {
           <div className="plan">
             <div className="plan-head"><h3>Pro</h3><Badge kind="quiet">Payments not live yet</Badge></div>
             <p className="price">$29 <span>a month for each project</span></p>
-            <ul className="points"><li>1,000 transactions included, then $0.005 each</li><li>Network fees paid for your users</li><li>Session keys and fees in tokens</li></ul>
+            <ul className="points"><li>1,000 transactions included, then $0.005 each</li><li>Network fees paid for your users</li><li>Let your app send small payments within a limit a person approved once, and let people pay fees in the coin they hold</li></ul>
           </div>
         </div>
       </section>

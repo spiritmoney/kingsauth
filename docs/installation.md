@@ -1,6 +1,6 @@
 # Installation
 
-KingsAuth is an npm package you add to your app's server. You need Node 22.6 or later and a Postgres database.
+KingsAuth is an npm package you add to your app's server. You need Node 22.6 or later and a Postgres database, which is a common kind of database you can run yourself or rent. A free one from any hosting provider works, or run one on your computer. You will paste its connection address into the Quickstart.
 
 ```sh
 npm install kingsauth pg
@@ -10,7 +10,7 @@ npm install kingsauth pg
 
 - **Node 22.6 or later.** Check with `node --version`.
 - **A Postgres database.** KingsAuth keeps user data in your Postgres and will not start without one. A free database from any provider works, or run one on your computer.
-- **A server.** KingsAuth runs on the server side of your app. It does not run in the browser.
+- **A server.** KingsAuth needs code that runs on a server, such as Node, Next.js or Express. A site made only of static pages cannot use it.
 
 ## Steps
 
@@ -44,11 +44,11 @@ npm install kingsauth pg
 npx kingsauth doctor
 ```
 
-`doctor` checks your secret, your database and your settings. It prints what is wrong and how to fix it.
+Run `doctor` after the Quickstart. It checks your secret, your database and your settings. It prints what is wrong and how to fix it.
 
 ## Behind the scenes
 
-The package carries a small engine compiled to WebAssembly. It does the security work: checking passwords, sessions and tokens. Your server loads it from `node_modules`, so there is nothing else to install and no service to run. The package is under 15 MB.
+The package carries a prebuilt piece of code that runs inside Node, so you need no compiler. It does the security work: checking passwords, sessions and tokens. Your server loads it from `node_modules`, so there is nothing else to install and no service to run. The package is under 15 MB.
 
 ## Next steps
 

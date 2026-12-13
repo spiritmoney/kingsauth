@@ -13,9 +13,9 @@ Do not invent options. Use only what the docs describe.`;
 const LLMS = "/llms.txt";
 
 const tabs = (origin: string) => [
-  { id: "terminal", label: "Terminal", text: TERMINAL, hint: "Run this in your app's folder. It finds your framework and sets everything up." },
+  { id: "terminal", label: "Terminal", text: TERMINAL, hint: "Your developer types this one line in the app's folder. It looks at how the app is built and adds the sign-in pieces. You will need a Postgres database; the Quickstart shows how." },
   { id: "ai", label: "AI prompt", text: prompt(origin), hint: "Paste this into your coding agent." },
-  { id: "llms", label: "llms.txt", text: origin + LLMS, hint: "A plain-text map of the docs, written for AI assistants." },
+  { id: "llms", label: "llms.txt", text: origin + LLMS, hint: "A plain-text map of these docs that AI assistants can read." },
 ];
 
 /** The hero command box: three tabs and a copy button. */

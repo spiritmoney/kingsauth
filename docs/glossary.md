@@ -41,6 +41,10 @@ Words are listed from A to Z.
 | **Step-up** | Asking a signed-in person to confirm again before a risky action. |
 | **Testnet** | A practice network with coins that have no value. |
 | **Trusted origin** | An address you allow to send requests to your routes. |
+| **Hash** | A scrambled fingerprint of something. KingsAuth keeps hashes of codes and sessions, so a stolen copy of the records cannot be used to sign in. |
+| **Kill switch** | An emergency stop on a project. Owners press it to stop all wallet sends from that project until they turn it back on. |
+| **Seed phrase** | The twelve or more secret words some wallets make people write down. KingsAuth wallets have none. |
+| **Route** | A web address on your server that does one job, such as `/api/auth/sign-in`. |
 | **Two-step verification** | A second proof after the first, such as a code from an app. |
 | **Unit** | A part inside an organization, such as a group or a cell. |
 

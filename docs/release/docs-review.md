@@ -1,0 +1,31 @@
+# Fresh-reader review of the site and docs
+
+Two readers with no knowledge of the project read the landing page text and the main docs pages and listed every sentence they could not follow.
+
+- A developer who has built simple sites but never added sign-in: 160 items (`review-raw-developer.md`).
+- A non-technical founder deciding if this fits their team: 171 items (`review-raw-founder.md`).
+
+Many items are the same point seen on several pages (for example "key", "sealed", "hash", "framework", "route", "test network"). Both reports are kept unedited next to this file, with the reader's own suggested rewrite for each item.
+
+## What changed in this round
+
+| Where | Before | After |
+|---|---|---|
+| Landing, hero | "Add sign-in, user accounts, teams and wallets to your app in minutes." | "Add sign-in, user accounts and teams to your app in minutes, and give each person a digital wallet if you want to." |
+| Landing, command box | "Run this in your app's folder. It finds your framework and sets everything up." | Says who types it, what it does, and that a Postgres database is needed. |
+| Landing, llms.txt tab | "A plain-text map of the docs, written for AI assistants." | "A plain-text map of these docs that AI assistants can read." |
+| Landing, wallet card | "with no seed phrase to lose" | "without the twelve secret words other wallets make them write down" |
+| Landing, teams card | "Organizations, roles and API keys, plus a rule you write..." | Groups of people with roles, plus optional exact rules, in plain words. |
+| Landing, wallet mock | "12.50 USDC", "Base Sepolia" | "12.50 (practice coin)", "Practice network" |
+| Landing, security | "hashed with argon2id" | "scrambled with a strong, slow method, so nobody can read them back" |
+| Landing, wallets split | "Sealed in your database", "Sealed by a passkey or a file" | "Locked and stored in your database", "Locked with a passkey, or saved in a protected file" |
+| Landing, wallets note | Test networks explained nowhere | "Practice networks today, where coins have no real value" |
+| Landing, plans | "Session keys and fees in tokens" | Says what it does in one sentence. |
+| Landing, mocks | "One handler: request in, response out.", "grace period", "Users synced" | Plain versions of each. |
+| Introduction | "finds your framework, writes your auth file" | Says what the settings file is. New "Two questions" section: authentication and authorization. Routes explained. |
+| Installation | "A server." and "WebAssembly" and a bare Postgres requirement | Says static sites cannot use it, no compiler is needed, what Postgres is and where to get one. `doctor` is placed after the Quickstart. |
+| Glossary | No entries for hash, kill switch, seed phrase, route | Added. |
+
+## Not yet done
+
+The round fixed the wording both readers flagged most often and the points that blocked a first step. These remain in the raw reports and are the next pass: the per-page rewrites for the framework pages (`nextjs.md` and the others), the deeper explanations in `security-model.md` and `wallets-explained.md`, a five-line first example of `auth.ts` on the landing page, and an "(Enterprise add-on)" tag on the two landing cards that need the add-on. They are wording work only; no behaviour changes.
