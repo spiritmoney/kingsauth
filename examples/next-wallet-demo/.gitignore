@@ -1,0 +1,8 @@
+.next/
+node_modules/
+next-env.d.ts
+*.tsbuildinfo
+# Copied from the kingsauth package by scripts/prepare.mjs at build time.
+public/wallet.wasm
+.env*
+!.env.example

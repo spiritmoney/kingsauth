@@ -172,6 +172,42 @@ jobs:
       - name: The workflow file is valid and every chain is covered
         run: node scripts/live-testnets/check-workflow.mjs
 
+  wallet-demo:
+    name: Wallet demo app (build, browser test against a local Anvil chain)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KINGSAUTH_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Foundry (Anvil)
+        uses: foundry-rs/foundry-toolchain@v1
+      - run: npm ci
+      - run: npm run build -w kingsauth
+      - name: Type check and build
+        run: |
+          npm run typecheck -w kingsauth-next-wallet-demo
+          npm run build -w kingsauth-next-wallet-demo
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser test (sign in, wallet, send, new device)
+        run: npm test -w kingsauth-next-wallet-demo
+
   dashboard:
     name: Dashboard (tests, with a real browser)
     runs-on: ubuntu-latest
