@@ -25,7 +25,7 @@ header.ka-topbar { position: sticky; top: 0; z-index: 10; gap: var(--space-6); }
 .navlink:hover, .navlink[aria-current="page"] { color: var(--fg); }
 .navlink:disabled { cursor: default; color: var(--muted); }
 .who { display: inline-flex; align-items: center; min-height: var(--control-height); font: var(--text-button); color: var(--muted); overflow-wrap: anywhere; }
-.phone-only { display: none; }
+.phone-only, .bar-narrow { display: none; }
 .search-btn { border: var(--hairline) solid var(--line); padding: 0 var(--space-3); min-width: 11rem; justify-content: space-between; }
 .ka-drawer-body > * { align-self: stretch; }
 .ka-drawer-body .ka-sidebar, .ka-sidebar { width: 100%; align-items: stretch; }
@@ -51,3 +51,20 @@ header.ka-topbar { position: sticky; top: 0; z-index: 10; gap: var(--space-6); }
 .notfound h1 { font: var(--text-heading); margin: 0 0 var(--space-4); }
 .ka-topbar a.ka-btn:not(.drawer-link) { color: var(--on-fg); }
 .ka-topbar a.ka-btn:not(.drawer-link):hover { color: var(--on-fg); }
+
+/* Narrow windows: the top bar shows the menu button below 1100px, where the full row would not fit. */
+@media (max-width: 1100px) {
+  .bar-wide { display: none !important; }
+  .bar-narrow { display: inline-flex; margin-left: auto; }
+}
+/* Anchors land below the sticky bar. */
+html { scroll-padding-top: calc(var(--nav-height) + var(--space-4)); }
+:target, [id] { scroll-margin-top: calc(var(--nav-height) + var(--space-4)); }
+/* Targets of at least 44px for stand-alone links. */
+.ka-topbar .ka-logo, .ka-announce a, .docs .page-foot a, .site-foot a { min-height: var(--control-height); display: inline-flex; align-items: center; }
+.ka-announce { min-height: var(--control-height); }
+/* Notches and home bars. */
+@media (max-width: 1100px) { header.ka-topbar { padding-left: max(var(--space-4), env(safe-area-inset-left)); padding-right: max(var(--space-4), env(safe-area-inset-right)); } }
+.ka-drawer-body { padding-bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
+.ka-drawer { padding-left: env(safe-area-inset-left); }
+.ka-toasts { bottom: max(var(--space-4), env(safe-area-inset-bottom)); right: max(var(--space-4), env(safe-area-inset-right)); }

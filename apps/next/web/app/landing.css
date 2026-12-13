@@ -2,7 +2,7 @@
 .landing { max-width: 76rem; margin: 0 auto; padding: var(--space-16) var(--space-10) var(--space-12); }
 .landing > section { margin-bottom: var(--space-20); }
 .landing .hero { padding-top: var(--space-8); }
-.landing .display { font: var(--text-display); margin: 0 0 var(--space-5); max-width: 18ch; }
+.landing .display { font: var(--text-display); font-size: clamp(28px, 7.4vw, 44px); margin: 0 0 var(--space-5); max-width: 18ch; }
 .landing .lede { font: var(--text-body); font-size: 1.125rem; color: var(--muted); max-width: 40rem; margin: 0 0 var(--space-8); }
 .landing .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-10); }
 .landing .built-for { margin: var(--space-4) 0 0; color: var(--muted); font: var(--text-small); }
@@ -75,7 +75,6 @@
 @media (max-width: 640px) {
   .landing { padding: var(--space-8) var(--space-4) var(--space-8); }
   .landing > section { margin-bottom: var(--space-12); }
-  .landing .display { font: var(--text-heading); }
   .feature-grid, .sec-grid, .plans, .four { grid-template-columns: minmax(0, 1fr); }
   .dm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .foot-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -83,3 +82,6 @@
 }
 .marquees > div, .split > *, .feature-grid > *, .four > *, .sec-grid > *, .plans > * { min-width: 0; }
 .marquees { max-width: 100%; }
+a.four-card { display: block; color: inherit; text-decoration: none; }
+a.four-card:hover { border-color: var(--fg); }
+@media (max-width: 960px) { .four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

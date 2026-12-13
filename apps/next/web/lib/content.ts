@@ -28,7 +28,7 @@ const groups: { name: string; pages: string[] }[] = [
   { name: "Integrations", pages: ["nextjs.md", "express.md", "nestjs.md", "hono.md", "sveltekit.md", "nuxt.md", "astro.md", "node.md"] },
   { name: "Wallets", pages: ["wallets.md", "send-espees-and-tokens.md", "smart-wallets.md", "pay-network-fees.md", "spending-limits-and-session-keys.md", "recover-a-lost-device.md"] },
   { name: "Enterprise", pages: ["saml.md", "scim.md", "oidc-provider.md", "log-drains.md", "security-watch.md", "privacy.md"] },
-  { name: "Hosted service", pages: ["dashboard.md", "projects-and-keys.md", "usage-and-plans.md", "wallet-service/README.md", "wallet-service/runbook.md"] },
+  { name: "Infrastructure", pages: ["dashboard.md", "projects-and-keys.md", "usage-and-plans.md", "wallet-service/README.md", "wallet-service/runbook.md"] },
   { name: "Guides", pages: ["protect-routes.md", "going-live.md", "troubleshooting.md"] },
   { name: "AI Resources", pages: ["llms.md", "coding-agents.md"] },
   { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "cli.md", "glossary.md", "faq.md"] },

@@ -122,8 +122,12 @@ progress::-moz-progress-bar { background: var(--fg); }
 }
 
 /* The demo band: fixed to the bottom of every page while demo mode is on. */
-.demo-band { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; justify-content: center; padding: var(--space-2) var(--space-4); background: var(--fg); color: var(--on-fg); font: var(--text-label); letter-spacing: var(--tracking-label); text-transform: uppercase; text-align: center; }
+.demo-band { padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; justify-content: center; padding: var(--space-2) var(--space-4); background: var(--fg); color: var(--on-fg); font: var(--text-label); letter-spacing: var(--tracking-label); text-transform: uppercase; text-align: center; }
 .demo-band strong { font-weight: 500; }
 body.has-demo-band .dash { padding-bottom: calc(var(--space-16) + var(--space-8)); }
 .loading { color: var(--muted); }
 .ka-btn[data-busy] { opacity: .4; }
+@media (max-width: 860px) {
+  .dash-head { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .dash-head #dash-menu { margin-left: 0; padding-left: 0; }
+}
