@@ -47,6 +47,8 @@ type Config struct {
 	TwoFactor TwoFactorConfig `json:"twoFactor"`
 	Admin     AdminConfig     `json:"admin"`
 	Retention RetentionConfig `json:"retention"`
+	// Privacy: export, deletion with a grace period, consent records.
+	Privacy PrivacyConfig `json:"privacy"`
 	// StepUpSeconds is how long a sign-in or POST /step-up counts as fresh
 	// for sensitive actions. Defaults to 10 minutes.
 	StepUpSeconds int `json:"stepUpSeconds"`
@@ -180,6 +182,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if err := e.checkRetentionConfig(); err != nil {
 		return nil, err
 	}
+	if err := e.checkPrivacyConfig(); err != nil {
+		return nil, err
+	}
 	if err := e.checkAdminConfig(); err != nil {
 		return nil, err
 	}
@@ -266,6 +271,11 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	}
 	if e.cfg.Organizations.Enabled {
 		if r, ok := e.orgRoute(ctx, req, method, route, u.Query()); ok {
+			return r
+		}
+	}
+	if e.cfg.Privacy.Enabled {
+		if r, ok := e.privacyRoute(ctx, req, method, route); ok {
 			return r
 		}
 	}

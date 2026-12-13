@@ -67,6 +67,11 @@ export interface KingsAuthConfig {
    * enterprise engine, which loads by itself.
    */
   sentinel?: SentinelConfig;
+  /**
+   * Rights over user data (GDPR, NDPR): a JSON export, deletion after a grace
+   * period, and consent records. See docs/config.md#privacy.
+   */
+  privacy?: { enabled: boolean; deleteGraceDays?: number; consentPurposes?: string[] };
   logDrains?: { enabled: boolean; url: string; secret: string; batchSize?: number; maxDelaySeconds?: number; keepDays?: number };
   scim?: { enabled: boolean; defaultRole?: string; allowedDomains?: string[] };
   /**
@@ -286,6 +291,7 @@ export interface MaintainReport {
   auditRemoved: number;
   inactiveWarned: number;
   inactiveDeleted: number;
+  deletionsDone: number;
 }
 
 export interface KingsAuth {
@@ -506,6 +512,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       oidcProvider: config.oidcProvider ?? {},
       logDrains: config.logDrains ?? {},
       sentinel: config.sentinel ?? {},
+      privacy: config.privacy ?? {},
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,

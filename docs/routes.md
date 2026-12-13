@@ -431,7 +431,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `oidc.code.issued`, `oidc.token.issued`, `oidc.consent.granted`, `oidc.consent.denied`, `oidc.grant.revoked`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `sentinel.credential_stuffing`, `sentinel.impossible_travel` and `sentinel.session_hijack` from [Sentinel](config.md#sentinel), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `oidc.code.issued`, `oidc.token.issued`, `oidc.consent.granted`, `oidc.consent.denied`, `oidc.grant.revoked`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `privacy.exported`, `privacy.delete_requested`, `privacy.delete_cancelled`, `privacy.delete_postponed` (the person still owns an organization), `privacy.deleted` and `privacy.consent`, `sentinel.credential_stuffing`, `sentinel.impossible_travel` and `sentinel.session_hijack` from [Sentinel](config.md#sentinel), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 
@@ -561,6 +561,36 @@ The apps the signed-in person has allowed: `{ "grants": [ { "clientId", "name", 
 ### POST /oidc/grants/revoke
 
 `{ "clientId": "..." }`. Forgets the person's yes and ends every token that app holds for them.
+
+## Privacy
+
+People's rights over their user data (GDPR, NDPR and laws like them), once [`privacy`](config.md#privacy) is on. All need a signed-in person.
+
+### GET /privacy/export
+
+Needs a fresh [step-up](#step-up). Answers one JSON file, `user-data.json`, with everything held about the person: `user`, `signInMethods`, `sessions`, `passkeys`, `consents`, `wallets`, `walletTransactions`, `auditEvents`, `apps`, `apiKeys`, `memberships` and `twoStepVerification`, plus `format`, `exportedAt` and `deletion` when one is waiting. A list holds at most 1000 entries (the newest); `truncated` names any that were cut. Secrets are never in it: no password hashes, keys, tokens, wallet shares or passkey keys.
+
+### GET /privacy/delete
+
+`{ "scheduled": false }`, or `{ "scheduled": true, "requestedAt": 1767225600000, "deleteAt": 1768435200000 }`.
+
+### POST /privacy/delete
+
+Needs a fresh step-up. Empty body. Asks for the account and all its user data to be deleted when the grace period ends (`deleteGraceDays`, 14 by default). Answers like `GET /privacy/delete`. Asking again does not move the date. The person is emailed when you have a mailer. `409 owns_organization` when they are the only owner of an organization that has other people in it: hand it on, or delete it, first.
+
+Nothing is deleted before the date, and the person can still sign in. When the date passes, [maintenance](config.md#maintenance) deletes the account, its sessions, sign-in methods, passkeys, wallet records, API keys, app approvals, consent records and audit events, and removes organizations nobody is left in. One `privacy.deleted` event stays, naming no one.
+
+### POST /privacy/delete/cancel
+
+Signed in. Empty body. Calls off a waiting deletion: `200 { "scheduled": false }`. No step-up is needed, because cancelling is always safe.
+
+### GET /privacy/consents
+
+`{ "consents": [ { "purpose": "marketing", "granted": true, "version": "2025-terms", "at": 1767225600000 } ] }`, one entry for each of your `consentPurposes`; a purpose never answered shows `granted: false`. Add `?history=1` for every answer, newest first, under `history`.
+
+### POST /privacy/consents
+
+Signed in. `{ "purpose": "marketing", "granted": true, "version": "2025-terms" }`. Records the answer with the time. `version` is optional: use it to name the wording the person saw. Withdrawing is the same call with `granted: false`. Answers are only ever added, so the history stays. `400 unknown_purpose` for a purpose not in `consentPurposes`.
 
 ## SCIM tokens
 

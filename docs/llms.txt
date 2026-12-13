@@ -40,6 +40,7 @@ Facts an agent needs:
 
 - [Overview](README.md): what KingsAuth is and the short version of setup
 
+Privacy (privacy: enabled, deleteGraceDays, consentPurposes): GET /privacy/export (step-up), POST /privacy/delete (grace period, then auth.maintain() deletes), POST /privacy/delete/cancel, GET and POST /privacy/consents; see config.md#privacy.
 Sentinel (sentinel: enabled, credentialStuffing, impossibleTravel, sessionHijack, geo, trustedIps): each signal answers "off", "step_up" or "block"; 403 sentinel_blocked; GET /session shows session.risk; see config.md#sentinel.
 Log drains (logDrains: enabled, url, secret, batchSize): the audit log is POSTed to your endpoint in signed batches (x-kingsauth-signature t=...,v1=hmac), retried with backoff, at least once; auth.drainLogs() for scheduled jobs; see config.md#log-drains.
 Sign in with KingsAuth for your own apps (oidcProvider: enabled, loginPage, consentPage, clients[{id, secret, redirectUris, firstParty}]): OpenID Connect with PKCE, ES256 ID tokens, name and email only; see config.md and routes.md#sign-in-with-kingsauth-openid-connect.

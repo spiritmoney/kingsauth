@@ -391,6 +391,25 @@ export const schema: Record<string, Model> = {
       expiresAt: f("expires_at", "timestamp"),
     },
   },
+  deletion_request: {
+    table: "deletion_request",
+    fields: {
+      id: f("id", "string"),
+      createdAt: f("created_at", "timestamp"),
+      deleteAt: f("delete_at", "timestamp"),
+    },
+  },
+  consent: {
+    table: "consent",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      purpose: f("purpose", "string"),
+      granted: f("granted", "boolean"),
+      version: f("version", "string"),
+      createdAt: f("created_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

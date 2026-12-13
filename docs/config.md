@@ -644,6 +644,25 @@ retention: { auditLogDays: 365, inactiveAccountDays: 730, inactiveWarningDays: 3
 
 Codes, links and sessions that have expired are removed too. All of this happens during [maintenance](#maintenance).
 
+## Privacy
+
+Gives people their rights over their user data (GDPR, NDPR and laws like them): a copy of everything held, deletion with a waiting period, and a record of what they agreed to. KingsAuth supplies the routes and the records; your screens, wording and policy are yours.
+
+```js
+privacy: { enabled: true, deleteGraceDays: 14, consentPurposes: ["marketing", "analytics"] },
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns the routes on. See [Privacy routes](routes.md#privacy). |
+| `deleteGraceDays` | `14` | How long a deletion waits before [maintenance](#maintenance) carries it out, 0 to 90. The person can cancel until then. |
+| `consentPurposes` | none | The things people can agree to, each a short name of letters, digits, dashes and underscores. |
+
+- **Export and deletion need a fresh step-up**, so a stolen session cannot take a copy or start a deletion.
+- **Deletion covers** the account, sessions, sign-in methods, passkeys, wallet records, API keys, app approvals, consent records and the person's audit events. Wallet records go too: the app's share of the keys is removed, so ask people to keep their own backup first.
+- **Run maintenance.** Deletions happen when `auth.maintain()` runs (every hour by default; see [Maintenance](#maintenance)). `auth.maintain()` reports them as `deletionsDone`.
+- **Your own copies** of user data, such as logs, mail lists and backups, are yours to remove. Consent records are kept as evidence while the account lives.
+
 ## Maintenance
 
 Some work is due at a time rather than asked for by a request: removing expired and old data, warning and deleting unused accounts, and carrying out an admin-assisted reset once its wait is over. While your server runs, KingsAuth does this every hour, starting with the first request.

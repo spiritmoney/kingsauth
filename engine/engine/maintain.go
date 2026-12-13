@@ -65,6 +65,8 @@ type MaintainReport struct {
 	AuditRemoved    int `json:"auditRemoved"`
 	InactiveWarned  int `json:"inactiveWarned"`
 	InactiveDeleted int `json:"inactiveDeleted"`
+	// DeletionsDone counts accounts deleted at their owners' request.
+	DeletionsDone int `json:"deletionsDone"`
 }
 
 // Maintain does the work that is due rather than asked for: admin-assisted
@@ -80,6 +82,13 @@ func (e *Engine) Maintain(ctx context.Context) (MaintainReport, error) {
 	if e.cfg.Admin.Enabled {
 		n, err := e.runDueResets(ctx)
 		rep.ResetsDone = n
+		if err != nil {
+			return rep, err
+		}
+	}
+	if e.cfg.Privacy.Enabled {
+		n, err := e.runDeletions(ctx)
+		rep.DeletionsDone = n
 		if err != nil {
 			return rep, err
 		}
@@ -204,10 +213,16 @@ func (e *Engine) deleteInactive(ctx context.Context) (int, error) {
 // them. Audit events are kept (until retention removes them).
 func (e *Engine) deleteUser(ctx context.Context, userID string) error {
 	store := e.host.Store()
-	for _, m := range []string{"session", "account", "passkey", "two_factor", "backup_code", "account_reset", "wallet_session", "wallet_tx", "wallet"} {
+	for _, m := range []string{"session", "account", "passkey", "two_factor", "backup_code", "account_reset", "wallet_session", "wallet_tx", "wallet", "oidc_token", "oidc_consent", "consent"} {
 		if err := store.Delete(ctx, m, hostapi.Where{"userId": userID}); err != nil {
 			return err
 		}
+	}
+	if err := store.Delete(ctx, "api_key", hostapi.Where{"userId": userID, "orgId": ""}); err != nil {
+		return err
+	}
+	if err := store.Delete(ctx, "deletion_request", hostapi.Where{"id": userID}); err != nil {
+		return err
 	}
 	return store.Delete(ctx, "user", hostapi.Where{"id": userID})
 }

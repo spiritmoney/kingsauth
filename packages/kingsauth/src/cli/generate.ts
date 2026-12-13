@@ -65,6 +65,8 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   org_unit: [{ name: "org_unit_org_id_idx", fields: ["orgId"] }],
   org_member: [{ name: "org_member_user_id_idx", fields: ["userId"] }],
   org_invitation: [{ name: "org_invitation_org_id_idx", fields: ["orgId"] }, { name: "org_invitation_expires_at_idx", fields: ["expiresAt"] }],
+  deletion_request: [{ name: "deletion_request_delete_at_idx", fields: ["deleteAt"] }],
+  consent: [{ name: "consent_user_id_idx", fields: ["userId", "createdAt"] }],
   sentinel_hit: [{ name: "sentinel_hit_key_idx", fields: ["key", "at"] }, { name: "sentinel_hit_expires_at_idx", fields: ["expiresAt"] }],
   sentinel_block: [{ name: "sentinel_block_expires_at_idx", fields: ["expiresAt"] }],
   sentinel_state: [{ name: "sentinel_state_expires_at_idx", fields: ["expiresAt"] }],

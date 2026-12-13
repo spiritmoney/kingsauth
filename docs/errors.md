@@ -72,6 +72,8 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `invalid_parent` | 400 | A unit cannot move under itself or one of its own units. | Pick another place. |
 | `invitation_email_mismatch` | 403 | The signed-in person's email is not the invited one. | Sign in with the invited address. |
 | `invalid_permissions` | 400 | An API key's permissions are missing, more than 100, or not written as `resource:action`, `resource:*` or `*`. | Fix the list. |
+| `owns_organization` | 409 | The person asked to delete their account but is the only owner of an organization with other people in it. | Give the owner role to someone else, or delete the organization, then ask again. |
+| `unknown_purpose` | 400 | A consent answer named a purpose that is not in `privacy.consentPurposes`. | Add the purpose to the auth file, or send one that is listed. |
 | `sentinel_blocked` | 403 | [Sentinel](config.md#sentinel) stopped a sign-in: too many failures from the address, or a trip too fast to be real. | Wait for the `retry-after` seconds, or sign in from the usual place. |
 | `request_not_found` | 404 | A sign-in-with-KingsAuth request has expired (15 minutes) or was already answered. | Start again from the app. |
 | `scim_token_limit` | 400 | The organization already has 20 live SCIM tokens. | Revoke tokens no longer used. |
