@@ -1,8 +1,14 @@
 {
   "name": "kingsauth-workspace",
   "private": true,
-  "workspaces": ["packages/kingsauth", "packages/kingsauth-enterprise"],
-  "engines": { "node": ">=22.6" },
+  "workspaces": [
+    "packages/kingsauth",
+    "packages/kingsauth-enterprise",
+    "apps/dashboard"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
   "scripts": {
     "build": "npm run build -ws --if-present",
     "test": "npm test -ws --if-present",
