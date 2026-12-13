@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        args: ["x"]
+        args: ["", "--hardfork prague", "--hardfork cancun", "--hardfork shanghai", "--hardfork osaka"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -19,5 +19,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
       - name: The failing tests only
         working-directory: engine
+        env:
+          KINGSAUTH_ANVIL_ARGS: ${{ matrix.args }}
         run: |
-          go test -count=1 -v -run TestProbe ./wallet/safe 2>&1 | grep -E "RESULT|reverted" | cut -c1-260
+          go test -count=1 -v -run TestProbe ./wallet/safe 2>&1 | grep -E "RESULT|anvil|--- FAIL" | cut -c1-260
