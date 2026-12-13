@@ -1,7 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Enhance } from "@/components/Enhance";
+import { Announce } from "@/components/site/Announce";
+import { SearchProvider } from "@/components/site/SearchProvider";
 import { SessionProvider } from "@/components/site/Session";
-import { TopBar } from "@/components/site/TopBar";
+import { TopBar, type NavGroup } from "@/components/site/TopBar";
+import { nav, pages } from "@/lib/content";
+import { siteVersion } from "@/lib/version";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,6 +28,7 @@ const theme = `(()=>{let t=null;try{t=localStorage.getItem("ka-theme")}catch(e){
 // The root layout reads nothing per request, so the landing page and the docs
 // are built once, at build time, and served as files.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const groups: NavGroup[] = nav.map((g) => ({ title: g.name, items: g.pages.map((p) => ({ label: pages.get(p)!.title, href: pages.get(p)!.url, src: p })) }));
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
@@ -37,8 +42,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <a className="skip" href="#content">Skip to the content</a>
         <SessionProvider>
-          <TopBar />
-          {children}
+          <SearchProvider>
+            <Announce />
+            <TopBar groups={groups} version={siteVersion} />
+            {children}
+          </SearchProvider>
         </SessionProvider>
         <Enhance />
       </body>
