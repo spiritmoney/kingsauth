@@ -8,7 +8,7 @@ wallets: {
 },
 ```
 
-Wallets run on test networks only for now. The key-splitting library has not been audited yet, and mainnets come after that audit. Wallets that facilitate Espees transactions use the same design once the Espees network's test network is available. For the idea in plain words, read [Wallets explained](wallets-explained.md).
+New to wallets? Start with the [wallets quickstart](wallets-quickstart.md), which takes about fifteen minutes. Wallets run on six test networks only for now ([Wallet networks](wallet-networks.md)). The key-splitting library has not been audited yet, and mainnets come after that audit. Wallets that facilitate Espees transactions use the same design once the Espees network's test network is available. For the idea in plain words, read [Wallets explained](wallets-explained.md).
 
 ## What you'll build
 

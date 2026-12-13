@@ -6,9 +6,9 @@ For whoever operates the service. The code is in `services/wallet`. It is a smal
 
 | Setting | What |
 | --- | --- |
-| `DATABASE_URL` | Postgres in the same region. Use a managed, highly available one with daily backups and point-in-time recovery. The service creates its one table (`doc`) at start. |
+| `DATABASE_URL` | Postgres in the same region. Use a managed, highly available one with daily backups and point-in-time recovery. The service sets up its own tables when it starts (see [Host the wallet service](../hosting/wallet-service.md)). |
 | `ENTITLEMENT_SEED`, `ENTITLEMENT_KID` | The private key that signs entitlements (32 bytes, hex) and its id. Required in production: the service refuses to start without it, and never signs with the development key there. |
-| `ADMIN_TOKEN` | A long random token for the operator routes. Without it they are off. |
+| `ADMIN_TOKEN` | A long random token (24 characters or more) for the operator routes. Required in production. |
 | `MAIL_URL`, `MAIL_TOKEN`, `MAIL_FROM` | An HTTPS mail API that takes a JSON POST. Sign-in codes and renewal notices go through it. |
 | `PAYMENT_WEBHOOK_SECRET` | The secret the payment providers sign webhooks with. |
 | `RATE_NGN_PER_USD`, `RATE_ESPEES_PER_USD` | What US$1 is in those currencies. Set by you; the service never looks rates up. |
@@ -16,9 +16,9 @@ For whoever operates the service. The code is in `services/wallet`. It is a smal
 
 ## Deploy to a European region
 
-`services/wallet/deploy/fly.toml` is a worked example for Frankfurt; any host that runs a container works the same way. The target is **99.9% available**, which is about 43 minutes a month. What that takes:
+Step-by-step guides for Docker, Fly.io, Railway and Render are in [Host the wallet service](../hosting/wallet-service.md). `services/wallet/deploy/fly.toml` is a worked example for Frankfurt; any host that runs a container works the same way. The target is **99.9% available**, which is about 43 minutes a month. What that takes:
 
-- **Two or more instances** in different zones of one EU region, behind a load balancer that checks `GET /health` (it answers `503` when the database cannot be reached). Instances share nothing but the database, so any of them can answer any request and any of them can run the billing job.
+- **Two or more instances** in different zones of one EU region, behind a load balancer that checks `GET /ready` (it answers `503` when the database cannot be reached or the service is stopping; `GET /live` says only that the program runs, and `GET /health` gives details). Instances share nothing but the database, so any of them can answer any request and any of them can run the billing job.
 - **A managed Postgres with a standby** in the same region and automatic failover. Keep backups and point-in-time recovery in the EU too.
 - **Rolling deploys**: replace one instance at a time and wait for `/health`.
 - **Alerts** on: `/health` failing from outside for two minutes, 5xx rate above 1%, the billing job not having run for an hour (`POST /v1/admin/billing/run` answers quickly and is safe to run any number of times), and the database's disk or connections.

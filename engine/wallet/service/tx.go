@@ -123,7 +123,86 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// rpcProblem is what went wrong with the developer's RPC for a chain, kept
+// apart so the answer to the caller can say what to fix.
+type rpcProblem struct {
+	kind   string // "unreachable", "status", "chain" or "answer"
+	method string
+	status int
+	detail string
+}
+
+func (e *rpcProblem) Error() string {
+	switch e.kind {
+	case "unreachable":
+		return e.method + ": the RPC could not be reached"
+	case "status":
+		return fmt.Sprintf("%s: the RPC answered %d", e.method, e.status)
+	case "chain":
+		return e.method + ": " + e.detail
+	}
+	return e.method + ": " + e.detail
+}
+
+// rpcFailed is the answer when a call to the chain's RPC fails. The code stays
+// rpc_failed; the message says which of the common mistakes it looks like.
+func rpcFailed(chain string, err error) Response {
+	var p *rpcProblem
+	msg := "The RPC for " + chain + " did not answer as expected. Try again."
+	if errors.As(err, &p) {
+		where := "wallets.chains." + chain + ".rpcUrl"
+		switch {
+		case p.kind == "unreachable":
+			msg = "The RPC for " + chain + " could not be reached. Check " + where + " and that your provider is up."
+		case p.kind == "status" && (p.status == 401 || p.status == 403):
+			msg = fmt.Sprintf("The RPC for %s refused the request (%d). Check the key inside %s.", chain, p.status, where)
+		case p.kind == "status" && p.status == 429:
+			msg = "The RPC for " + chain + " is limiting requests (429). Wait a moment, or use a plan with more room."
+		case p.kind == "status":
+			msg = fmt.Sprintf("The RPC for %s answered %d. Check %s.", chain, p.status, where)
+		case p.kind == "chain":
+			msg = "The RPC for " + chain + " " + p.detail + " Check " + where + "."
+		}
+	}
+	return errorResponse(502, "rpc_failed", msg)
+}
+
+// checkRPCChain asks the RPC which chain it serves, once per chain and
+// process, so an address meant for another network is caught before anything
+// is built or signed.
+func (s *Service) checkRPCChain(ctx context.Context, chain string) error {
+	key := "rpc:" + chain
+	s.liveMu.Lock()
+	done := s.checked[key]
+	s.liveMu.Unlock()
+	if done {
+		return nil
+	}
+	raw, err := s.rpc(ctx, chain, "eth_chainId")
+	if err != nil {
+		return err
+	}
+	var h string
+	if json.Unmarshal(raw, &h) != nil {
+		return &rpcProblem{kind: "answer", method: "eth_chainId", detail: "answered eth_chainId with something that is not a chain id"}
+	}
+	id, err := parseQuantity(h)
+	want := s.chains[chain].ID
+	if err != nil || !id.IsUint64() || id.Uint64() != want {
+		return &rpcProblem{kind: "chain", method: "eth_chainId", detail: fmt.Sprintf("serves chain %s, not %d.", h, want)}
+	}
+	s.liveMu.Lock()
+	s.checked[key] = true
+	s.liveMu.Unlock()
+	return nil
+}
+
 func (s *Service) rpc(ctx context.Context, chain, method string, params ...any) (json.RawMessage, error) {
+	if method != "eth_chainId" {
+		if err := s.checkRPCChain(ctx, chain); err != nil {
+			return nil, err
+		}
+	}
 	if params == nil {
 		params = []any{}
 	}
@@ -134,17 +213,17 @@ func (s *Service) rpc(ctx context.Context, chain, method string, params ...any) 
 		Body:    string(body),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s: the RPC could not be reached", method)
+		return nil, &rpcProblem{kind: "unreachable", method: method}
 	}
 	if res.Status != 200 {
-		return nil, fmt.Errorf("%s: the RPC answered %d", method, res.Status)
+		return nil, &rpcProblem{kind: "status", method: method, status: res.Status}
 	}
 	var out struct {
 		Result json.RawMessage `json:"result"`
 		Error  *rpcError       `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(res.Body), &out); err != nil {
-		return nil, fmt.Errorf("%s: the RPC answer could not be read", method)
+		return nil, &rpcProblem{kind: "answer", method: method, detail: "the RPC answer could not be read"}
 	}
 	if out.Error != nil {
 		msg := out.Error.Message
@@ -216,7 +295,7 @@ func (s *Service) buildTx(ctx context.Context, c evm.Chain, from string, call Ca
 	to, value := call.To, call.Value
 	fail := func(err error) (*evm.Tx, *Response) {
 		s.host.Log("warn", "wallet RPC failed", map[string]any{"chain": c.Key, "error": err.Error()})
-		r := errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		r := rpcFailed(c.Key, err)
 		return nil, &r
 	}
 	nonce, err := s.rpcQuantity(ctx, c.Key, "eth_getTransactionCount", from, "pending")

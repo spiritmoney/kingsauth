@@ -343,7 +343,7 @@ func (s *Service) checkTokenBalance(ctx context.Context, chain string, t *token,
 	bal, err := s.tokenBalance(ctx, chain, t, owner)
 	if err != nil {
 		s.host.Log("warn", "wallet RPC failed", map[string]any{"chain": chain, "error": err.Error()})
-		r := errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		r := rpcFailed(chain, err)
 		return &r
 	}
 	if bal.Cmp(amount) < 0 {
@@ -371,13 +371,13 @@ func (s *Service) balance(ctx context.Context, pr *Principal, chain string) Resp
 	addr := s.holder(w)
 	native, err := s.rpcQuantity(ctx, chain, "eth_getBalance", addr, "latest")
 	if err != nil {
-		return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+		return rpcFailed(chain, err)
 	}
 	tokens := map[string]string{}
 	for sym, t := range s.assets[chain].tokens {
 		b, err := s.tokenBalance(ctx, chain, t, addr)
 		if err != nil {
-			return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+			return rpcFailed(chain, err)
 		}
 		tokens[sym] = FormatAmount(b, t.Decimals)
 	}

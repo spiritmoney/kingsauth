@@ -42,6 +42,7 @@ Facts an agent needs:
 - [Postgres](postgres.md), [Prisma](prisma.md), [Drizzle](drizzle.md), [TypeORM](typeorm.md): database adapters
 - [Next.js](nextjs.md), [Express](express.md), [NestJS](nestjs.md), [Hono](hono.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md), [Astro](astro.md), [Plain Node](node.md): one page per framework
 - [Teams and permissions](permissions.md): organizations with nested units, roles from the auth file, auth.can, policy functions and API keys, walked through
+- [Wallets quickstart](wallets-quickstart.md): zero to a first test network send, [Wallet networks](wallet-networks.md), [Bundlers and paymasters](bundlers-and-paymasters.md), [Wallet troubleshooting](wallet-troubleshooting.md), [Live test network suite](hosting/live-testnets.md)
 - [Give users wallets](wallets.md): testnet wallets with split keys, kingsauth/client, limits, backups and recovery, tokens, smart accounts
 - [Send Espees and tokens](send-espees-and-tokens.md), [Smart wallets](smart-wallets.md), [Pay network fees for users](pay-network-fees.md), [Spending limits and session keys](spending-limits-and-session-keys.md), [Recovering a lost device](recover-a-lost-device.md)
 - [Company sign-in (SAML)](saml.md), [User syncing (SCIM)](scim.md), [Sign users into your other apps](oidc-provider.md), [Audit log drains](log-drains.md), [Security watch](security-watch.md), [User data export and deletion](privacy.md)

@@ -1,0 +1,70 @@
+/* KingsAuth design tokens. Generated from tokens.json; do not edit by hand. */
+@font-face{font-family:"Inter";src:url("./fonts/Inter-Latin.woff2") format("woff2");font-weight:400 500;font-style:normal;font-display:swap;unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
+@font-face{font-family:"JetBrains Mono";src:url("./fonts/JetBrainsMono-Latin.woff2") format("woff2");font-weight:400 500;font-style:normal;font-display:swap;unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
+:root,[data-theme="dark"]{
+  --bg:#0a0a0a;
+  --surface:#111111;
+  --line:#262626;
+  --muted:#a1a1a1;
+  --fg:#ededed;
+  --on-fg:#0a0a0a;
+  --danger:#e5877f;
+  --success:#7fc59a;
+  --warning:#d9b36c;
+  color-scheme:dark;
+  --font-sans:Inter, system-ui, sans-serif;
+  --font-mono:"JetBrains Mono", ui-monospace, monospace;
+  --text-display:500 44px/1.15 var(--font-mono);
+  --text-wordmark:500 28px/1.2 var(--font-mono);
+  --text-heading:500 24px/1.25 var(--font-mono);
+  --text-title:500 14px/1.4 var(--font-mono);
+  --text-button:400 13px/1.4 var(--font-mono);
+  --text-label:400 12px/1.4 var(--font-mono);
+  --tracking-label:0.08em;
+  --text-code:400 12px/1.7 var(--font-mono);
+  --text-body:400 16px/1.5 var(--font-sans);
+  --text-small:400 14px/1.5 var(--font-sans);
+  --text-caption:400 13px/1.5 var(--font-sans);
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:20px;
+  --space-6:24px;
+  --space-7:28px;
+  --space-8:32px;
+  --space-10:40px;
+  --space-12:48px;
+  --space-14:56px;
+  --space-16:64px;
+  --space-20:80px;
+  --radius-none:0px;
+  --radius-input:2px;
+  --hairline:1px;
+  --control-height:44px;
+  --nav-height:57px;
+}
+[data-theme="light"]{
+  --bg:#fafafa;
+  --surface:#ffffff;
+  --line:#e5e5e5;
+  --muted:#5c5c5c;
+  --fg:#0a0a0a;
+  --on-fg:#fafafa;
+  --danger:#a8312a;
+  --success:#276b43;
+  --warning:#7a5510;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme]){
+  --bg:#fafafa;
+  --surface:#ffffff;
+  --line:#e5e5e5;
+  --muted:#5c5c5c;
+  --fg:#0a0a0a;
+  --on-fg:#fafafa;
+  --danger:#a8312a;
+  --success:#276b43;
+  --warning:#7a5510;
+  color-scheme:light;
+}}

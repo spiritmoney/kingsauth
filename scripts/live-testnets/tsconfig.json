@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "noEmit": true,
+    "allowImportingTsExtensions": true, "rewriteRelativeImportExtensions": true, "skipLibCheck": true, "resolveJsonModule": true,
+    "types": ["node"], "verbatimModuleSyntax": true
+  },
+  "include": ["run.ts", "src", "test", "contracts/compile.ts"]
+}

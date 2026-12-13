@@ -1,0 +1,153 @@
+# Runs the wallet suite on real test networks: manually, and every night.
+# It does nothing (and says so) for a chain whose secrets are not set.
+#
+# Secrets (Settings > Secrets and variables > Actions), see docs/release/wallets-report.md:
+#   TESTNET_FUNDER_KEY         a test-only private key, funded from faucets. Never a key that holds real money.
+#   <CHAIN>_RPC_URL            per chain: ETHEREUM_SEPOLIA, BASE_SEPOLIA, ARBITRUM_SEPOLIA, OPTIMISM_SEPOLIA, POLYGON_AMOY, BNB_TESTNET
+#   <CHAIN>_BUNDLER_URL        optional: turns on the smart account steps
+#   <CHAIN>_PAYMASTER_URL      optional: turns on the sponsored send (PAYMASTER_URL works for all chains)
+#   PAYMASTER_CONTEXT          optional: JSON for the paymaster, such as {"sponsorshipPolicyId":"..."}
+#   <CHAIN>_TEST_TOKEN         optional: an existing test token; the job deploys its own when this is empty
+name: live-testnets
+
+on:
+  workflow_dispatch:
+    inputs:
+      chains:
+        description: "Chains to run, separated by commas (leave empty for every chain that has secrets)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+# One run at a time: they share one funder key, and a chain's nonces must not race.
+concurrency:
+  group: live-testnets
+  cancel-in-progress: false
+
+jobs:
+  chain:
+    name: ${{ matrix.chain }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { chain: ethereum-sepolia, prefix: ETHEREUM_SEPOLIA }
+          - { chain: base-sepolia, prefix: BASE_SEPOLIA }
+          - { chain: arbitrum-sepolia, prefix: ARBITRUM_SEPOLIA }
+          - { chain: optimism-sepolia, prefix: OPTIMISM_SEPOLIA }
+          - { chain: polygon-amoy, prefix: POLYGON_AMOY }
+          - { chain: bnb-testnet, prefix: BNB_TESTNET }
+    env:
+      CHAIN_KEY: ${{ matrix.chain }}
+      WANTED: ${{ inputs.chains }}
+      TESTNET_FUNDER_KEY: ${{ secrets.TESTNET_FUNDER_KEY }}
+      RPC_URL: ${{ secrets[format('{0}_RPC_URL', matrix.prefix)] }}
+      BUNDLER_URL: ${{ secrets[format('{0}_BUNDLER_URL', matrix.prefix)] }}
+      PAYMASTER_URL: ${{ secrets[format('{0}_PAYMASTER_URL', matrix.prefix)] || secrets.PAYMASTER_URL }}
+      PAYMASTER_CONTEXT: ${{ secrets.PAYMASTER_CONTEXT }}
+      TEST_TOKEN: ${{ secrets[format('{0}_TEST_TOKEN', matrix.prefix)] }}
+    steps:
+      - name: Decide whether this chain runs
+        id: gate
+        run: |
+          run=true
+          if [ -n "$WANTED" ] && ! echo ",$WANTED," | tr -d ' ' | grep -q ",$CHAIN_KEY,"; then
+            echo "Not asked for in this run."; run=false
+          elif [ -z "$TESTNET_FUNDER_KEY" ]; then
+            echo "::notice title=$CHAIN_KEY skipped::TESTNET_FUNDER_KEY is not set."; run=false
+          elif [ -z "$RPC_URL" ]; then
+            echo "::notice title=$CHAIN_KEY skipped::The ${{ matrix.prefix }}_RPC_URL secret is not set."; run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" = false ]; then
+            echo "### ${{ matrix.chain }}: skipped (no secrets, or not asked for)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.mod
+      - name: Install Foundry (Anvil), for the fork tests
+        if: steps.gate.outputs.run == 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install and build
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          npm ci
+          npm run build -w kingsauth
+
+      - name: Run the suite on ${{ matrix.chain }}
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          # The runner reads <CHAIN>_RPC_URL and friends; set them for this chain only.
+          export "${{ matrix.prefix }}_RPC_URL=$RPC_URL"
+          [ -n "$BUNDLER_URL" ] && export "${{ matrix.prefix }}_BUNDLER_URL=$BUNDLER_URL"
+          [ -n "$PAYMASTER_URL" ] && export "${{ matrix.prefix }}_PAYMASTER_URL=$PAYMASTER_URL"
+          [ -n "$TEST_TOKEN" ] && export "${{ matrix.prefix }}_TEST_TOKEN=$TEST_TOKEN"
+          node scripts/live-testnets/run.ts --chains "$CHAIN_KEY" --out live-out
+
+      - name: Run the fork tests against this chain's RPC
+        if: always() && steps.gate.outputs.run == 'true'
+        run: engine/wallet/scripts/fork-test.sh "$RPC_URL"
+
+      - name: Keep the results
+        if: always() && steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-${{ matrix.chain }}
+          path: live-out/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  record:
+    name: Write the results down
+    needs: chain
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: live-*
+          path: results
+      - name: Add this run to docs/release/testnet-runs.md on the testnet-runs branch
+        run: |
+          if ! find results -name 'run-*.json' 2>/dev/null | grep -q .; then
+            echo "Nothing ran, so nothing to record."; exit 0
+          fi
+          git config user.name "kingsauth-live-testnets"
+          git config user.email "live-testnets@users.noreply.github.com"
+          # The record lives on its own branch, so a nightly run never touches main.
+          if git ls-remote --exit-code --heads origin testnet-runs >/dev/null 2>&1; then
+            git fetch origin testnet-runs
+            git checkout -B testnet-runs origin/testnet-runs
+          else
+            git checkout -B testnet-runs
+          fi
+          node scripts/live-testnets/record.ts --in results --file docs/release/testnet-runs.md
+          git add docs/release/testnet-runs.md
+          git commit -m "Test network run $(date -u +'%Y-%m-%d %H:%M') UTC" || { echo "No change."; exit 0; }
+          git push origin testnet-runs

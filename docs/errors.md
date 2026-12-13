@@ -107,7 +107,7 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `invalid_arguments` | 400 | The arguments do not fit the function: wrong count, or a value of the wrong type or out of range. The message says which. | Send addresses and numbers as text, booleans as true or false. |
 | `daily_limit_reached` | 403 | This send would go over `wallets.dailyLimit` for the last 24 hours. `remaining` says how much is left. | Wait, or send less. |
 | `insufficient_funds` | 400 | The balance does not cover the amount plus the most the fee can be. `balance` and `needed` say how much. | Add funds from a testnet faucet. |
-| `rpc_failed` | 502 | Your RPC did not answer as expected while the transaction was being built. | Check `rpcUrl`; try again. |
+| `rpc_failed` | 502 | Your RPC did not answer as expected. The message says which mistake it looks like: the address could not be reached, the provider refused the key (401 or 403), it is limiting requests (429), or it serves another chain than the one you named. The RPC address itself is never in the message. | Check `rpcUrl` for that chain, or run `npx kingsauth doctor`; try again. |
 | `broadcast_failed` | 502 | The chain refused the signed transaction, or your bundler refused the signed operation. The message says why. | Check the message; try again. |
 | `bundler_failed` | 502 | Your bundler did not answer, serves another chain or not the EntryPoint v0.7, could not estimate the operation, or gave a gas estimate above the cap. The message says why. | Check `bundlerUrl` and that it serves EntryPoint v0.7; try again. |
 | `sessions_not_enabled` | 403 | Session keys are not on for this chain. | Add `sessionKeys: { enabled: true }` to the chain, with `plan: "pro"`. |

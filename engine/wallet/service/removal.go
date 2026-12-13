@@ -187,7 +187,7 @@ func (s *Service) sessionRemove(ctx context.Context, req Request, pr *Principal)
 	if op.Paymaster == nil {
 		balance, err := s.rpcQuantity(ctx, c.Key, "eth_getBalance", account, "latest")
 		if err != nil {
-			return errorResponse(502, "rpc_failed", "The chain's RPC did not answer as expected. Try again.")
+			return rpcFailed(c.Key, err)
 		}
 		if cost := opCost(op); balance.Cmp(cost) < 0 {
 			return jsonResponse(400, map[string]any{"error": map[string]string{

@@ -6,7 +6,9 @@
     "packages/kingsauth-enterprise",
     "apps/dashboard",
     "apps/docs",
-    "apps/next/web"
+    "apps/next/web",
+    "scripts/live-testnets",
+    "examples/next-wallet-demo"
   ],
   "engines": {
     "node": ">=22.6"

@@ -15,7 +15,7 @@ Wallets that are smart wallets from the first moment, with an address that is kn
 ## Before you start
 
 - A working wallet setup ([Give users wallets](wallets.md)).
-- A **bundler**, a service that sends smart wallet operations to the network for you. Any bundler for EntryPoint v0.7 works.
+- A **bundler**, a service that sends smart wallet operations to the network for you. Any bundler for EntryPoint v0.7 works. [Bundlers and paymasters](bundlers-and-paymasters.md) has a free setup, step by step.
 
 ## Steps
 

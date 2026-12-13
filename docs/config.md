@@ -637,6 +637,7 @@ wallets: {
 | `plan` | none | `"pro"` asks for the [Pro features](wallets.md#pro-features) below. They work only while your project has a current Pro entitlement from the wallet service, so this needs `projectKey` and `entitlementUrl`. |
 | `projectKey` | none | Your project key from the [wallet service](wallet-service/README.md) (`kwp_...`). With it, your server counts wallet transactions (1,000 a month are free) and asks for entitlements. Needed for Pro. Keep it on the server, like the app secret; `doctor` warns if it reaches a client bundle. |
 | `entitlementUrl` | none | The address of the wallet service your project is on. |
+| `chains.<key>.paymasterUrl` | none | The short form of `paymaster: { url }`. Use `paymaster` instead when you need `context`, `feeToken` or `maxFee`. Setting both with different addresses stops every request. |
 | `chains.<key>.paymaster` | none | Pro. `{ url, context?, feeToken?, maxFee? }`: your ERC-7677 paymaster service pays the fees, or with `feeToken` (a listed token) and `maxFee` (its units) fees are paid in that token. Smart accounts only. |
 | `chains.<key>.sessionKeys` | none | Pro. `{ enabled: true, maxSeconds?, gasFloat? }`: session keys, where Safe's AllowanceModule is deployed (Ethereum Sepolia among the testnets). `maxSeconds` default 7 days, at most 30; `gasFloat` default `"0.002"`. |
 | `walletKey` | `process.env.KINGSAUTH_WALLET_KEY` | Seals your server's piece of each key. At least 32 characters, different from `secret`. Required. Back it up: without it, your server's pieces cannot be opened. |

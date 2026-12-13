@@ -178,6 +178,8 @@ export interface WalletChainConfig {
    * fees are paid in that listed token, at most maxFee per send.
    */
   paymaster?: { url: string; context?: Record<string, unknown>; feeToken?: string; maxFee?: string };
+  /** Short form of paymaster: { url }. Use paymaster instead when you need context, feeToken or maxFee. */
+  paymasterUrl?: string;
   /** Pro: session keys (Safe's AllowanceModule; Ethereum Sepolia among the testnets). */
   sessionKeys?: { enabled: boolean; maxSeconds?: number; gasFloat?: string };
 }
@@ -429,6 +431,16 @@ export function rememberClientIP(request: Request, ip: string | undefined) {
   if (ip) socketAddresses.set(request, ip.replace(/^::ffff:/, ""));
 }
 
+/** paymasterUrl is the short form of paymaster: { url }. */
+function withPaymasterUrl(chain: string, c: WalletChainConfig): WalletChainConfig {
+  const { paymasterUrl, ...rest } = c;
+  if (paymasterUrl === undefined) return c;
+  if (c.paymaster && c.paymaster.url !== paymasterUrl) {
+    throw new Error(`kingsauth: wallets.chains.${chain} has both paymasterUrl and paymaster.url, and they differ. Use one.`);
+  }
+  return { ...rest, paymaster: c.paymaster ?? { url: paymasterUrl } };
+}
+
 export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   if (!config.database) {
     throw new Error(
@@ -568,7 +580,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       basePath: config.basePath ?? "/api/auth",
       walletKey,
       walletKeysPrevious,
-      chains: w.chains,
+      chains: Object.fromEntries(Object.entries(w.chains).map(([key, c]) => [key, withPaymasterUrl(key, c)])),
       perTransactionLimit: w.perTransactionLimit,
       dailyLimit: w.dailyLimit,
       confirmNewRecipients: w.confirmNewRecipients,

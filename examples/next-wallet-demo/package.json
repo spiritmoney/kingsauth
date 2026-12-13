@@ -1,0 +1,32 @@
+{
+  "name": "kingsauth-next-wallet-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small Next.js app: sign in, pick a test network, make a wallet, fund it from a faucet, send, and recover on a new device.",
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "dev": "node scripts/prepare.mjs && next dev --webpack -p 3300",
+    "build": "node ../../scripts/design-system.mjs check && node scripts/build-engine.mjs && node scripts/prepare.mjs && next build --webpack",
+    "start": "next start -p 3300",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "kingsauth": "*",
+    "next": "^16.5.1",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "playwright": "1.63.0",
+    "typescript": "^7.0.2"
+  }
+}

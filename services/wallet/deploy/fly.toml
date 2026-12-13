@@ -1,14 +1,19 @@
 # An example deployment in a European region (Frankfurt), two machines so one
 # can fail or restart without the service going away. Any host that runs a
 # container and a managed Postgres in the EU works the same way: see
-# docs/wallet-service/runbook.md for what it needs.
+# docs/hosting/wallet-service.md for step-by-step guides.
+#
+# Run from services/wallet:  fly launch --copy-config --no-deploy --config deploy/fly.toml
 app = "kingsauth-wallet-service"
 primary_region = "fra"
+kill_signal = "SIGTERM"
+kill_timeout = 30
 
 [build]
   dockerfile = "../Dockerfile"
 
 [env]
+  NODE_ENV = "production"
   PORT = "8080"
   REGION = "eu-central (Frankfurt)"
 
@@ -21,10 +26,10 @@ primary_region = "fra"
 
   [[http_service.checks]]
     method = "GET"
-    path = "/health"
+    path = "/ready"
     interval = "15s"
     timeout = "3s"
-    grace_period = "10s"
+    grace_period = "20s"
 
 [[vm]]
   size = "shared-cpu-1x"
