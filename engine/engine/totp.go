@@ -109,3 +109,13 @@ func (e *Engine) openTOTP(userID, sealed string) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// firstNonEmpty returns the first value that is not empty.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

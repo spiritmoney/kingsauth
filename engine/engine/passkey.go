@@ -153,10 +153,22 @@ func (e *Engine) passkeyRegisterOptions(ctx context.Context, req Request) Respon
 	if display == "" {
 		display = rowString(user, "email")
 	}
+	// WebAuthn needs a non-empty account name; a person with no email gets
+	// their display name, then their id.
+	account := rowString(user, "email")
+	if account == "" {
+		account = display
+	}
+	if account == "" {
+		account = userID
+	}
+	if display == "" {
+		display = account
+	}
 	return jsonResponse(200, map[string]any{"options": map[string]any{
 		"challenge": challenge,
 		"rp":        map[string]any{"id": e.cfg.Passkey.RPID, "name": e.cfg.Passkey.RPName},
-		"user":      map[string]any{"id": b64urlEncode([]byte(userID)), "name": rowString(user, "email"), "displayName": display},
+		"user":      map[string]any{"id": b64urlEncode([]byte(userID)), "name": account, "displayName": display},
 		"pubKeyCredParams": []map[string]any{
 			{"type": "public-key", "alg": algES256},
 			{"type": "public-key", "alg": algRS256},

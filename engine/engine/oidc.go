@@ -577,7 +577,9 @@ func userClaims(user hostapi.Row, scope string) map[string]any {
 	if hasScope(scope, "profile") && rowString(user, "name") != "" {
 		out["name"] = user["name"]
 	}
-	if hasScope(scope, "email") {
+	// A person who signed in with KingsChat may have no email. Then the
+	// claims are left out, not sent empty.
+	if hasScope(scope, "email") && rowString(user, "email") != "" {
 		out["email"] = user["email"]
 		v, _ := user["emailVerified"].(bool)
 		out["email_verified"] = v
