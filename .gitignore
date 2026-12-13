@@ -1,6 +1,5 @@
 node_modules/
 packages/kingsauth/dist/
-mpc/target/
 /third_party/
 *.test
 .env*
@@ -8,3 +7,5 @@ mpc/target/
 packages/kingsauth/lib/
 packages/kingsauth/test/prisma/client/
 packages/kingsauth/docs/
+packages/kingsauth-enterprise/dist/
+packages/kingsauth-enterprise/lib/

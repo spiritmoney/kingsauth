@@ -27,6 +27,8 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `invalid_otp` | 400 | The code is wrong or has expired. | Let the person try again, or send a new code. |
 | `too_many_attempts` | 429 | Five wrong codes. The code, or the sign-in waiting for a second step, no longer works. | Send a new code, or sign in again. |
 | `invalid_token` | 400 | A link or reset token was used, has expired, or is not right. | Ask for a new link. |
+| `kingschat_bad_callback` | 400 | The reply from KingsChat had no code or no state. | Start the sign-in again. |
+| `kingschat_redirect_test` | 400 | The KingsChat portal's Test Redirect URL check reached the callback. The address works; no one was signed in. | Nothing to fix. |
 | `state_mismatch` | 400 | An OAuth sign-in did not start in this browser, has expired, or was already used. | Start the sign-in again from your site. |
 | `rate_limited` | 429 | Too many requests from this address or for this account. The `retry-after` header says how many seconds to wait. | Wait, then try again. To change the limits, see `rateLimit` in [config.md](config.md#rate-limits). |
 | `unauthorized` | 401 | The route needs a signed-in user and there is no valid session. | Send the session cookie, or sign in first. |
@@ -142,7 +144,13 @@ These arrive as `?error=<code>` on your page.
 | `oauth_token_failed` | OAuth | The provider refused to exchange the code. Often a wrong client secret or redirect address. | Check the provider settings; the server log has details. |
 | `oauth_profile_failed` | OAuth | The provider's user info could not be read, or had no account id. | Check `userInfoURL` and the `profile` field paths. |
 | `email_missing` | OAuth | The provider did not share an email address. | Ask for the email scope, or offer another way to sign in. |
-| `account_exists` | OAuth | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before; they can connect the provider afterwards. |
+| `account_exists` | OAuth, KingsChat | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before; they can connect the provider afterwards. |
+| `kingschat_code_rejected` | KingsChat | KingsChat did not accept the code (used, expired or wrong). | Offer to try again. |
+| `kingschat_token_invalid` | KingsChat | The token from KingsChat failed its checks (signature, issuer, app or expiry). | Offer to try again; the server log has details. |
+| `kingschat_reauth_required` | KingsChat | The KingsChat session has ended, so no new access token can be made. | Ask the person to sign in with KingsChat again. |
+| `kingschat_invalid_client` | KingsChat | KingsChat does not recognise `kingschat.clientId`. | Check the client ID in the developer portal. |
+| `kingschat_bad_response` | KingsChat | KingsChat sent a reply KingsAuth could not read. | Offer to try again. |
+| `kingschat_unavailable` | KingsChat | KingsChat could not be reached. | Offer to try again in a moment. |
 | `saml_response_invalid` | SAML | The response was not usable: not XML, more than one assertion, encrypted, or missing a part. | Offer to try again; ask the company's administrator to check the provider's settings. |
 | `saml_unsigned` | SAML | The assertion carries no signature. KingsAuth only accepts signed assertions. | Ask the administrator to sign the assertion (not only the response). |
 | `saml_signature_invalid` | SAML | The signature does not check against the certificate in your auth file, or uses a method we do not accept (RSA with SHA-256 only). | Check `certificates`; the company may have rotated its certificate. |
@@ -153,7 +161,7 @@ These arrive as `?error=<code>` on your page.
 | `saml_rejected` | SAML | The provider said no, or the answer was for another address or another request. | Start again from your own screen. |
 | `saml_domain_not_allowed` | SAML | The email is not in the provider's `domains`. | Tell the person this sign-in is for their company's addresses only. |
 | `account_in_use`, `already_linked`, `provider_already_linked` | Connecting an account | See the table above. | As above. |
-| `user_banned` | OAuth | The account is banned. | Tell the person their account is suspended. |
+| `user_banned` | OAuth, KingsChat | The account is banned. | Tell the person their account is suspended. |
 | `link_session_changed` | Connecting an account | The browser came back from the provider signed out, or signed in as someone else. | Sign in and start again. |
 
 ## Start-up errors

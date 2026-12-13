@@ -8,27 +8,24 @@ A framework-agnostic, universal authentication and authorization framework, buil
 | --- | --- |
 | `engine/` | The engine in Go, compiled to WebAssembly. `hostapi/` is the contract with the host |
 | `packages/kingsauth/` | The npm package: loader, handler, adapters, password hashing, tests and benchmarks |
-| `mpc/` | Key splitting for wallets, in Rust |
+| `packages/kingsauth-enterprise/` | The optional add-on that carries the enterprise engine (SAML, SCIM and more) |
+| `services/wallet/` | The hosted wallet service |
 | `docs/` | How to set up and use KingsAuth, plus `llms.txt` for AI agents |
 | `docs/phase-0/` | Phase 0 report and threat model |
-| `contracts/`, `services/`, `packages/cli/`, `apps/playground/` | Placeholders for later phases |
 
 ## Working on it
 
-Needs Go 1.25, Node 22.6 or later, and Rust.
+Needs Go 1.25 and Node 22.6 or later.
 
 ```sh
 # engine tests
 cd engine && go test -race ./...
 
-# build the engine into the package, then run the package tests
-cd packages/kingsauth && ./scripts/build-engine.sh && node --test test/*.test.ts
+# build both packages (the engines too), then run all package tests
+npm install && npm run build && npm test
 
-# Phase 0 measurements
-node bench/bench.ts
-
-# key splitting
-cd mpc && cargo test
+# installed size of each package, and the package names check
+node scripts/size-check.mjs && node scripts/apply-names.mjs --check
 ```
 
 ## Using it

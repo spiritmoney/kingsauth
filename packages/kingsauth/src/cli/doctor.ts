@@ -152,6 +152,33 @@ function checkOrigins(loaded: { file?: string; options?: any; error?: string }, 
   return out;
 }
 
+function checkKingsChat(loaded: Loaded): Check[] {
+  const kc = loaded.options?.kingschat;
+  if (!kc) return [];
+  const out: Check[] = [];
+  if (!String(kc.clientId ?? "").trim()) {
+    out.push({ name: "kingschat", status: "fail", message: "kingschat.clientId is empty.", fix: "Set KINGSCHAT_CLIENT_ID to the client ID from the KingsChat developer portal." });
+  } else {
+    out.push({ name: "kingschat", status: "pass", message: `Client ID is set${kc.hasApiKey ? " (and an API key, so names and emails can be read)" : " (no API key: people sign in with their KingsChat id only)"}.` });
+  }
+  const base = loaded.options.baseURL as string | undefined;
+  const path = String(loaded.options.basePath ?? "/api/auth").replace(/\/+$/, "");
+  if (base) {
+    let u: URL | undefined;
+    try { u = new URL(base); } catch { /* reported below */ }
+    const callback = `${base.replace(/\/+$/, "")}${path}/callback/kingschat`;
+    const local = u && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+    if (!u) {
+      out.push({ name: "kingschat callback", status: "fail", message: `baseURL ${base} is not a full URL.`, fix: "Set baseURL to your app's address, such as https://app.example.com." });
+    } else if (u.protocol !== "https:" && !local) {
+      out.push({ name: "kingschat callback", status: "fail", message: `The callback address ${callback} is not https. KingsChat's state cookie needs a secure connection.`, fix: "Use an https baseURL (http is only for localhost)." });
+    } else {
+      out.push({ name: "kingschat callback", status: "pass", message: `Register ${callback} in the KingsChat developer portal.` });
+    }
+  }
+  return out;
+}
+
 function* walk(dir: string, budget = { files: 20000 }): Generator<string> {
   let entries;
   try {
@@ -249,6 +276,7 @@ export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: strin
     checkSecret(env),
     ...(await checkDatabase(ctx, databaseURL(ctx, opts.dbUrl))),
     ...checkOrigins(loaded, env),
+    ...checkKingsChat(loaded),
     checkClientBundles(ctx, env, loaded),
   ];
 }

@@ -23,12 +23,12 @@ build() {
   echo "$1.wasm $(stat -c%s "$here/dist/$1.wasm") bytes, sha256 $(cat "$here/dist/$1.wasm.sha256")"
 }
 build engine engine
-# The same engine with the enterprise features (SAML, SCIM and what follows).
-# The package loads it, instead of engine.wasm, only when one is configured.
-build engine-enterprise engine enterprise
+# The enterprise engine is built by the add-on package
+# (packages/kingsauth-enterprise), which the core loads only when one of its
+# features is configured.
 build wallet wallet
 cp "$(cd "$engine" && go env GOROOT)/lib/wasm/wasm_exec.js" "$here/dist/wasm_exec.js"
 # kingsauth/client checks wallet.wasm against this, in browsers too.
-printf 'export default %s;\n' "{\"engine.wasm\":\"$(cat "$here/dist/engine.wasm.sha256")\",\"engine-enterprise.wasm\":\"$(cat "$here/dist/engine-enterprise.wasm.sha256")\",\"wallet.wasm\":\"$(cat "$here/dist/wallet.wasm.sha256")\"}" > "$here/dist/checksums.js"
-printf 'declare const checksums: Record<"engine.wasm" | "engine-enterprise.wasm" | "wallet.wasm", string>;\nexport default checksums;\n' > "$here/dist/checksums.d.ts"
+printf 'export default %s;\n' "{\"engine.wasm\":\"$(cat "$here/dist/engine.wasm.sha256")\",\"wallet.wasm\":\"$(cat "$here/dist/wallet.wasm.sha256")\"}" > "$here/dist/checksums.js"
+printf 'declare const checksums: Record<"engine.wasm" | "wallet.wasm", string>;\nexport default checksums;\n' > "$here/dist/checksums.d.ts"
 printf 'export {};\n' > "$here/dist/wasm_exec.d.ts"

@@ -5,7 +5,7 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 ## Layout
 
 - `engine/` Go engine, compiled to WebAssembly. It does no I/O; everything goes through `hostapi.Host`.
-  - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check, passkeys (WebAuthn; ES256 and RS256 signatures checked by the host through `hostapi.Signatures`, vectors in `engine/engine/testdata/signatures.json`), two-step verification and step-up, session lists, connecting accounts, admin API, retention and maintenance, `Authorize` for wallet routes. Permissions: `orgs.go` (organizations, nested units, members, invitations), `permissions.go` (roles from the auth file, `can`, the developer's policy hook), `apikeys.go` (keyed-hash API keys per person or organization). `docs_test.go` fails when a route, error code, permission, option or audit event is missing from `docs/`. Enterprise (build tag `enterprise`, compiled to `engine-enterprise.wasm`; `enterprise_off.go` holds the stubs the main engine uses, `enterprise_config.go` the option types): `saml.go`, `samlxml.go`, `samlcert.go` (SAML 2.0 service provider), `scim.go`, `oidc.go` (KingsAuth as an OpenID Connect provider), `log_drain.go`, `sentinel.go`. Always in the main engine: `privacy.go` (export, deletion with a grace period, consent records).
+  - `engine/engine` routes, sessions, email and password, email codes, magic links, password reset, OAuth 2.0 with PKCE, rate limits, breach check, passkeys (WebAuthn; ES256 and RS256 signatures checked by the host through `hostapi.Signatures`, vectors in `engine/engine/testdata/signatures.json`), two-step verification and step-up, session lists, connecting accounts, admin API, retention and maintenance, `Authorize` for wallet routes. Permissions: `orgs.go` (organizations, nested units, members, invitations), `permissions.go` (roles from the auth file, `can`, the developer's policy hook), `apikeys.go` (keyed-hash API keys per person or organization). `docs_test.go` fails when a route, error code, permission, option or audit event is missing from `docs/`. Enterprise (build tag `enterprise`, compiled to `engine-enterprise.wasm`; `enterprise_off.go` holds the stubs the main engine uses, `enterprise_config.go` the option types): `saml.go`, `samlxml.go`, `samlcert.go` (SAML 2.0 service provider), `scim.go`, `oidc.go` (KingsAuth as an OpenID Connect provider), `log_drain.go`, `sentinel.go`. Always in the main engine: `kingschat.go` (sign in with KingsChat: its own routes, not an `oauthProviders` entry; tokens sealed with `seal`/`open` in `crypto.go`; RS256 checks through host Verify, with `samlcert.go` reading the PEM certificates), `privacy.go` (export, deletion with a grace period, consent records).
   - `engine/hostapi` the host contract, v0.10.0. Bump the version when the interface changes.
   - `engine/wallet/evm` EVM transactions: Keccak-256, RLP, EIP-1559, EIP-55, signer recovery. Standard library only.
   - `engine/wallet/mpc` 2-of-3 key splitting (device, app, backup) with DKLs23. `party.go` runs a protocol across two sides (server and client) through a message relay: keygen, sign, reshare. `SignTx` checks `tx.Sender()` before returning.
@@ -15,6 +15,7 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
   - `engine/third_party/tss-lib` `KarpelesLab/tss-lib/v2` v2.5.0 trimmed to DKLs23, no logging or protobuf (`KINGSAUTH.md` lists every change; `UPSTREAM` the commit, `kingsauth.patch` the diff, `reapply.sh <version>` rebuilds it from a newer release, `reapply.sh --refresh-patch` after any change). `go.mod` replaces the module with it.
   - `engine/cmd/engine-wasm` builds `engine.wasm`; `engine/cmd/wallet-wasm` builds `wallet.wasm` (the service plus the party functions the client uses); `engine/internal/jsbridge` is shared by both.
   - `engine/cmd/testnet-send` creates a split-key wallet and broadcasts a signed transaction on a testnet.
+- `packages/kingsauth-enterprise/` the optional add-on package: carries `engine-enterprise.wasm` (built by its own `scripts/build-engine.sh`) and `engineFiles()`, which the core calls to find it. `packages/names.json` holds both package names (placeholders).
 - `packages/kingsauth/` npm package: WebAssembly loader with checksum check (`wallet.wasm` only when `wallets` is set), `(Request) => Response` handler, Node adapter, native password hashing, in-memory store for tests, benchmarks.
   - `src/client` (`kingsauth/client`): typed client for browser and Node. Runs the device and backup parties, checks the server's transaction before signing, seals backups (passkey PRF or passphrase file), keeps the device share in IndexedDB.
   - `src/adapters` (`kingsauth/adapters`): pg, Prisma, Drizzle, TypeORM over one `StoreAdapter` contract; `test/adapters.test.ts` is the shared suite every adapter must pass.
@@ -23,7 +24,6 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
   - `migrations/`: versioned plain SQL (`NNNN_name.sql`). Never edit an applied file; add a new one.
   - `scripts/test-db.sh` throwaway Postgres; `scripts/setup-test.ts` the timed empty-app-to-sign-in test.
 - `services/wallet/` the hosted wallet service (Node, Postgres): developer sign-up, projects and project keys, usage counting, plans and payment through a provider interface (stub adapters only), signed entitlements, kill switches, health page. It never holds keys or funds. Docs in `docs/wallet-service/` (README and runbook).
-- `mpc/` Rust contract for key splitting. Superseded by `engine/wallet/mpc`; kept as a reference until Phase 2.
 - `docs/` user docs (setup, config, routes, errors, cli) and `llms.txt`; copied into the package at build. Keep them in step with the code.
 - `docs/phase-0/` Phase 0 report, threat model, key-splitting library choice.
 - `docs/phase-1/` Phase 1 report with the setup timing and the agent trial.
@@ -38,14 +38,14 @@ cd engine && go vet ./... && go test -race ./...   # smart-account tests need an
 cd engine && go test -race -tags enterprise ./engine   # the same suite plus SAML, SCIM, OIDC provider, log drains, Sentinel
 engine/wallet/scripts/fork-test.sh <Base Sepolia RPC>   # the same tests on a fork of real chain state
 cd engine/third_party/tss-lib && go test -short ./dklstss   # the trimmed library's own tests (slow)
-cd packages/kingsauth && ./scripts/build-engine.sh && node --test test/*.test.ts   # builds engine.wasm and wallet.wasm
+npm install && npm run build && npm test   # from the repo root: builds engine.wasm and wallet.wasm (core) and engine-enterprise.wasm (add-on), runs both packages' tests
 export KINGSAUTH_TEST_DATABASE_URL=$(./scripts/test-db.sh)   # Postgres tests skip without it
 node scripts/setup-test.ts   # empty app to working sign-in, timed
 node bench/bench.ts      # size, cold start, per-request cost
-cd mpc && cargo test
+node scripts/size-check.mjs && node scripts/apply-names.mjs --check   # installed size of each package (core under 15 MB); package names in step
 ```
 
-Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), Node 22.6+ (runs .ts directly), Rust.
+Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), Node 22.6+ (runs .ts directly).
 
 ## Fixed decisions
 
@@ -60,14 +60,16 @@ Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), N
 - Key splitting: 2-of-3 (device, app, backup). DKLs23 for ECDSA, FROST for Solana, both from `github.com/KarpelesLab/tss-lib/v2` (MIT, pure Go, pre-audit: testnets only until audited). See `docs/phase-0/key-splitting.md`.
 - App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret, as `v2:<key id>:...` so `KINGSAUTH_WALLET_KEY_PREVIOUS` can open them during a rotation; KingsAuth refuses to start with wallets on and no wallet key. The server never sees the backup unsealed.
 - The main `engine.wasm` stays under 6 MB; wallets live in `wallet.wasm`.
-- Enterprise features (SAML, SCIM, OIDC provider, log drains, Sentinel) are built only into `engine-enterprise.wasm` (build tag `enterprise`); the main engine refuses a config that uses them. The package loads the enterprise engine by itself when one is configured. Plan features of wallets unlock only with a signed entitlement from the wallet service; release builds pin the production key with `KINGSAUTH_ENTITLEMENT_KEYS`.
+- Enterprise features (SAML, SCIM, OIDC provider, log drains, Sentinel) are built only into `engine-enterprise.wasm` (build tag `enterprise`); the main engine refuses a config that uses them. The enterprise engine ships in its own add-on package (`packages/kingsauth-enterprise`); the core loads it by itself when one of those features is configured and stops with the package name when it is not installed. Package names are placeholders in `packages/names.json` (`node scripts/apply-names.mjs`; `--check` in CI). The core package must stay under 15 MB installed (`node scripts/size-check.mjs`). KingsChat: no PKCE and no client secret by KingsChat's design; the single-use `origin`, the cookie and the signed-token checks replace them; people are found by KingsChat id, never by email; a person may have no email. Plan features of wallets unlock only with a signed entitlement from the wallet service; release builds pin the production key with `KINGSAUTH_ENTITLEMENT_KEYS`.
 - Change `engine/third_party/tss-lib` only to trim it or to route its randomness through the party's own source, never its protocol arithmetic or messages, and record every change in its `KINGSAUTH.md`.
 
 ## Current phase: Phase 4
 
 Phase 4 is built and tested. Fixes first: replay safety for signing (seed bound to its run, every message hashed, abort on any change), session keys removed on chain, Pro features only with a signed entitlement. The hosted wallet service in `services/wallet` (sign-up, projects, metering, plans, entitlements, kill switches; payment providers are stubs). Enterprise: SAML 2.0, SCIM 2.0, an OpenID Connect provider, log drains, Sentinel, and the privacy toolkit. See `docs/phase-4/report.md`; the audit scope for everything since Phase 2 is `docs/phase-4/audit-scope.md`.
 
-Numbers at the end of Phase 4: `engine.wasm` 5.37 MB (86 ms cold start, 0.13 ms per health request), `engine-enterprise.wasm` 6.43 MB, `wallet.wasm` 8.46 MB, 20.5 MB installed (the 15 MB Phase 1 figure is missed because both engines ship; see the report). hostapi is v0.10.0.
+Numbers at the end of Phase 4: `engine.wasm` 5.37 MB (86 ms cold start, 0.13 ms per health request), `engine-enterprise.wasm` 6.43 MB, `wallet.wasm` 8.46 MB. hostapi is v0.10.0.
+
+After Phase 4: sign in with KingsChat (tested against a fake KingsChat only), and the package split. The core package is 13.8 MB installed (`engine.wasm` 5.58 MB, `wallet.wasm` 8.46 MB, loaded only with `wallets`); the add-on is 6.3 MB. The unused Rust `mpc/` folder is gone. CI is `.github/workflows/ci.yml`.
 
 Phase 1 gate: the agent half passed in 58 seconds. The person half has not been run. Phase 0 gate 2 is open on the funded testnet broadcast, which the project owner runs.
 
@@ -78,12 +80,12 @@ Phase 1 gate: the agent half passed in 58 seconds. The person half has not been 
 3. Run `engine/wallet/scripts/fork-test.sh <Base Sepolia RPC>` against real Base Sepolia state, and again with an Ethereum Sepolia RPC for the session key tests. Record the results in `docs/phase-3/report.md`.
 4. A testnet run with a real bundler and a real ERC-7677 paymaster, and a funded smart account.
 5. Check the AllowanceModule's deployed code on Ethereum Sepolia against our build from Safe's source (Safe publishes no hash for it).
-6. Decide the package split: ship `engine-enterprise.wasm` as its own optional package so the main package stays small (installed size is now 20.5 MB).
+6. Choose the real npm names for the two packages (edit `packages/names.json`, run `node scripts/apply-names.mjs`) and publish.
 7. Wallet service: real payment providers behind the interface, the production entitlement key pinned in release builds (`KINGSAUTH_ENTITLEMENT_KEYS`), and the European deployment.
 8. Try SAML and SCIM against a real identity provider (Okta, Entra or similar); the tests use our own signed responses.
 9. Hand `docs/phase-4/audit-scope.md` (with the Phase 2 and Phase 3 scopes) to the external auditors. Point them at replay safety and the tss-lib randomness change. Mainnets wait for the audit.
 10. Decide where the backup party runs during wallet creation and recovery. What is left of the window is in the threat model.
-11. KingsChat sign-in as an `oauthProviders` entry once its endpoints and test credentials are available. Don't guess endpoints.
+11. Try KingsChat sign-in against the real KingsChat with test credentials (the tests use a fake that follows the published endpoints). The login path may be `/login` or `/log-in`; set `kingschat.loginPath` if needed.
 12. Wallets that facilitate Espees transactions, through the same chain table, once the Espees network's testnet is available.
 13. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer putting large features in the enterprise build or small hand-written code over large standard packages.
 

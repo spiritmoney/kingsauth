@@ -209,11 +209,31 @@ How accounts are matched:
 - If the email already belongs to an account, KingsAuth does not join them, since the provider might not have checked that the person owns that address. The sign-in ends with `account_exists`, and the person signs in the way they did before. Once signed in, they can [connect the provider](routes.md#connected-accounts) themselves, after confirming.
 - The provider's access token is used once to read the profile and is not stored.
 
-KingsChat sign-in will be added the same way, as configuration, once its endpoints are published for KingsAuth.
+## KingsChat sign-in
+
+```js
+kingschat: {
+  clientId: process.env.KINGSCHAT_CLIENT_ID,   // from the KingsChat developer portal
+  apiKey: process.env.KINGSCHAT_API_KEY,       // optional: unlocks the person's name, picture and email
+},
+```
+
+Setting `kingschat` turns it on (the engine option `enabled` is set for you). Walkthrough: [kingschat.md](kingschat.md).
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `enabled` | on when `kingschat` is set | Turns the routes on. |
+| `clientId` | required | Your app's client ID. |
+| `apiKey` | none | Your project's API key, server only. Without it people sign in with their KingsChat id only (no name or email). Never give it a public env prefix. |
+| `accountsURL` | `https://accounts.kingschat.online` | Where people are sent to sign in. Must be `https` (or localhost for testing). |
+| `loginPath` | `/login` | The login page path on `accountsURL`. Some KingsChat pages show `/log-in`; set this if yours does. |
+| `connectURL` | `https://connect.kingsch.at` | Where KingsAuth exchanges codes, reads signing keys and the profile. Must be `https` (or localhost). |
+
+Register `{baseURL}/api/auth/callback/kingschat` as the redirect address in the portal.
 
 ## Enterprise features
 
-SAML, SCIM and the other enterprise features (listed below as they arrive) live in a second build of the engine, `engine-enterprise.wasm`. KingsAuth loads it on its own, instead of `engine.wasm`, when you set one of them; apps that do not use them keep the smaller main engine. Nothing else changes: same routes, same database. `GET /ok` says `"enterprise": true` when it is the one running.
+SAML, SCIM and the other enterprise features (listed below as they arrive) live in a second build of the engine, `engine-enterprise.wasm`, which comes in its own add-on package (`npm install @kingsauth/enterprise`; see [packages.md](packages.md)). KingsAuth loads it on its own, instead of `engine.wasm`, when you set one of them; apps that do not use them keep the smaller main engine. If you set one without installing the add-on, start-up stops and names the package. Nothing else changes: same routes, same database. `GET /ok` says `"enterprise": true` when it is the one running.
 
 ## Sign in with KingsAuth
 

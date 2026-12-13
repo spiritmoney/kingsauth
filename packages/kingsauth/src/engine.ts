@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { startGo } from "./go.ts";
+import { enterprisePackage } from "./names.ts";
 
 export interface EngineInstance {
   handle(requestJSON: string): Promise<string>;
@@ -13,6 +14,7 @@ export interface EngineInstance {
   can(queryJSON: string): Promise<string>;
   verifyApiKey(key: string): Promise<string>;
   maintain(): Promise<string>;
+  kingschatAccessToken(userId: string): Promise<string>;
   drain(): Promise<string>;
 }
 
@@ -39,30 +41,43 @@ let wallet: Promise<WalletModule> | undefined;
 
 /**
  * The main engine, or, when an enterprise feature is configured (SAML, SCIM
- * and what follows), the same engine with those features built in. Only one
+ * and what follows), the enterprise engine from the add-on package. Only one
  * of the two is ever loaded in a process.
  */
 export function loadEngine(enterprise = false): Promise<EngineModule> {
   const name = enterprise ? "engine-enterprise" : "engine";
-  if (!engines.has(name)) engines.set(name, load<EngineModule>(name, "__kingsauthEngine"));
+  if (!engines.has(name)) {
+    engines.set(name, enterprise ? loadEnterprise() : load<EngineModule>(join(distDir, "engine.wasm"), join(distDir, "engine.wasm.sha256"), "__kingsauthEngine", "engine.wasm"));
+  }
   return engines.get(name)!;
 }
 
 export function loadWallet(): Promise<WalletModule> {
-  wallet ??= load("wallet", "__kingsauthWallet");
+  wallet ??= load(join(distDir, "wallet.wasm"), join(distDir, "wallet.wasm.sha256"), "__kingsauthWallet", "wallet.wasm");
   return wallet;
 }
 
-async function load<T>(name: string, global: string): Promise<T> {
-  const [bytes, expected] = await Promise.all([
-    readFile(join(distDir, `${name}.wasm`)),
-    readFile(join(distDir, `${name}.wasm.sha256`), "utf8"),
-  ]);
+async function loadEnterprise(): Promise<EngineModule> {
+  let files: { wasm: string; sha256: string };
+  try {
+    const mod = (await import(enterprisePackage)) as { engineFiles(): { wasm: string; sha256: string } };
+    files = mod.engineFiles();
+  } catch (err) {
+    if ((err as { code?: string }).code === "ERR_MODULE_NOT_FOUND" && String((err as Error).message).includes(enterprisePackage)) {
+      throw new Error(
+        `kingsauth: this auth file uses an enterprise feature (SAML, SCIM, OpenID Connect provider, log drains or Sentinel), which needs the add-on package. Run \`npm install ${enterprisePackage}\`.`,
+      );
+    }
+    throw err;
+  }
+  return load<EngineModule>(files.wasm, files.sha256, "__kingsauthEngine", "engine-enterprise.wasm", `Reinstall the add-on with \`npm install ${enterprisePackage}\`.`);
+}
+
+async function load<T>(wasmPath: string, sumPath: string, global: string, label: string, fix = "Reinstall the package with `npm install kingsauth`."): Promise<T> {
+  const [bytes, expected] = await Promise.all([readFile(wasmPath), readFile(sumPath, "utf8")]);
   const actual = createHash("sha256").update(bytes).digest("hex");
   if (actual !== expected.trim()) {
-    throw new Error(
-      `kingsauth: ${name}.wasm does not match this release. Reinstall the package with \`npm install kingsauth\`.`,
-    );
+    throw new Error(`kingsauth: ${label} does not match this release. ${fix}`);
   }
   await import(join(distDir, "wasm_exec.js"));
   return startGo<T>(bytes, global);

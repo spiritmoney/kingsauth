@@ -109,6 +109,34 @@ describe("init", () => {
     assert.equal(parseEnv(read(dir, ".env")).KINGSAUTH_SECRET, env.KINGSAUTH_SECRET);
   });
 
+  test("KingsChat flags: auth file block, env values, redirect address", async () => {
+    const dir = app({ "package.json": pkg({ next: "15.0.0" }), "src/app/page.js": "" });
+    const r = await run(dir, "init", "--yes", "--base-url", "https://app.example.com",
+      "--kingschat-client-id", "kc-client", "--kingschat-api-key", "kc-key");
+    assert.equal(r.code, 0, r.text);
+    const auth = read(dir, "src/lib/auth.js");
+    assert.match(auth, /kingschat: \{\n\s+clientId: process\.env\.KINGSCHAT_CLIENT_ID,\n\s+apiKey: process\.env\.KINGSCHAT_API_KEY,/);
+    assert.doesNotMatch(auth, /kc-key|kc-client/);
+    const env = parseEnv(read(dir, ".env"));
+    assert.equal(env.KINGSCHAT_CLIENT_ID, "kc-client");
+    assert.equal(env.KINGSCHAT_API_KEY, "kc-key");
+    assert.match(r.text, /https:\/\/app\.example\.com\/api\/auth\/callback\/kingschat/);
+
+    // An existing value is never changed.
+    await run(dir, "init", "--yes", "--kingschat-client-id", "other");
+    assert.equal(parseEnv(read(dir, ".env")).KINGSCHAT_CLIENT_ID, "kc-client");
+
+    // Without the flags, nothing about KingsChat is written.
+    const plain = app({ "package.json": pkg({ next: "15.0.0" }), "src/app/page.js": "" });
+    await run(plain, "init", "--yes");
+    assert.doesNotMatch(read(plain, "src/lib/auth.js"), /kingschat/i);
+    assert.equal(parseEnv(read(plain, ".env")).KINGSCHAT_CLIENT_ID, undefined);
+
+    const bad = await run(app({ "package.json": pkg() }), "init", "--yes", "--kingschat-api-key", "k");
+    assert.equal(bad.code, 2);
+    assert.match(bad.text, /needs --kingschat-client-id/);
+  });
+
   test("SvelteKit, Nuxt and Astro get their own route files", async () => {
     const cases: [Record<string, string>, string, RegExp][] = [
       [{ "@sveltejs/kit": "2" }, "src/routes/api/auth/[...all]/+server.js", /\$lib\/server\/auth/],
@@ -293,6 +321,39 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
     }
   });
 
+  test("checks KingsChat: client ID set, callback address https or localhost", async () => {
+    const db = await freshDatabase();
+    try {
+      const file = (base: string, clientId: string, apiKey = "") =>
+        `import { kingsAuth, memoryAdapter } from ${JSON.stringify(join(root, "src/index.ts"))};
+export const auth = kingsAuth({ baseURL: ${JSON.stringify(base)}, secret: process.env.KINGSAUTH_SECRET,
+  trustedOrigins: [${JSON.stringify(base)}], database: memoryAdapter(),
+  kingschat: { clientId: ${JSON.stringify(clientId)}${apiKey ? `, apiKey: ${JSON.stringify(apiKey)}` : ""} } });\n`;
+      const env = `KINGSAUTH_SECRET=${secret}\nDATABASE_URL=${db.url}\n`;
+      const good = await run(app({ ".env": env, "auth.mjs": file("https://app.example.com", "kc-1") }), "doctor");
+      assert.equal(good.code, 0, good.text);
+      assert.match(good.text, /PASS  kingschat: Client ID is set/);
+      assert.match(good.text, /PASS  kingschat callback: Register https:\/\/app\.example\.com\/api\/auth\/callback\/kingschat/);
+      assert.equal((await run(app({ ".env": env, "auth.mjs": file("http://localhost:3000", "kc-1") }), "doctor")).code, 0);
+
+      const http = await run(app({ ".env": env, "auth.mjs": file("http://app.example.com", "kc-1") }), "doctor");
+      assert.equal(http.code, 1);
+      assert.match(http.text, /FAIL  kingschat callback: .*not https/);
+
+      // An API key in a client bundle is caught.
+      const leak = await run(app({ ".env": env, "auth.mjs": file("https://app.example.com", "kc-1", "kc-api-key-0123456789"),
+        "dist/assets/app.js": "k='kc-api-key-0123456789'" }), "doctor");
+      assert.equal(leak.code, 1);
+      assert.match(leak.text, /FAIL  client bundles: the KingsChat API key can reach browsers/);
+
+      // Nothing about KingsChat is reported when it is off.
+      const off = await run(app({ ".env": env, "auth.mjs": authFile(["http://localhost:3000"]) }), "doctor");
+      assert.doesNotMatch(off.text, /kingschat/i);
+    } finally {
+      await db.drop();
+    }
+  });
+
   test("reports unapplied migrations", async () => {
     const db = await freshDatabase(false);
     try {
@@ -313,7 +374,7 @@ describe("generate", { skip: skipWithoutPostgres }, () => {
     try {
       writeFileSync(join(dir, "schema.prisma"), `datasource db {\n  provider = "postgresql"\n}\n\n${generateSchema("prisma")}`);
       writeFileSync(join(dir, "prisma.config.ts"), `export default { schema: "schema.prisma", datasource: { url: ${JSON.stringify(db.url)} } };\n`);
-      const diff = execFileSync(join(root, "node_modules/.bin/prisma"), ["migrate", "diff", "--from-config-datasource", "--to-schema", "schema.prisma", "--script"], { cwd: dir, encoding: "utf8" });
+      const diff = execFileSync(join(root, "../../node_modules/.bin/prisma"), ["migrate", "diff", "--from-config-datasource", "--to-schema", "schema.prisma", "--script"], { cwd: dir, encoding: "utf8" });
       assert.equal(diff.replace(/^--.*$/gm, "").trim(), "", `Prisma wants changes:\n${diff}`);
 
       // TypeORM: load the generated EntitySchema and ask what it would change.

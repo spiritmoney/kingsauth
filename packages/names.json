@@ -1,0 +1,5 @@
+{
+  "_": "The one place package names live. Edit here, then run `node scripts/apply-names.mjs`. These are placeholders until the npm names are chosen.",
+  "core": "kingsauth",
+  "enterprise": "@kingsauth/enterprise"
+}

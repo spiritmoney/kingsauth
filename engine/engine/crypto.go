@@ -2,12 +2,16 @@ package engine
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -83,4 +87,55 @@ func (e *Engine) newID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// sealKey is the AES-256 key for values stored encrypted, derived from the
+// app secret so it needs no separate setup.
+func (e *Engine) sealKey() []byte {
+	m := hmac.New(sha256.New, []byte(e.cfg.Secret))
+	m.Write([]byte("kingsauth:seal:v1"))
+	return m.Sum(nil)
+}
+
+// seal encrypts a value with AES-256-GCM. context binds the ciphertext to
+// where it belongs (the provider, the account, the field), so a copy moved
+// to another row does not open.
+func (e *Engine) seal(plain, bind string) (string, error) {
+	gcm, err := e.sealCipher()
+	if err != nil {
+		return "", err
+	}
+	nonce, err := e.host.RandomBytes(gcm.NonceSize())
+	if err != nil {
+		return "", err
+	}
+	return "v1." + base64.RawURLEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plain), []byte(bind))), nil
+}
+
+func (e *Engine) open(sealed, bind string) (string, error) {
+	raw, ok := strings.CutPrefix(sealed, "v1.")
+	if !ok {
+		return "", errors.New("unknown sealed value format")
+	}
+	b, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := e.sealCipher()
+	if err != nil {
+		return "", err
+	}
+	if len(b) < gcm.NonceSize() {
+		return "", errors.New("sealed value is too short")
+	}
+	plain, err := gcm.Open(nil, b[:gcm.NonceSize()], b[gcm.NonceSize():], []byte(bind))
+	return string(plain), err
+}
+
+func (e *Engine) sealCipher() (cipher.AEAD, error) {
+	block, err := aes.NewCipher(e.sealKey())
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
 }

@@ -139,6 +139,9 @@ func (e *Engine) routeURL(route string, query url.Values) string {
 // sendMail hands a message to the developer's mailer. A failure is logged
 // and never changes the response, so it cannot reveal who has an account.
 func (e *Engine) sendMail(ctx context.Context, msg hostapi.Message) {
+	if msg.To == "" { // a person who signed in with KingsChat may have no email
+		return
+	}
 	m := e.host.Mail()
 	if m == nil {
 		e.host.Log("error", "no mailer is configured", map[string]any{"kind": msg.Kind})

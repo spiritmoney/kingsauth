@@ -15,6 +15,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"syscall/js"
 
 	"github.com/kingsauth/kingsauth/engine/engine"
@@ -113,6 +114,26 @@ func create(_ js.Value, args []js.Value) any {
 					return nil, err
 				}
 				b, err := json.Marshal(rep)
+				return string(b), err
+			})
+		}),
+		// kingschatAccessToken(userId) -> Promise<{token} | {error:{code,message}}>
+		"kingschatAccessToken": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			userID := a[0].String()
+			return jsbridge.NewPromise(func() (any, error) {
+				tok, err := e.KingsChatAccessToken(context.Background(), userID)
+				var out any = map[string]any{"token": tok}
+				if err != nil {
+					code, msg := "kingschat_unavailable", err.Error()
+					var ke *engine.KingsChatError
+					if errors.As(err, &ke) {
+						code, msg = ke.Code, ke.Message
+					} else if errors.Is(err, engine.ErrNoKingsChatAccount) {
+						code = "kingschat_no_account"
+					}
+					out = map[string]any{"error": map[string]any{"code": code, "message": msg}}
+				}
+				b, err := json.Marshal(out)
 				return string(b), err
 			})
 		}),

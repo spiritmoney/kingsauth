@@ -81,15 +81,21 @@ Added in Phase 2.
 
 ## Sign-in with KingsChat
 
-The design must meet these rules before it ships.
+Built. KingsChat does not use PKCE or a client secret, so the checks below stand in for them.
 
-| Threat | Rule |
-| --- | --- |
-| Forged callback | Use a `state` value tied to the browser and PKCE for every sign-in |
-| Token swapped from another app | Check the token's audience is this app before trusting it |
-| Taking over an account through email | Treat the KingsChat email as unverified unless KingsChat marks it verified; never link to an existing account until its owner confirms |
-| KingsChat being down | Show a clear error; never fall back to a weaker check |
-| Leaked KingsChat secrets | Keep them only on the developer's server; `doctor` warns if they appear in front-end bundles |
+| Threat | How KingsAuth handles it | Status |
+| --- | --- | --- |
+| Forged or replayed callback | The `origin` value is random, kept only as a keyed hash, single use and valid for 10 minutes. It must match a cookie set in the same browser (`SameSite=None; Secure; HttpOnly`, limited to the callback path), so a callback for someone else's sign-in starts nothing | Built and tested |
+| Cross-site form post | KingsChat's page posts to the callback from another site, so this one route skips the `Origin` header check. The cookie and the single-use value take its place; every other route still checks `Origin` | Built and tested |
+| Token swapped from another app | The signed token must name this app's client ID (`acid`), the issuer `kingschat` and an expiry in the future (in milliseconds). `aud` is ignored, as KingsChat uses it for permissions | Built and tested |
+| Forged token | RS256 only, checked by the host against KingsChat's published keys. Keys are cached 24 hours and fetched again once for an unknown key id. Tokens signed with any other algorithm or key are refused | Built and tested |
+| Taking over an account through email | A person is found by their KingsChat id (`sub`), never by email. An email is saved only when KingsChat marks it verified and no one else has it; a taken address ends with `account_exists` and nothing is joined | Built and tested |
+| Leaked KingsChat tokens | Access and refresh tokens are encrypted in the database (AES-256-GCM, bound to the person and the token kind). They are never sent to the browser or logged. Only server code reads the access token, through `auth.kingschat.getAccessToken` | Built and tested |
+| Leaked API key | The key stays on the developer's server; `doctor` warns if it appears in front-end bundles | Built and tested |
+| KingsChat being down | The person sees a clear error (`kingschat_unavailable`); nothing falls back to a weaker check. If only the profile is refused, sign-in works without it | Built and tested |
+| Abandoned sign-ins piling up | Unfinished sign-ins are rows with an expiry; the hourly maintenance run deletes expired ones | Built and tested |
+| The portal's redirect test | It posts with no cookies and gets `kingschat_redirect_test`; nothing is created | Built and tested |
+| Not tested against the real service | The tests use a fake KingsChat that follows the published endpoints. A run against KingsChat itself, with real credentials, is still to do | Open |
 
 ## Permissions
 
@@ -180,7 +186,7 @@ Added in Phase 3. Smart accounts are Safe accounts owned by the split key and ru
 
 | Threat | How KingsAuth handles it | Status |
 | --- | --- | --- |
-| Engine swapped after install | The loader checks the file's SHA-256 against the value shipped with the release and refuses to start on a mismatch | Built and tested |
+| Engine swapped after install | The loader checks the file's SHA-256 against the value shipped with the release and refuses to start on a mismatch. This covers `engine.wasm`, `wallet.wasm` and the enterprise engine in its own add-on package (each package carries its own checksum) | Built and tested |
 | Compromised release | Signed releases with npm provenance | Phase 5 |
 | Engine reaching outside its box | WebAssembly has no I/O of its own; it can only call the host functions | By design |
 
