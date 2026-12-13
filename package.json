@@ -5,7 +5,9 @@
     "packages/kingsauth",
     "packages/kingsauth-enterprise",
     "apps/dashboard",
-    "apps/docs"
+    "apps/docs",
+    "apps/next/docs",
+    "apps/next/dashboard"
   ],
   "engines": {
     "node": ">=22.6"
