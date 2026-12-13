@@ -1,0 +1,58 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KingsAuth</title>
+<style>
+  html, body { margin:0; height:100%; }
+  body { background:var(--bg); color:var(--fg); font-family:var(--font-sans); overflow:hidden; }
+  .cover { position:relative; height:288px; overflow:hidden; }
+  .art { position:absolute; top:0; left:480px; width:480px; height:288px; overflow:hidden; }
+  .art svg { display:block; width:480px; height:288px; }
+  .fg { fill:var(--fg); }
+  .ln { fill:var(--line); }
+  .mu { fill:var(--muted); }
+  .bg { fill:var(--bg); }
+  rect { rx:var(--radius-none); }
+  .words { position:absolute; left:var(--space-14); bottom:var(--space-12); max-width:440px; }
+  .name { margin:0; font-family:var(--font-mono); font-size:76px; line-height:.95; font-weight:500; letter-spacing:-.02em; color:var(--fg); }
+  .tag { margin:var(--space-3) 0 0 2px; font-size:14px; line-height:20px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+  blocks      fg 52x276 slab bled off the top (the mark's stem: two blocks merged) · line 136x192 · muted 136x136 bled off the right · ground bg cut out of both
+  arrangement a flush modular grid on the mark's own pitch: 24px tiles, space-1 (4px) gaps, bottoms on one line
+  pattern     tiles cut by the radius tokens, some merged two-wide, from "six large blocks, two per stroke": single tiles step up and right like the mark's arms
+  scales      tile 24 (space-6), gap 4 (space-1), pitch 28 (space-7); corners radius-none everywhere; no rules, no shadows
+-->
+<rect class="fg" x="16" y="-16" width="52" height="276"/>
+<rect class="ln" x="184" y="68" width="136" height="192"/>
+<rect class="mu" x="352" y="124" width="136" height="136"/>
+<rect class="fg" x="72" y="236" width="24" height="24"/>
+<rect class="fg" x="100" y="208" width="24" height="24"/>
+<rect class="fg" x="128" y="180" width="24" height="24"/>
+<rect class="fg" x="156" y="152" width="24" height="24"/>
+<rect class="fg" x="100" y="236" width="52" height="24"/>
+<rect class="bg" x="212" y="96" width="24" height="24"/>
+<rect class="bg" x="240" y="124" width="24" height="24"/>
+<rect class="bg" x="268" y="152" width="24" height="24"/>
+<rect class="bg" x="212" y="208" width="52" height="24"/>
+<rect class="fg" x="352" y="68" width="24" height="24"/>
+<rect class="fg" x="380" y="40" width="24" height="24"/>
+<rect class="fg" x="408" y="12" width="52" height="24"/>
+<rect class="bg" x="380" y="180" width="24" height="24"/>
+<rect class="bg" x="408" y="208" width="24" height="24"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="name">KingsAuth</h1>
+<p class="tag">Authentication for the kingdom.</p>
+</div>
+</div>
+</body>
+</html>
