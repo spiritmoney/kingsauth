@@ -26,9 +26,40 @@ Many items are the same point seen on several pages (for example "key", "sealed"
 | Installation | "A server." and "WebAssembly" and a bare Postgres requirement | Says static sites cannot use it, no compiler is needed, what Postgres is and where to get one. `doctor` is placed after the Quickstart. |
 | Glossary | No entries for hash, kill switch, seed phrase, route | Added. |
 
-## Not yet done
+## Round two
 
-The round fixed the wording both readers flagged most often and the points that blocked a first step. These remain in the raw reports and are the next pass: the per-page rewrites for the framework pages (`nextjs.md` and the others), the deeper explanations in `security-model.md` and `wallets-explained.md`, a five-line first example of `auth.ts` on the landing page, and an "(Enterprise add-on)" tag on the two landing cards that need the add-on. They are wording work only; no behaviour changes.
+After the first round and a second pass over the framework pages, `security-model.md`, `wallets-explained.md`, the Quickstart, the glossary and the landing page, the same two kinds of reader read the changed pages again, cold.
+
+| Reader | Round one | Round two |
+|---|---|---|
+| Developer new to authentication | 160 items | 145 items |
+| Non-technical founder | 171 items | 90 items |
+
+What changed in round two:
+
+| Where | Before | After |
+|---|---|---|
+| Next.js page | Pointed at a folder in our repository; no sign-in form; bundling and runtime unexplained | Repository references removed; a working sign-in form in a client component; `next.config.ts` shown whole; each setting says why |
+| Security model | "keyed hash", "public half", "forged requests" undefined | Defines hash and keyed hash first; plain wording for each row; a short "what can still go wrong" section |
+| Wallets explained | Code first; "prf", "tokens", "contract" unexplained | Plain intro, seed phrase defined, example of a rule, a clear statement about lost backups |
+| Quickstart and Basic usage | `curl` forgot the cookie; `post(...)` helper undefined on five pages | `-c`/`-b cookies.txt` shown; the helper is defined once and linked from each page |
+| Installation | "a Postgres database" with no way to get one | A short "Get a Postgres database" section with a command and a sample address |
+| Going live | Serverless, migrations and `trustedOrigins` unexplained | Each explained; how to schedule the cleanup job on a host such as Vercel |
+| Plans | "operation handed to the network", "next invoice" | Plain wording; says what stops and what keeps working at the limit; the enterprise add-on is mentioned with "price not set yet" |
+| Privacy | Grace period and step-up unexplained | Explained; says copies you keep elsewhere are yours to handle |
+| Glossary | Duplicates, not in order, missing terms | Rewritten in A to Z order, duplicates gone, Postgres, blockchain, network fee, token, serverless, migrations and more added |
+| Introduction | No word for non-developers | "If you are not a developer" section; the two questions spelled out |
+| Wording | test network, testnet, practice network all used | "Practice network" in prose |
+
+## Still open
+
+The counts did not fall to zero. Most of what remains is of three kinds, listed so the next pass can start from them:
+
+1. Depth requests on developer pages that a founder reader cannot act on anyway (`kingschat.md`, `saml.md`, `security-watch.md`): the pages are written for the developer, and a "for the person deciding" box at the top of each is the planned fix.
+2. Worked examples the developer reader asked for: a real Google example for OAuth, a QR-code snippet for two-step verification, an HTML form for the Quickstart, and a "Test it" step for more pages.
+3. Words that still change name across pages (callback address, redirect address and `callbackURL`; scrambled, hashed and hash).
+
+Both rounds are wording work only; no behaviour changed.
 
 ## Measured results
 

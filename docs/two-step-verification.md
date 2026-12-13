@@ -16,6 +16,8 @@ A working app with at least one sign-in method ([Quickstart](setup.md)).
 
 ## Steps
 
+The code on this page uses a small `post` helper that sends JSON. It is [shown on the Basic usage page](basic-usage.md#a-small-helper-used-on-these-pages).
+
 1. Turn it on in your auth file.
 
    ```js
@@ -48,7 +50,7 @@ Turn it on for your own account, sign out and sign in. The first step answers `t
 
 Codes follow the standard every authenticator app uses: six digits, a new one every 30 seconds. KingsAuth never accepts the same code twice. After the first step, the person has 5 minutes and 5 tries. KingsAuth emails the person whenever two-step verification is turned on or off.
 
-If you change `secret`, saved authenticator secrets can no longer be read. People then use a backup code or a passkey and set up the app again.
+If you ever change `KINGSAUTH_SECRET`, everyone's saved two-step setup stops working. Keep it backed up, and do not change it once people have set up two-step verification. People then use a backup code or a passkey and set up the app again.
 
 ## Next steps
 

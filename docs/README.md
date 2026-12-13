@@ -41,9 +41,13 @@ KingsAuth ships no screens. You design every page, and KingsAuth does the hard w
 
 KingsAuth gives your server a new set of web addresses that start with `/api/auth`. Your sign-in screens send their requests there. KingsAuth checks the request, talks to your database and answers. Your own server code asks KingsAuth who is signed in and what they may do.
 
+## If you are not a developer
+
+You do not need to write code. Your developer sets KingsAuth up, and every page in the docs has a Markdown copy you can send them. The [Plans](plans.md) page says what it costs, and the [Going live checklist](going-live.md) is the list to hand to your developer.
+
 ## Two questions
 
-Authentication asks who someone is. Authorization asks what they may do. KingsAuth answers both. If you are new to this, start with email and password and add the rest later.
+Authentication asks who someone is ("Who are you?"). Authorization asks what they may do ("What may you do?"). KingsAuth answers both. If you are new to this, start with email and password and add the rest later.
 
 ## Start here
 

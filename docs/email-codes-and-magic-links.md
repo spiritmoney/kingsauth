@@ -17,6 +17,8 @@ You need a working app ([Quickstart](setup.md)) and a **mailer**, the code that 
 
 ## Steps
 
+The code on this page uses a small `post` helper that sends JSON. It is [shown on the Basic usage page](basic-usage.md#a-small-helper-used-on-these-pages).
+
 1. Turn on what you want, with a mailer.
 
    ```js

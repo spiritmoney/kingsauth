@@ -1,6 +1,6 @@
 # Next.js
 
-Use KingsAuth in a Next.js app with the App Router. You need one file that makes `auth`, and one route file that hands every request under `/api/auth` to it.
+Use KingsAuth in a Next.js app that uses the App Router (the `app` folder). You need two small files: one that sets up KingsAuth, and one route that passes requests to it. Apps that still use the older Pages Router (the `pages` folder) can use the [Node](node.md) page's handler in an API route.
 
 ```sh
 npx kingsauth init --yes --framework next
@@ -8,9 +8,7 @@ npx kingsauth init --yes --framework next
 
 ## What you'll build
 
-A Next.js app with KingsAuth mounted at `/api/auth`, a page that shows who is signed in, and settings that work on Vercel.
-
-A complete app that does all of this is in the repository: `apps/next/web`. It holds KingsAuth's own landing page, docs and developer dashboard as one Next.js app, and the dashboard signs its people in with KingsAuth itself. Read `apps/next/web/lib/auth.ts` and `apps/next/web/app/api/auth/[...all]/route.ts` first; together they are short.
+A Next.js app with KingsAuth answering at `/api/auth`, a page that shows who is signed in, a small sign-in form, and settings that work on Vercel.
 
 ## Before you start
 
@@ -27,7 +25,7 @@ This writes `lib/auth.js` (or `.ts`) and `app/api/auth/[...all]/route.js` for yo
 
 ## 2. The route file
 
-Every request under `/api/auth` goes to `auth.handler`, which takes a web `Request` and returns a `Response`. Next.js route handlers already speak that, so nothing needs wrapping. Use the Node.js runtime: KingsAuth hashes passwords on the host and talks to Postgres.
+Every request under `/api/auth` goes to `auth.handler`, which takes a web `Request` and returns a `Response`. Next.js route handlers already speak that, so nothing needs wrapping. Next.js can run your code in two environments. KingsAuth needs the standard Node.js one, because it checks passwords there and talks to Postgres, so the file asks for it by name with `runtime`.
 
 ```ts
 // app/api/auth/[...all]/route.ts
@@ -60,9 +58,7 @@ export const auth = kingsAuth({
 });
 ```
 
-Keep the pool small: each serverless function instance opens its own. Set `KINGSAUTH_URL` to the address people visit, because it is the only origin allowed to post to your routes.
-
-The dashboard builds `auth` the first time a request needs it, rather than when the file is loaded. That way `next build` needs no database, which is handy when the build runs on a machine that cannot reach it.
+A pool is a set of open database connections. On Vercel many copies of your app run at once and each opens its own pool, so keep each pool to a few connections. Set `KINGSAUTH_URL` to the address people visit, because it is the only origin allowed to post to your routes.
 
 ## 4. Who is signed in
 
@@ -78,25 +74,71 @@ export default async function Page() {
 }
 ```
 
-A page that reads the session is rendered for each request. Next.js does that by itself once you call `headers()`.
+Because this page depends on who is asking, Next.js builds it fresh for each visit instead of saving a copy. You do not need to do anything for that.
 
-## 5. Before you deploy to Vercel
+## 5. A sign-in form
 
-- **Keep `kingsauth` out of the bundle.** The package loads its WebAssembly engine from its own folder, so list it in `next.config.ts`: `serverExternalPackages: ["kingsauth", "pg"]`.
-- **Check the engine is in the function.** Next.js finds `engine.wasm` by following the package's files. After a build, `.next/server/app/api/auth/[...all]/route.js.nft.json` should list `kingsauth/dist/engine.wasm`. If it does not, add it with `outputFileTracingIncludes`.
-- **Leave out what you do not use.** `wallet.wasm` is 8 MB and only needed when you turn on `wallets`. A sign-in only app does not need it in its function.
+KingsAuth ships no screens, so you make your own. A form needs to run in the browser, so it goes in a client component (a file that starts with `"use client"`):
+
+```tsx
+// app/sign-in/form.tsx
+"use client";
+import { useState } from "react";
+
+export function SignInForm() {
+  const [error, setError] = useState("");
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const res = await fetch("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: data.get("email"), password: data.get("password") }),
+    });
+    if (res.ok) location.assign("/");
+    else setError((await res.json()).error?.message ?? "Could not sign in.");
+  }
+  return (
+    <form onSubmit={submit}>
+      <input name="email" type="email" autoComplete="email" required />
+      <input name="password" type="password" autoComplete="current-password" required />
+      <button type="submit">Sign in</button>
+      {error ? <p role="alert">{error}</p> : null}
+    </form>
+  );
+}
+```
+
+The browser sends the session cookie back on its own, so the page in step 4 now shows the person's name.
+
+## 6. Before you deploy to Vercel
+
+- **Tell Next.js not to bundle `kingsauth`.** Bundling is when Next.js packs your code and its packages into fewer files. KingsAuth must stay a separate package, because it loads its engine file from its own folder. Put this in `next.config.ts`, and keep it for local development too:
+
+  ```ts
+  import type { NextConfig } from "next";
+
+  const config: NextConfig = {
+    serverExternalPackages: ["kingsauth", "pg"],
+  };
+  export default config;
+  ```
+- **If the deployed app says it cannot find `engine.wasm`,** add this setting to the same config. It tells Next.js to ship that file with your route:
+
+  ```ts
+  outputFileTracingIncludes: { "/api/auth/[...all]": ["./node_modules/kingsauth/dist/engine.wasm"] },
+  ```
+- **Wallets cost nothing if unused.** The wallet engine file is large, but it is loaded only when you turn on `wallets`, so a sign-in app has nothing to do here.
 - **Run the migrations once.** `npx kingsauth migrate` with your production `DATABASE_URL`, from your own machine or a deploy step.
 - **Set the three values.** `DATABASE_URL`, `KINGSAUTH_SECRET` (`npx kingsauth secret` makes one) and `KINGSAUTH_URL`.
 
-The example app lives inside this repository, where `kingsauth` is a linked workspace package rather than an installed one. Its `next.config.ts` has one extra step for that case, with a comment saying why. An app that installs `kingsauth` from npm does not need it.
-
 ## Test it
 
-Start your app and open `/api/auth/ok`. It answers with a small JSON note that KingsAuth is running. Then sign up with the `curl` command in the [Quickstart](setup.md#5-test-it-sign-up-and-sign-in).
+Start your app and open `/api/auth/ok`. It answers with a small JSON note that KingsAuth is running. Then sign up with the `curl` command in the [Quickstart](setup.md#5-test-it-sign-up-and-sign-in), and sign in with the form above.
 
 ## Behind the scenes
 
-Next.js route handlers already take a web `Request` and return a `Response`, which is exactly what `auth.handler` does. Nothing needs wrapping. The `nodejs` runtime is needed because KingsAuth hashes passwords on the host and talks to Postgres.
+Next.js route handlers already take a web `Request` and return a `Response`, which is exactly what `auth.handler` does. Nothing needs wrapping. The `nodejs` setting is needed because KingsAuth checks passwords and talks to Postgres in the standard Node.js environment.
 
 ## Next steps
 

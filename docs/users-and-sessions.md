@@ -14,7 +14,7 @@ A user can have several ways to sign in: a password, a passkey, a KingsChat acco
 
 ## Sessions
 
-When someone signs in, KingsAuth makes a session and sets a cookie in their browser. The cookie holds a random token. Your database holds only a hash of it. If someone reads your database, they cannot use it to sign in.
+When someone signs in, KingsAuth makes a session and sets a cookie in their browser. The cookie holds a random token. Your database keeps only a scrambled, one-way copy of it, so even someone who steals the database cannot sign in with it. If someone reads your database, they cannot use it to sign in.
 
 | What | Default |
 | --- | --- |
