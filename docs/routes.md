@@ -429,7 +429,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 
@@ -653,6 +653,26 @@ The provider sends the browser back here. Register `{baseURL}{basePath}/callback
 - Success: sets the session cookie and redirects to `callbackURL`.
 - A problem after the person reached the provider: redirects to `errorCallbackURL?error=<code>`, where the code is one of `access_denied` (or another code from the provider), `oauth_token_failed`, `oauth_profile_failed`, `email_missing`, `account_exists`.
 - The sign-in did not start in this browser, has expired (10 minutes), or was already used: `400 state_mismatch`.
+
+## SAML 2.0 sign-in
+
+Needs `saml.providers`. For companies whose people sign in at their own identity provider. `{id}` is the provider's `id`. KingsAuth is the service provider: it asks, and believes only an answer whose assertion is signed by a certificate you wrote in the auth file.
+
+### GET /sign-in/saml/{id}?callbackURL=...&errorCallbackURL=...
+
+Send the browser here, as with OAuth. KingsAuth sets a short-lived state cookie (`SameSite=None; Secure` on https, because the identity provider posts back from its own site) and redirects to the provider's single sign-on address with an `AuthnRequest`. An unknown `{id}` answers `404 not_found`.
+
+### POST /saml/{id}/acs
+
+The identity provider's answer, carried by the person's browser (`SAMLResponse` and `RelayState` in a form). This is the "assertion consumer service" address to give the provider. The usual origin check does not apply here; the signature and the browser-bound state take its place.
+
+- Success: sets the session cookie and redirects to `callbackURL`.
+- A response that is refused redirects to `errorCallbackURL?error=<code>`: `saml_response_invalid`, `saml_unsigned`, `saml_signature_invalid`, `saml_issuer_mismatch`, `saml_audience_mismatch`, `saml_expired`, `saml_replayed`, `saml_rejected`, `saml_domain_not_allowed`, `email_missing`, `account_exists`, `user_banned`. The reason is in the server log.
+- The sign-in did not start in this browser, has expired (10 minutes), or was already used: `400 state_mismatch`.
+
+### GET /saml/{id}/metadata
+
+The service provider metadata as XML: the entity ID, the address above and `WantAssertionsSigned`. Many identity providers can import it from this address.
 
 ## Connected accounts
 

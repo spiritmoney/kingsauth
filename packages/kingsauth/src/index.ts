@@ -47,6 +47,11 @@ export interface KingsAuthConfig {
    */
   oauthProviders?: OAuthProviderConfig[];
   /**
+   * Sign-in through a company's SAML 2.0 identity provider. Only assertions
+   * signed by a certificate listed here are accepted.
+   */
+  saml?: { providers: SAMLProviderConfig[] };
+  /**
    * Passkeys (WebAuthn): sign-in with a fingerprint, face or device PIN.
    * rpId defaults to your baseURL's host; it may be a parent domain so
    * passkeys work across subdomains. Changing it later strands existing
@@ -180,6 +185,21 @@ export interface WalletsConfig {
   projectKey?: string;
   /** The address of the wallet service your project is on. */
   entitlementUrl?: string;
+}
+
+export interface SAMLProviderConfig {
+  id: string;
+  name?: string;
+  entityId: string;
+  ssoUrl: string;
+  certificates: string[];
+  spEntityId?: string;
+  emailAttribute?: string;
+  nameAttribute?: string;
+  domains?: string[];
+  organization?: string;
+  role?: string;
+  clockSkewSeconds?: number;
 }
 
 export interface OAuthProviderConfig {
@@ -414,6 +434,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       },
       rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
       oauthProviders: config.oauthProviders ?? [],
+      saml: config.saml ?? {},
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,

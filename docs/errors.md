@@ -138,6 +138,15 @@ These arrive as `?error=<code>` on your page.
 | `oauth_profile_failed` | OAuth | The provider's user info could not be read, or had no account id. | Check `userInfoURL` and the `profile` field paths. |
 | `email_missing` | OAuth | The provider did not share an email address. | Ask for the email scope, or offer another way to sign in. |
 | `account_exists` | OAuth | An account with this email already exists. KingsAuth does not join accounts by email alone. | Ask the person to sign in the way they did before; they can connect the provider afterwards. |
+| `saml_response_invalid` | SAML | The response was not usable: not XML, more than one assertion, encrypted, or missing a part. | Offer to try again; ask the company's administrator to check the provider's settings. |
+| `saml_unsigned` | SAML | The assertion carries no signature. KingsAuth only accepts signed assertions. | Ask the administrator to sign the assertion (not only the response). |
+| `saml_signature_invalid` | SAML | The signature does not check against the certificate in your auth file, or uses a method we do not accept (RSA with SHA-256 only). | Check `certificates`; the company may have rotated its certificate. |
+| `saml_issuer_mismatch` | SAML | The assertion names another issuer than `entityId`. | Check `entityId`. |
+| `saml_audience_mismatch` | SAML | The assertion is for another app. | The provider's "audience" must be the `spEntityId`, by default the metadata address. |
+| `saml_expired` | SAML | The assertion is outside its time window (a little skew is allowed). | Offer to try again; check the clocks if it repeats. |
+| `saml_replayed` | SAML | This assertion was already used. | Start again. |
+| `saml_rejected` | SAML | The provider said no, or the answer was for another address or another request. | Start again from your own screen. |
+| `saml_domain_not_allowed` | SAML | The email is not in the provider's `domains`. | Tell the person this sign-in is for their company's addresses only. |
 | `account_in_use`, `already_linked`, `provider_already_linked` | Connecting an account | See the table above. | As above. |
 | `user_banned` | OAuth | The account is banned. | Tell the person their account is suspended. |
 | `link_session_changed` | Connecting an account | The browser came back from the provider signed out, or signed in as someone else. | Sign in and start again. |

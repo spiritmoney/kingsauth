@@ -54,6 +54,7 @@ type Config struct {
 	Organizations OrganizationsConfig `json:"organizations"`
 	Permissions   PermissionsConfig   `json:"permissions"`
 	APIKeys       APIKeysConfig       `json:"apiKeys"`
+	SAML          SAMLConfig          `json:"saml"`
 }
 
 type EmailVerificationConfig struct {
@@ -187,6 +188,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if err := e.checkPermissionsConfig(); err != nil {
 		return nil, err
 	}
+	if err := e.checkSAMLConfig(); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -211,7 +215,10 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	route := strings.TrimPrefix(path, e.cfg.BasePath)
 	method := strings.ToUpper(req.Method)
 
-	if method != "GET" && method != "HEAD" && method != "OPTIONS" {
+	// The identity provider posts its answer from its own site; the signed
+	// assertion and the browser-bound state take the place of the origin check.
+	samlACS := method == "POST" && strings.HasPrefix(route, "/saml/") && strings.HasSuffix(route, "/acs")
+	if method != "GET" && method != "HEAD" && method != "OPTIONS" && !samlACS {
 		if !e.originAllowed(header(req, "origin")) {
 			return errorResponse(403, "origin_not_trusted", "This origin is not in trustedOrigins.")
 		}
@@ -259,6 +266,9 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		if r, ok := e.apiKeyRoute(ctx, req, method, route, u.Query()); ok {
 			return r
 		}
+	}
+	if r, ok := e.samlRoute(ctx, req, method, route, u.Query()); ok {
+		return r
 	}
 	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {
 		if p := e.provider(id); p != nil {

@@ -33,7 +33,8 @@ func TestDocsCoverEveryRouteAndErrorCode(t *testing.T) {
 	src := code.String()
 
 	routes := regexp.MustCompile(`method == "(GET|POST)" && route == "(/[a-z/-]+)"`).FindAllStringSubmatch(src, -1)
-	routes = append(routes, []string{"", "GET", "/sign-in/oauth/{id}"}, []string{"", "GET", "/callback/{id}"})
+	routes = append(routes, []string{"", "GET", "/sign-in/oauth/{id}"}, []string{"", "GET", "/callback/{id}"},
+		[]string{"", "GET", "/sign-in/saml/{id}"}, []string{"", "POST", "/saml/{id}/acs"}, []string{"", "GET", "/saml/{id}/metadata"})
 	if len(routes) < 15 {
 		t.Fatalf("found only %d routes; the pattern needs updating", len(routes))
 	}
@@ -46,7 +47,7 @@ func TestDocsCoverEveryRouteAndErrorCode(t *testing.T) {
 
 	codes := regexp.MustCompile(`errorResponse\(\d+, "([a-z_]+)"`).FindAllStringSubmatch(src, -1)
 	// Codes that reach the app as ?error= on a redirect.
-	for _, c := range []string{"oauth_error", "oauth_token_failed", "oauth_profile_failed", "email_missing", "account_exists", "access_denied"} {
+	for _, c := range []string{"oauth_error", "oauth_token_failed", "oauth_profile_failed", "email_missing", "account_exists", "access_denied", "saml_response_invalid", "saml_unsigned", "saml_signature_invalid", "saml_issuer_mismatch", "saml_audience_mismatch", "saml_expired", "saml_replayed", "saml_rejected", "saml_domain_not_allowed"} {
 		codes = append(codes, []string{"", c})
 	}
 	for _, c := range codes {
@@ -79,7 +80,7 @@ func TestDocsCoverPermissions(t *testing.T) {
 			t.Errorf("docs/config.md does not name the built-in role %s", role)
 		}
 	}
-	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}} {
+	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}, SAMLProvider{}} {
 		ty := reflect.TypeOf(v)
 		for i := 0; i < ty.NumField(); i++ {
 			tag := strings.Split(ty.Field(i).Tag.Get("json"), ",")[0]

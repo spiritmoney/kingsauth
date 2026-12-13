@@ -52,6 +52,7 @@ Changing an OAuth provider's client secret (in the provider's console) has a sma
 | `emailOTP.disableSignUp` | `false` | Codes only sign in people who already have an account. |
 | `magicLink.enabled` | `false` | Sign-in with a link sent by email. A link lasts 15 minutes and works once. |
 | `magicLink.disableSignUp` | `false` | Links only sign in people who already have an account. |
+| `saml` | none | Sign-in through a company's SAML 2.0 identity provider. See [SAML](#saml). |
 | `oauthProviders` | `[]` | Sign-in with OAuth 2.0 providers. See [OAuth providers](#oauth-providers). |
 | `passkey.enabled` | `false` | Sign-in with passkeys: a fingerprint, face or device PIN instead of a password. See [Passkeys](#passkeys). |
 | `admin.enabled` | `false` | The admin API. See [Admin](#admin). |
@@ -209,6 +210,41 @@ How accounts are matched:
 - The provider's access token is used once to read the profile and is not stored.
 
 KingsChat sign-in will be added the same way, as configuration, once its endpoints are published for KingsAuth.
+
+## SAML
+
+For a company that signs its people in at its own identity provider. KingsAuth is the service provider.
+
+```js
+saml: {
+  providers: [{
+    id: "acme",
+    entityId: "https://idp.acme.example/entity",
+    ssoUrl: "https://idp.acme.example/sso",
+    certificates: [process.env.ACME_IDP_CERT],
+    domains: ["acme.example"],
+    organization: "acme",
+    role: "member",
+  }],
+},
+```
+
+| `providers[]` option | Default | What it does |
+| --- | --- | --- |
+| `id` | required | Names the provider in routes. Lowercase letters, digits and dashes. |
+| `name` | `id` | Shown by your own screens. |
+| `entityId` | required | The identity provider's name (its Issuer). |
+| `ssoUrl` | required | Its single sign-on address, https. |
+| `certificates` | required | Its signing certificates, PEM or plain base64. Give two while it rotates. Dates are not checked: the certificate is pinned here. RSA only. |
+| `spEntityId` | `{baseURL}{basePath}/saml/{id}/metadata` | Your name at the provider (the audience). |
+| `emailAttribute`, `nameAttribute` | common names | Which attributes hold the email and the name. |
+| `domains` | none | The email domains this provider speaks for. Emails outside them are refused. Only with `domains` is an existing user with the same email joined to the provider on first sign-in. |
+| `organization`, `role` | none, `member` | People who sign in join this organization (by slug) with this role. Needs `organizations`. |
+| `clockSkewSeconds` | `120` | How far clocks may differ, at most 600. |
+
+Give the company the metadata address `{baseURL}{basePath}/saml/{id}/metadata`, or the sign-in address `{baseURL}{basePath}/saml/{id}/acs`.
+
+What KingsAuth checks, in order: the form is bound to the browser that started it and used once; the response holds exactly one assertion, directly inside it, and nothing encrypted; that assertion has its own signature (RSA with SHA-256, exclusive canonicalization, one reference to the assertion itself, unique IDs) that checks against your certificates, never against keys inside the response; then the issuer, the bearer confirmation (address, request, time), the audience and the time window; and last that this assertion was not used before. Everything the person is told comes from inside the signed assertion. Accounts are matched by the provider's name for the person (`NameID`), never by email alone; a transient name is refused.
 
 ## Passkeys
 
