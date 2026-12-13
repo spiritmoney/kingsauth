@@ -21,7 +21,7 @@ after(async () => {
   await app?.stop();
 });
 
-const sizes = { desktop: { width: 1100, height: 900 }, phone: { width: 375, height: 700 } };
+const sizes = { desktop: { width: 1280, height: 900 }, phone: { width: 375, height: 700 } };
 
 for (const [device, viewport] of Object.entries(sizes)) {
   test(`${device}: continue as the demo user, look around, and every page follows the design system in both themes`, { skip }, async () => {

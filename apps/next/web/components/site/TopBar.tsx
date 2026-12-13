@@ -66,7 +66,7 @@ export function TopBar({ groups, version }: { groups: NavGroup[]; version: strin
         <span className="ka-logo-word">kingsauth</span>
       </Link>
 
-      <nav id="site-nav" className="desktop-only" aria-label="Site">
+      <nav id="site-nav" className="bar-wide" aria-label="Site">
         <Link className="navlink" href="/docs" aria-current={docs ? "page" : undefined}>docs</Link>
         <Link className="navlink" href="/#features">features</Link>
         <Link className="navlink" href="/dashboard" aria-current={dash ? "page" : undefined}>dashboard</Link>
@@ -80,7 +80,7 @@ export function TopBar({ groups, version }: { groups: NavGroup[]; version: strin
         {me ? account : <Link className="ka-btn" href="/dashboard">Sign in</Link>}
       </nav>
 
-      <button type="button" className="phone-only ka-btn ka-btn-ghost menu-open" aria-label="Open the menu" aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>menu</button>
+      <button type="button" className="bar-narrow ka-btn ka-btn-ghost menu-open" aria-label="Open the menu" aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>menu</button>
       <Drawer open={menu} onClose={() => setMenu(false)} title="Menu" header={<Link className="ka-logo" href="/" aria-label="kingsauth, home" onClick={() => setMenu(false)}><Mark width={18} /><span className="drawer-word">kingsauth</span></Link>}>
         <Link className="ka-btn ka-btn-ghost drawer-link" href="/docs" onClick={() => setMenu(false)}>docs</Link>
         <Link className="ka-btn ka-btn-ghost drawer-link" href="/#features" onClick={() => setMenu(false)}>features</Link>
