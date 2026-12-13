@@ -47,3 +47,5 @@ header.ka-topbar { position: sticky; top: 0; z-index: 10; gap: var(--space-6); }
 /* The not-found page. */
 .notfound { padding: var(--space-12) var(--space-6); max-width: 40rem; margin: 0 auto; }
 .notfound h1 { font: var(--text-heading); margin: 0 0 var(--space-4); }
+.ka-topbar a.ka-btn { color: var(--on-fg); }
+.ka-topbar a.ka-btn:hover { color: var(--on-fg); }

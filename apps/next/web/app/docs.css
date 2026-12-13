@@ -8,7 +8,7 @@
 .docs .toc a[aria-current="true"] { color: var(--fg); border-left-color: var(--fg); }
 .docs .docs-main { min-width: 0; }
 .docs .page-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0 var(--space-6); }
-.docs .page-tools .ka-btn { min-height: var(--control-height); font-size: 12px; }
+.docs .page-tools .ka-btn { min-height: var(--control-height); font-size: 12px; padding: 0 var(--space-3); }
 .docs .menu-wrap { position: relative; }
 .docs .menu { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; min-width: 12rem; margin: 0; padding: var(--space-1); list-style: none; background: var(--surface); border: var(--hairline) solid var(--fg); }
 .docs .menu a { display: flex; align-items: center; min-height: var(--control-height); padding: 0 var(--space-3); text-decoration: none; font: var(--text-button); }

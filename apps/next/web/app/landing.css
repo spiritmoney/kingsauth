@@ -81,3 +81,5 @@
   .foot-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .landing .actions .ka-btn { width: 100%; }
 }
+.marquees > div, .split > *, .feature-grid > *, .four > *, .sec-grid > *, .plans > * { min-width: 0; }
+.marquees { max-width: 100%; }

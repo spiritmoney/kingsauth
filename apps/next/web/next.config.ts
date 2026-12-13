@@ -31,8 +31,10 @@ function oldDocsRedirects() {
     const folder = posix.dirname(src);
     const stem = basename(src) === "README.md" ? (folder === "." ? "" : folder) : src.replace(/\.md$/, "");
     const page = stem ? `/docs/${stem}` : "/docs";
-    if (stem) for (const from of [`/${stem}`, `/${stem}.html`, `/${stem}/index.html`]) out.push({ source: from, destination: page, permanent: true });
-    else out.push({ source: "/index.html", destination: "/docs", permanent: true });
+    // The app's own addresses win: /dashboard is the dashboard, not the docs page of that name.
+    const taken = /^(dashboard|api)(\/|$)/.test(stem);
+    if (stem && !taken) for (const from of [`/${stem}`, `/${stem}.html`, `/${stem}/index.html`]) out.push({ source: from, destination: page, permanent: true });
+    else if (!stem) out.push({ source: "/index.html", destination: "/docs", permanent: true });
     out.push({ source: `/${src}`, destination: `/docs/${src}`, permanent: true });
   }
   return out;
@@ -53,7 +55,7 @@ const config: NextConfig = {
   // The engine files the sign-in route reads at run time. The wallet module
   // (wallet.wasm, 8 MB) is not used here, so it is left out.
   outputFileTracingIncludes: Object.fromEntries(
-    ["/api/auth/[...all]", "/dashboard", "/dashboard/projects/[id]", "/dashboard/accept-invitation", "/dashboard/api/[[...path]]"].map((route) => [route, engineFiles]),
+    ["/api/auth/[...all]", "/dashboard", "/dashboard/projects/[id]/[[...tab]]", "/dashboard/accept-invitation", "/dashboard/api/[[...path]]"].map((route) => [route, engineFiles]),
   ),
   outputFileTracingExcludes: {
     "*": ["../../../packages/kingsauth/dist/wallet.wasm", "../../../packages/kingsauth-enterprise/**", "../../../engine/**", "**/*.map"],
