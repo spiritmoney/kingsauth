@@ -106,29 +106,38 @@ test("the design system is copied in from design-system/ and nothing else is the
   }
 });
 
-test("the landing page says what KingsAuth is, with the design system's pieces", async () => {
+test("the landing page says what KingsAuth is, in the order the owner asked for", async () => {
   const home = await text("/");
   assert.match(home, /<html lang="en" data-theme="dark"/);
+  assert.match(home, /KingsAuth MVP is here\./);
   assert.match(home, /Authentication for the kingdom\./);
-  assert.match(home, /framework-agnostic authentication and authorization framework, built first for Loveworld Kingdom developers and then for everyone/);
-  assert.match(home, /npx kingsauth init --yes/);
-  assert.equal((home.match(/class="ka-cell"/g) ?? []).length, 6);
-  assert.match(home, /\$29 a month per project/);
+  assert.match(home, /Add sign-in, user accounts, teams and wallets to your app in minutes\. Built first for Loveworld Kingdom developers, open to everyone\./);
+  assert.match(home, /npx kingsauth init/);
+  const order = ["Authentication for the kingdom.", "Everything sign-in needs", "One file. Any framework.", "Works with what you already use", "with no seed phrase to lose", "A hosted dashboard", "Security, in plain words", ">Plans<", "Questions people ask", "Add sign-in and wallets to your app today"];
+  let at = 0;
+  for (const h of order) { const i = home.indexOf(h, at); assert.ok(i >= at, `${h} comes in order`); at = i; }
+  assert.equal((home.match(/class="feature"/g) ?? []).length, 9, "nine feature cards");
+  assert.equal((home.match(/<details>/g) ?? []).length, 8, "eight questions");
+  assert.match(home, /\$29/);
   assert.match(home, /Payments not live yet/);
-  for (const link of ['href="/docs"', 'href="/dashboard"', 'href="/llms.txt"', "https://github.com/spiritmoney/kingsauth"]) assert.ok(home.includes(link), link);
-  assert.doesNotMatch(home, /—/, "no em dashes");
-  assert.match(home, /kingsauth<\/span>/, "the lowercase wordmark");
+  for (const link of ['href="/docs/setup"', 'href="/dashboard"', 'href="/llms.txt"', "https://github.com/spiritmoney/kingsauth"]) assert.ok(home.includes(link), link);
+  assert.doesNotMatch(home, /\u2014/, "no em dashes");
+  assert.doesNotMatch(home, /better.?auth/i, "no other product is named");
 });
 
 test("every link, script and style on the site answers, every anchor is on its page, and a broken one is caught", async () => {
   const good = await checkSite(app.baseURL);
   assert.deepEqual(good.problems, []);
-  assert.ok(good.checked > 500 && good.pages >= 26);
+  assert.ok(good.checked > 500 && good.pages >= 60);
   const bad = await checkSite(app.baseURL, [{ path: "/docs/setup", html: '<a href="/nowhere">x</a><a href="/docs/config#no-such-section">y</a>' }]);
   assert.ok(bad.problems.some((p) => /nowhere.*404/.test(p)));
   assert.ok(bad.problems.some((p) => /no-such-section/.test(p)));
 });
 
-test("no writing-rule slips reach the site: no em dashes in the pages", () => {
-  for (const s of sources) assert.ok(!readFileSync(join(docs, s), "utf8").includes("—"), `${s} has an em dash`);
+test("no writing-rule slips reach the site: no em dashes, no other product named, in the pages", () => {
+  for (const s of sources) {
+    const t = readFileSync(join(docs, s), "utf8");
+    assert.ok(!t.includes("\u2014"), `${s} has an em dash`);
+    if (s !== "release/site-plan.md" && s !== "release/docs-review.md") assert.doesNotMatch(t, /better.?auth/i, `${s} names another product`);
+  }
 });

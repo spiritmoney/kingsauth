@@ -17,7 +17,7 @@ function trace(route: string) {
   return { files, bytes };
 }
 
-for (const route of ["api/auth/[...all]", "dashboard/api/[[...path]]", "dashboard/page", "dashboard/projects/[id]/page", "dashboard/accept-invitation/page"]) {
+for (const route of ["api/auth/[...all]", "dashboard/api/[[...path]]", "dashboard/page", "dashboard/projects/[id]/[[...tab]]/page", "dashboard/accept-invitation/page"]) {
   test(`${route}: the engine is in the function, the wallet module is not, and it stays small`, () => {
     const { files, bytes } = trace(route);
     const names = files.map((f) => f.split("/").slice(-2).join("/"));

@@ -55,6 +55,7 @@ function Projects() {
           <Checklist projectId={null} />
         </>
       ) : null}
+      <p className="ka-label">{projects ? (projects.length === 1 ? "1 project" : `${projects.length} projects`) : "Projects"}</p>
       {projects?.length ? (
         <Table
           label="Your projects"

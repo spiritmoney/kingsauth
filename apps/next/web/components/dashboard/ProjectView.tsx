@@ -398,14 +398,14 @@ function Settings() {
   return (
     <>
       <section className="panel" aria-labelledby="settings-h">
-        <h2 id="settings-h">Project name</h2>
+        <h2 id="settings-h">Rename the project</h2>
         <form className="inline" onSubmit={rename}>
           <Field label="Project name">{(f) => <Input {...f} type="text" name="name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} required autoComplete="off" />}</Field>
           <Button type="submit" disabled={!can.write}>Rename</Button>
         </form>
         <ErrorBox id="settings-error" message={error} />
       </section>
-      <section className="panel danger-zone" aria-labelledby="kill-h">
+      <section className="panel danger-zone" data-status="danger" aria-labelledby="kill-h">
         <h2 id="kill-h">Danger zone</h2>
         <div className="danger-row">
           <div>

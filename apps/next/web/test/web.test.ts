@@ -4,6 +4,7 @@
 // path from the landing page to the docs and to the dashboard's sign-in.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { signOut } from "./journey.ts";
 import { launchBrowser, startDashboard, type Running } from "./helpers.ts";
 // @ts-ignore plain JavaScript shared with the other apps
 import { bothThemes, designRules, keyboardPath } from "../../../../scripts/design-rules.mjs";
@@ -32,15 +33,23 @@ for (const [device, viewport] of Object.entries(sizes)) {
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(app.baseURL + "/");
     await page.getByRole("heading", { level: 1, name: "Authentication for the kingdom." }).waitFor();
+    await page.waitForLoadState("networkidle");
     await designRules(page, `the landing page on a ${device}`);
     await keyboardPath(page);
     await bothThemes(page, `the landing page on a ${device}`);
-    assert.equal(await page.locator(".ka-cell").count(), 6);
-    assert.equal(await page.getByRole("link", { name: "Read the docs" }).getAttribute("href"), "/docs");
-    assert.equal(await page.getByRole("link", { name: "Open the dashboard" }).getAttribute("href"), "/dashboard");
-    assert.equal(await page.locator("button.ka-btn:not([hidden]):not(.copy)").count(), 0, "the page's actions are links");
+    // Scroll to the end so every section has been revealed, then check them all.
+    await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); } });
+    assert.equal(await page.locator(".feature").count(), 9);
+    assert.equal(await page.locator(".ka-marquee").count(), 4);
+    assert.equal(await page.getByRole("link", { name: "Get started" }).first().getAttribute("href"), "/docs/setup");
+    assert.equal(await page.getByRole("link", { name: "Open the dashboard" }).first().getAttribute("href"), "/dashboard");
     const spill = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(spill <= 1, `the page is ${spill}px wider than the screen`);
+    // The command box has three tabs and a copy button.
+    const tabs = page.getByRole("tablist", { name: "Ways to start" }).first();
+    assert.deepEqual(await tabs.getByRole("tab").allInnerTexts(), ["Terminal", "AI prompt", "llms.txt"]);
+    await tabs.getByRole("tab", { name: "AI prompt" }).click();
+    assert.match(await page.locator(".cmd-panel pre").first().innerText(), /npx kingsauth init --yes/);
     assert.deepEqual(errors, []);
     await ctx.close();
   });
@@ -48,36 +57,26 @@ for (const [device, viewport] of Object.entries(sizes)) {
   test(`${device}: one top bar and one theme across the landing page, the docs and the dashboard`, { skip }, async () => {
     const ctx = await browser!.newContext({ viewport });
     const page = await ctx.newPage();
-    const bar = async () => (await page.locator(".ka-topbar nav").innerText()).replace(/\s+/g, " ").toLowerCase();
     await page.goto(app.baseURL + "/");
-    await page.locator("#theme").waitFor();
-    assert.match(await bar(), /docs dashboard light/);
+    await page.waitForLoadState("networkidle");
     assert.equal(await page.locator(".ka-topbar .ka-logo").getAttribute("href"), "/");
+    if (device === "desktop") assert.match((await page.locator("#site-nav").innerText()).replace(/\s+/g, " ").toLowerCase(), /docs features dashboard search/);
+    else assert.equal(await page.locator("#site-nav").isVisible(), false, "the links are in the menu on a phone");
     // Choose the light theme here, and it is the light theme in the docs and the dashboard, with no flash.
-    await page.locator("#theme").click();
+    if (device === "desktop") await page.locator("#theme").click();
+    else { await page.getByRole("button", { name: "Open the menu" }).click(); await page.locator("#theme-drawer").click(); await page.keyboard.press("Escape"); }
     for (const path of ["/docs/setup", "/dashboard", "/"]) {
       await page.goto(app.baseURL + path);
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light", `${path} is light`);
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(250, 250, 250)");
     }
-    // Moving inside the app by links keeps the same bar.
-    await page.goto(app.baseURL + "/docs/setup");
-    await page.getByRole("link", { name: "dashboard", exact: true }).click();
-    await page.waitForURL("**/dashboard");
-    await page.getByRole("heading", { name: "Sign in" }).waitFor();
-    await page.getByRole("link", { name: "docs", exact: true }).click();
-    await page.waitForURL("**/docs");
-    await page.locator(".ka-topbar .ka-logo").click();
-    await page.waitForURL(app.baseURL + "/");
-    // Signed in, the same bar grows the dashboard's links, on every page; signed out, they go.
+    // Signed in, the bar shows the person; signed out, it does not.
     await page.goto(app.baseURL + "/dashboard");
     await page.getByRole("button", { name: "Continue as demo user" }).click();
-    await page.getByRole("heading", { name: "Your projects" }).waitFor();
-    assert.match(await bar(), /docs dashboard .*sign out/);
+    await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
     await page.goto(app.baseURL + "/docs");
-    await page.getByRole("button", { name: "sign out" }).waitFor();
-    await page.getByRole("button", { name: "sign out" }).click();
-    await page.getByRole("button", { name: "sign out" }).waitFor({ state: "detached" });
+    if (device === "desktop") await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await signOut(page, device);
     await page.goto(app.baseURL + "/dashboard");
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
     await ctx.close();
@@ -91,7 +90,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
     await designRules(page, `the dashboard sign-in on a ${device}`);
     await bothThemes(page, `the dashboard sign-in on a ${device}`);
     await page.getByRole("button", { name: "Continue as demo user" }).click();
-    await page.getByRole("heading", { name: "Your projects" }).waitFor();
+    await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
     await designRules(page, `the dashboard projects on a ${device}`);
     await bothThemes(page, `the dashboard projects on a ${device}`);
     await ctx.close();
@@ -103,7 +102,7 @@ test("a keyboard alone gets from the landing page to the docs, and to the dashbo
   const page = await ctx.newPage();
   const focused = () => page.evaluate(() => { const el = document.activeElement as HTMLElement; return `${el.tagName.toLowerCase()}:${(el.textContent ?? "").trim()}`; });
   const tabTo = async (label: RegExp) => {
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 40; i++) {
       await page.keyboard.press("Tab");
       if (label.test(await focused())) return;
     }
@@ -112,9 +111,9 @@ test("a keyboard alone gets from the landing page to the docs, and to the dashbo
   await page.goto(app.baseURL + "/");
   await page.getByRole("heading", { level: 1 }).waitFor();
   await page.waitForLoadState("networkidle");
-  await tabTo(/^a:Read the docs$/);
+  await tabTo(/^a:Get started$/);
   await page.keyboard.press("Enter");
-  await page.waitForURL("**/docs");
+  await page.waitForURL("**/docs/setup");
   await page.getByRole("heading", { level: 1 }).waitFor();
   await page.goBack();
   await page.getByRole("heading", { level: 1, name: /kingdom/ }).waitFor();
@@ -125,7 +124,7 @@ test("a keyboard alone gets from the landing page to the docs, and to the dashbo
   await page.getByRole("heading", { name: "Sign in" }).waitFor();
   await tabTo(/^button:Continue as demo user$/);
   await page.keyboard.press("Enter");
-  await page.getByRole("heading", { name: "Your projects" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
   await ctx.close();
 });
 

@@ -203,17 +203,17 @@ export const Skeleton = ({ width = "100%", height = 14 }: { width?: string | num
 
 export function SidebarGroups({ groups, current, label = "Documentation", onNavigate }: { groups: { title: string; items: { label: string; href: string }[] }[]; current?: string; label?: string; onNavigate?: () => void }) {
   // The group with the current page is open; the others start open too, and stay as the reader leaves them.
-  const [open, setOpen] = useState<Record<number, boolean>>(() => Object.fromEntries(groups.map((g, i) => [i, true])));
+  const [open, setOpen] = useState<Record<number, boolean>>({});
   useEffect(() => {
     const i = groups.findIndex((g) => g.items.some((it) => it.href === current));
-    if (i >= 0) setOpen((o) => (o[i] ? o : { ...o, [i]: true }));
+    if (i >= 0) setOpen((o) => (o[i] !== false ? o : { ...o, [i]: true }));
   }, [current, groups]);
   return (
     <nav className="ka-sidebar" aria-label={label}>
       {groups.map((g, i) => (
         <div key={g.title}>
-          <button type="button" className="ka-sidegroup-btn" aria-expanded={!!open[i]} onClick={() => setOpen({ ...open, [i]: !open[i] })}>{g.title}</button>
-          <ul className="ka-sidelist" hidden={!open[i]}>
+          <button type="button" className="ka-sidegroup-btn" aria-expanded={open[i] !== false} onClick={() => setOpen({ ...open, [i]: open[i] === false })}>{g.title}</button>
+          <ul className="ka-sidelist" hidden={open[i] === false}>
             {g.items.map((it) => (
               <li key={it.href}><Link href={it.href} aria-current={it.href === current ? "page" : undefined} onClick={onNavigate}>{it.label}</Link></li>
             ))}
