@@ -35,7 +35,8 @@ export const auth = kingsAuth({
   passkey: { enabled: true },
   organizations: { enabled: true },
   wallets: {
-    chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
+    walletKey: process.env.KINGSAUTH_WALLET_KEY,
+    chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL } },
   },
 });`;
 
@@ -128,11 +129,12 @@ export default function Landing() {
           <h2 className="sec" id="wallet-h">Give every user a wallet for Espees and other tokens, with no seed phrase to lose</h2>
           <p className="sec-lede">The wallet&apos;s key is split into three parts: one on the user&apos;s device, one on your server, one in a backup. Any two can approve a payment. A lost phone doesn&apos;t lose the wallet, and a hacked server can&apos;t move funds alone.</p>
           <ul className="points">
+            <li><b>Two settings to turn on.</b> A wallet key, and one network address for each network you choose. Then <code>ensure()</code> gives each person their wallet.</li>
             <li><b>Smart wallets.</b> Each wallet is an account that can follow rules you set.</li>
             <li><b>Network fees paid for users.</b> Your app can cover fees so people never need extra coins.</li>
             <li><b>Spending limits.</b> Set a daily limit, and ask for a fresh check on larger sends.</li>
           </ul>
-          <p><Link href="/docs/wallets-explained">How wallets work →</Link></p>
+          <p><Link href="/docs/wallets-quickstart">Send from a wallet in fifteen minutes →</Link> <Link href="/docs/wallets-explained">How wallets work →</Link></p>
           <p className="ka-hint">Wallets use practice networks today, where coins have no real value. Wallets that facilitate Espees transactions arrive when the Espees network&apos;s practice network opens.</p>
         </div>
         <div className="keys" role="img" aria-label="A wallet key in three parts: device, your server and backup. Any two approve a payment.">

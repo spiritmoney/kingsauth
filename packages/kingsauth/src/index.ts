@@ -3,11 +3,12 @@
 // kingsAuth() returns a standard (Request) => Response handler. Mount it at
 // /api/auth/* in any framework that speaks web Requests, or use an adapter.
 import { randomBytes } from "node:crypto";
-import { loadEngine, loadWallet, type EngineInstance, type WalletInstance } from "./engine.ts";
+import { loadEngine, loadWallet, walletWasmFile, type EngineInstance, type WalletInstance } from "./engine.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 import { publicKeyES256, signES256, verifySignature } from "./signatures.ts";
 
 import type { Row, StoreAdapter } from "./store.ts";
+import { runStartup, validateWalletSettings } from "./startup.ts";
 import type { EmailMessage, Mailer } from "./plugins/mail.ts";
 
 export type { Row, StoreAdapter } from "./store.ts";
@@ -307,6 +308,13 @@ export interface MaintainReport {
 
 export interface KingsAuth {
   handler(request: Request): Promise<Response>;
+  /**
+   * Resolves when the start-up checks have passed (wallet settings, the
+   * doctor's checks, the database schema) and rejects with every problem
+   * found. They also run by themselves when the app is made, and every
+   * request waits for them. Await this at boot to stop a server that is set up wrongly.
+   */
+  ready(): Promise<void>;
   /** The configuration, without the secret or the database. Read by `npx kingsauth doctor`. */
   options: { baseURL: string; trustedOrigins: string[]; basePath: string; kingschat?: { clientId: string; hasApiKey: boolean } };
   /** KingsChat, when `kingschat` is set. */
@@ -453,17 +461,11 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       "kingsauth: kingschat.clientId is empty. Set KINGSCHAT_CLIENT_ID (from the KingsChat developer portal), or remove `kingschat`.",
     );
   }
-  const walletKey = config.wallets ? (config.wallets.walletKey ?? process.env.KINGSAUTH_WALLET_KEY) : undefined;
-  if (config.wallets) {
-    if (!walletKey) {
-      throw new Error(
-        "kingsauth: wallets are on but KINGSAUTH_WALLET_KEY is not set. Run `npx kingsauth secret` and add the value as KINGSAUTH_WALLET_KEY.",
-      );
-    }
-    if (walletKey === config.secret) {
-      throw new Error("kingsauth: KINGSAUTH_WALLET_KEY must be different from KINGSAUTH_SECRET.");
-    }
-  }
+  // The wallet key is written in auth.ts, not found by a default: a missing
+  // one, a short one, one equal to the secret, a missing chain or an
+  // unsupported chain stops start-up here.
+  const walletKey = config.wallets?.walletKey;
+  if (config.wallets) validateWalletSettings(config.wallets, config.secret);
   const previous = config.wallets ? config.wallets.walletKeyPrevious ?? process.env.KINGSAUTH_WALLET_KEY_PREVIOUS : undefined;
   const walletKeysPrevious = (Array.isArray(previous) ? previous : (previous ?? "").split(","))
     .map((k) => k.trim()).filter(Boolean);
@@ -592,6 +594,23 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return made;
   }));
 
+  // Start-up checks run once, as soon as the app is made, and again from the
+  // next request if they failed (a provider can be down for a moment).
+  let started: Promise<void> | undefined;
+  const start = (): Promise<void> => {
+    if (!started) {
+      started = runStartup({
+        options: { baseURL: config.baseURL, trustedOrigins: [...(config.trustedOrigins ?? [])] },
+        kingschat: config.kingschat ? { clientId: config.kingschat.clientId, hasApiKey: !!config.kingschat.apiKey } : undefined,
+        walletsConfig: config.wallets, walletKey, secret: config.secret, fetch: config.fetch,
+        database: db, log,
+      });
+      started.catch(() => { setTimeout(() => { started = undefined; }, 5000).unref?.(); });
+    }
+    return started;
+  };
+  start().catch((err) => log("error", String((err as Error).message), {}));
+
   function isWalletRoute(url: string): boolean {
     const path = new URL(url).pathname.replace(/\/$/, "");
     const base = config.basePath ?? "/api/auth";
@@ -645,7 +664,25 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     if (!updated) throw new Error(`kingsauth: no user with id ${userId}`);
   }
 
+  async function walletWasmResponse(request: Request): Promise<Response> {
+    const f = await walletWasmFile();
+    const headers = {
+      "content-type": "application/wasm",
+      "cache-control": "public, max-age=31536000, immutable",
+      etag: `"${f.sha256}"`,
+      "content-length": String(f.bytes.length),
+      "x-content-type-options": "nosniff",
+    };
+    if (request.headers.get("if-none-match") === headers.etag) return new Response(null, { status: 304, headers: { etag: headers.etag, "cache-control": headers["cache-control"] } });
+    return new Response(request.method === "HEAD" ? null : new Uint8Array(f.bytes), { status: 200, headers });
+  }
+
   async function handler(request: Request): Promise<Response> {
+    if (config.wallets && (request.method === "GET" || request.method === "HEAD")
+      && new URL(request.url).pathname.replace(/\/$/, "") === (config.basePath ?? "/api/auth") + "/wallet.wasm") {
+      return walletWasmResponse(request);
+    }
+    await start();
     const e = await ready();
     // A wallet setting that is wrong stops every request, like any other.
     if (config.wallets) await walletReady();
@@ -674,12 +711,16 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return res.json();
   }
 
-  const options = Object.freeze({
+  const plainOptions = {
     baseURL: config.baseURL,
     trustedOrigins: [...(config.trustedOrigins ?? [])],
     basePath: config.basePath ?? "/api/auth",
     ...(config.kingschat ? { kingschat: { clientId: config.kingschat.clientId, hasApiKey: !!config.kingschat.apiKey } } : {}),
-  });
+  };
+  // The wallet settings carry provider addresses with keys inside, so they are
+  // kept out of listings and JSON. `npx kingsauth doctor` reads them in this process.
+  if (config.wallets) Object.defineProperty(plainOptions, "wallets", { enumerable: false, value: { ...config.wallets, walletKey } });
+  const options = Object.freeze(plainOptions);
 
   async function kingschatAccessToken(userId: string): Promise<string> {
     if (!config.kingschat) throw new Error("kingsauth: KingsChat is not turned on in this auth file.");
@@ -709,7 +750,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return info ? { ...info, expiresAt: info.expiresAt ?? null } : null;
   }
 
-  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options,
+  const auth: KingsAuth = { handler, ready: start, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options,
     kingschat: { getAccessToken: kingschatAccessToken } };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and

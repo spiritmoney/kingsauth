@@ -22,7 +22,7 @@ const rpc = (id: number): Handler => (m) => (m === "eth_chainId" ? { result: "0x
 const bundler = (id: number, eps: string[]): Handler => (m) => (m === "eth_chainId" ? { result: "0x" + id.toString(16) } : m === "eth_supportedEntryPoints" ? { result: eps } : { error: { code: -32601, message: "no" } });
 const find = (cs: { name: string }[], name: string) => cs.find((c) => c.name === name) as any;
 
-const good = (extra: any = {}) => ({ chains: { "base-sepolia": { rpcUrl: "https://rpc.example/v2/KEY123", ...extra } } });
+const good = (extra: any = {}) => ({ walletKey: "w".repeat(40), chains: { "base-sepolia": { rpcUrl: "https://rpc.example/v2/KEY123", ...extra } } });
 
 test("a good EOA chain passes and the address key is never printed", async () => {
   const cs = await checkWallets(good(), env, { fetch: fakeFetch({ "https://rpc.example": rpc(84532) }) });
@@ -97,10 +97,10 @@ test("main networks, unknown chains and a bad wallet key are refused", async () 
   assert.match(find(cs, "wallets base").message, /main network/);
   cs = await checkWallets({ chains: { nowhere: { rpcUrl: "https://x.example" } } }, env, {});
   assert.match(find(cs, "wallets nowhere").message, /not a supported chain/);
-  cs = await checkWallets(good(), { KINGSAUTH_SECRET: "x".repeat(40), KINGSAUTH_WALLET_KEY: "x".repeat(40) }, { offline: true });
+  cs = await checkWallets({ ...good(), walletKey: "x".repeat(40) }, { KINGSAUTH_SECRET: "x".repeat(40) }, { offline: true });
   assert.match(find(cs, "wallets: key").message, /same as KINGSAUTH_SECRET/);
-  cs = await checkWallets(good(), {}, { offline: true });
-  assert.match(find(cs, "wallets: key").message, /not set/);
+  cs = await checkWallets({ ...good(), walletKey: undefined }, env, { offline: true });
+  assert.match(find(cs, "wallets: key").message, /wallets\.walletKey is missing/);
 });
 
 test("session keys: only Ethereum Sepolia, and only with a smart account", async () => {

@@ -2,51 +2,63 @@
 
 Give every user a wallet for Espees and other tokens, with no seed phrase to lose. Each wallet's key is split into three parts, and any two can approve a payment.
 
-```js
+Two things turn wallets on: a wallet key, and one RPC address for each network you choose. After that, one call in your app gives a person their wallet.
+
+```ts
+// auth.ts
 wallets: {
-  chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
+  walletKey: process.env.KINGSAUTH_WALLET_KEY,
+  chains: {
+    "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL },
+  },
 },
 ```
 
-New to wallets? Start with the [wallets quickstart](wallets-quickstart.md), which takes about fifteen minutes. Wallets run on six test networks only for now ([Wallet networks](wallet-networks.md)). The key-splitting library has not been audited yet, and mainnets come after that audit. Wallets that facilitate Espees transactions use the same design once the Espees network's test network is available. For the idea in plain words, read [Wallets explained](wallets-explained.md).
+```ts
+// in your app, on the person's device
+const wallet = await client.wallet.ensure("base-sepolia");
+await wallet.send({ to: "0x...", value: "0.01" });
+```
+
+Wallets run on test networks only for now. The key-splitting library has not been audited yet, and main networks come after that audit. Wallets that facilitate Espees transactions use the same design once the Espees network's test network is available. For the idea in plain words, read [Wallets explained](wallets-explained.md). To go from nothing to a first send, follow the [wallets quickstart](wallets-quickstart.md).
 
 ## What you'll build
 
-A button that creates a wallet for the signed-in person, and a screen that shows its balance and sends a payment.
+A wallets block in your auth file, and a screen that creates the wallet, shows its balance and sends a payment.
 
 ## Before you start
 
 - A working app with sign-in ([Quickstart](setup.md)).
-- An RPC address for a test network. This is the address of a node your server uses to read and send on that network. Many providers offer free ones.
+- An RPC address for each network you choose. Read [What an RPC address is](wallet-networks.md#what-an-rpc-address-is) first.
 
 ## Steps
 
-1. Make a wallet key and keep it apart from `KINGSAUTH_SECRET`.
+1. Run `npx kingsauth init --wallet-chains base-sepolia`, or add the pieces yourself. It writes `KINGSAUTH_WALLET_KEY` into your env file (a random value, never over an existing one), an empty `BASE_SEPOLIA_RPC_URL` line, and a commented wallets block into your auth file.
 
-   ```sh
-   npx kingsauth secret   # put the value in KINGSAUTH_WALLET_KEY
-   ```
+2. Fill in `BASE_SEPOLIA_RPC_URL` with the address your node provider gave you for that network, then remove the comment marks from the wallets block.
 
-2. Turn wallets on, then create the tables.
+3. Start your app. In development it creates its own tables and checks the wallet settings, including that each RPC address serves the network you named. A mistake stops start-up and says what to change. In production, run `npx kingsauth migrate` in your deploy step ([Going live](going-live.md)).
 
-   ```sh
-   npx kingsauth migrate
-   ```
+4. Use it from your screens. `createClient()` needs no arguments on the same origin:
 
-3. Create a wallet from your screen. The person's device keeps one part, and the backup is sealed with their passkey.
-
-   ```js
+   ```ts
    import { createClient } from "kingsauth/client";
 
-   const client = createClient();
-   const { wallet } = await client.wallet.create({ chain: "base-sepolia", backup: { kind: "prf" } });
+   const client = createClient({
+     backup: {
+       passphrase: () => prompt("Choose a backup passphrase (12 characters or more)") ?? "",
+       saveFile: (file) => download("wallet-backup.json", JSON.stringify(file)),
+     },
+   });
+   const wallet = await client.wallet.ensure("base-sepolia");
+   console.log(wallet.address);
    ```
 
-4. Read the balance and send.
+5. Read the balance and send.
 
-   ```js
-   await client.wallet.balance("base-sepolia");
-   await client.wallet.send({ chain: "base-sepolia", to: "0x...", value: "0.01" });
+   ```ts
+   await wallet.balance();
+   const { explorerUrl } = await wallet.send({ to: "0x...", value: "0.01" });
    ```
 
 ## Test it
@@ -55,10 +67,11 @@ Create a wallet, then send a little test coin to its address from a faucet (a si
 
 ## Behind the scenes
 
-Your server builds each transaction and the person's device checks it before signing. The signed transaction must match the wallet's own address before it is sent. Every create, send and recovery goes in the audit log.
+Your server builds each transaction and the person's device checks it before signing. The signed transaction must match the wallet's own address before it is sent. Every create, send and recovery goes in the audit log. The browser gets `wallet.wasm`, the file that runs the device's part of the key, from your own server at `/api/auth/wallet.wasm`, so there is nothing to copy.
 
 ## Next steps
 
+- [Wallet networks](wallet-networks.md): the six test networks, RPC addresses and faucets.
 - [Send Espees and tokens](send-espees-and-tokens.md): tokens and contracts.
 - [Smart wallets](smart-wallets.md): wallets that follow rules.
 - [Recovering a lost device](recover-a-lost-device.md): get a wallet back.
@@ -83,31 +96,33 @@ Your server cannot sign alone: it holds one piece. Nor can a stolen phone: it ho
 
 One moment needs care: while a wallet is being made or recovered, the person's device holds its own piece and the backup piece together, until the backup is sealed a moment later. Both belong to the person, and neither reaches your server unsealed.
 
-## Set up
+## The settings
 
-1. Make a wallet key and keep it apart from `KINGSAUTH_SECRET`. Losing it means losing every app piece, so back it up the way you back up your database.
+Two settings are required. There is no default network and no built-in RPC address: you choose each network and give its address.
 
-   ```sh
-   npx kingsauth secret   # put the value in KINGSAUTH_WALLET_KEY
-   ```
+```ts
+wallets: {
+  walletKey: process.env.KINGSAUTH_WALLET_KEY,
+  chains: {
+    "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL },
+  },
+},
+```
 
-2. Turn wallets on in your auth file, with your own RPC address for each chain:
+| Setting | What it is |
+| --- | --- |
+| `walletKey` | Seals your server's piece of every wallet key. Write it in your auth file from `KINGSAUTH_WALLET_KEY`. At least 32 characters, and not the same value as `secret`. Losing it means losing every app piece, so back it up the way you back up your database. |
+| `chains` | An object keyed by chain, chosen by you. Each entry needs `rpcUrl`: the address of a node for that network. |
 
-   ```js
-   wallets: {
-     chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
-     // walletKey: defaults to process.env.KINGSAUTH_WALLET_KEY
-     perTransactionLimit: "0.1",  // more than this needs a fresh step-up
-     dailyLimit: "1",             // the most one wallet sends in any 24 hours
-     confirmNewRecipients: true,  // a fresh step-up before the first send to an address
-   },
-   ```
+KingsAuth does not start when:
 
-3. Run `npx kingsauth migrate` to add the wallet tables.
+- `walletKey` is missing, shorter than 32 characters, or the same as `secret`.
+- `chains` is empty.
+- A chain key is not one of the supported keys. The message lists them. A main network key is refused: wallets run on test networks only until the audit.
+- A chain has no `rpcUrl`, or it is not `https` (`http` is allowed only for `localhost`).
+- An `rpcUrl` does not answer, or answers with another network's chain id. The message names the chain and the setting to fix. Provider addresses often carry a key, so the message shows the host only.
 
-4. Serve `node_modules/kingsauth/dist/wallet.wasm` to the browser if your bundler does not pick it up by itself (bundlers that understand `new URL("...", import.meta.url)`, such as Vite, do). Pass its address as `walletWasm` to `createClient`. The client checks its checksum before running it.
-
-KingsAuth will not start with wallets on and no `KINGSAUTH_WALLET_KEY`, or with one equal to `KINGSAUTH_SECRET`. A chain that is not a testnet, or an RPC address that is not `https` (except on `localhost`), stops every request with a message naming the setting.
+These checks run when your app starts, with the rest of the checks `npx kingsauth doctor` makes. An error stops start-up. A warning prints once. Await `auth.ready()` when you want a server to stop at boot instead of on its first request. Keep `npx kingsauth doctor` in CI.
 
 ### Chains
 
@@ -122,6 +137,20 @@ KingsAuth will not start with wallets on and no `KINGSAUTH_WALLET_KEY`, or with 
 
 Amounts are always written in native units as text, such as `"0.01"`, never as floating-point numbers.
 
+## Options
+
+Everything below is optional. Turn on only what you use.
+
+### Limits
+
+```ts
+wallets: {
+  perTransactionLimit: "0.1",  // more than this needs a fresh step-up (default "0.1")
+  dailyLimit: "1",             // the most one wallet sends in any 24 hours (default "1")
+  confirmNewRecipients: true,  // a fresh step-up before the first send to an address (default true)
+},
+```
+
 ### Tokens and contracts
 
 A wallet sends only what you list. Add ERC-20 tokens by symbol, and contracts by name with the functions that may be called:
@@ -129,7 +158,7 @@ A wallet sends only what you list. Add ERC-20 tokens by symbol, and contracts by
 ```js
 chains: {
   "base-sepolia": {
-    rpcUrl: process.env.BASE_SEPOLIA_RPC,
+    rpcUrl: process.env.BASE_SEPOLIA_RPC_URL,
     tokens: {
       USDC: { address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", decimals: 6, dailyLimit: "100", perTransactionLimit: "20" },
     },
@@ -158,9 +187,9 @@ On a chain with `account: "safe"`, each new wallet gets a smart account: a [Safe
 ```js
 chains: {
   "base-sepolia": {
-    rpcUrl: process.env.BASE_SEPOLIA_RPC,
+    rpcUrl: process.env.BASE_SEPOLIA_RPC_URL,
     account: "safe",
-    bundlerUrl: process.env.BASE_SEPOLIA_BUNDLER,  // your bundler, EntryPoint v0.7
+    bundlerUrl: process.env.BASE_SEPOLIA_BUNDLER_URL,  // your bundler, EntryPoint v0.7
   },
 },
 ```
@@ -252,46 +281,50 @@ Each Safe belongs to the person's split key alone. KingsAuth has no key, role or
 
 `kingsauth/client` works in the browser and in Node. It calls your KingsAuth routes with the person's session cookie and runs the device and backup pieces itself.
 
-```js
+```ts
 import { createClient } from "kingsauth/client";
 
-const client = createClient(); // in a browser: same origin, /api/auth
-
-// Make a wallet, with the backup sealed by a passkey...
-const { wallet } = await client.wallet.create({ chain: "base-sepolia", backup: { kind: "prf" } });
-
-// ...or in a file sealed with a passphrase (12 characters or more).
-const { wallet, backupFile } = await client.wallet.create({
-  chain: "base-sepolia",
-  backup: { kind: "file", passphrase },
+// In a browser, on the same origin as your server, no arguments are needed
+// except how to keep a backup when the device has no passkey.
+const client = createClient({
+  backup: {
+    passphrase: ({ purpose }) => askPerson(purpose),      // 12 characters or more
+    saveFile: (file) => offerDownload(file),              // JSON; KingsAuth keeps no copy
+    loadFile: () => askForTheFile(),                      // used by recovery
+  },
 });
-// Offer backupFile (JSON) as a download. KingsAuth does not keep it.
+
+// The person's wallet on a chain, made on the first call. Name the chain,
+// unless your app has exactly one turned on. The result is aimed at that chain.
+const wallet = await client.wallet.ensure("base-sepolia");
 
 // Send. confirm lets the person see the most the network fee can be.
-const { hash, explorerUrl } = await client.wallet.send({
-  chain: "base-sepolia", to: "0x...", value: "0.01",
+const { hash, explorerUrl } = await wallet.send({
+  to: "0x...", value: "0.01",
   confirm: async ({ value, maxFee }) => window.confirm(`Send ${value}? Fee at most ${maxFee}.`),
 });
 
 // A token from your list, in token units, and a call to a listed contract.
-await client.wallet.sendToken({ chain: "base-sepolia", token: "USDC", to: "0x...", amount: "12.5" });
-await client.wallet.call({ chain: "base-sepolia", contract: "badges", function: "mint(address,uint256)", args: [address, "1"] });
-await client.wallet.balance("base-sepolia");             // { native, tokens: { USDC } }
+await wallet.sendToken({ token: "USDC", to: "0x...", amount: "12.5" });
+await wallet.call({ contract: "badges", function: "mint(address,uint256)", args: [wallet.address, "1"] });
+await wallet.balance();                                   // { native, tokens: { USDC } }
 
 // A new or replacement device. Needs a fresh step-up.
-await client.wallet.recover({
-  chain: "base-sepolia",
-  backup: { kind: "file", file: backupFile, passphrase },  // or { kind: "prf" }
-  newBackup: { kind: "prf" },
-});
+if (!(await wallet.hasDeviceShare())) await wallet.recover();
 
 await client.wallet.list();                               // wallets, chains, limits
 await client.wallet.transactions({ chain: "base-sepolia" });
 ```
 
+`ensure`, `create`, `send`, `sendToken`, `call`, `balance` and `recover` take `chain`. It may be left out only when your server has exactly one chain turned on. With more, leaving it out stops with `chain_required`: KingsAuth never picks one for you.
+
 Errors are `KingsAuthError` with a stable `code`, listed in [errors.md](errors.md#wallet-errors).
 
 ### Backups
+
+The backup is never skipped. When you do not choose one per call, the client uses a passkey (WebAuthn PRF) if this device has one that supports it, and otherwise a passphrase file through the `backup` callbacks you gave `createClient`. If neither is possible, `ensure` and `create` stop with `backup_unavailable` and no wallet is made. The file is handed to `saveFile` before the wallet is final, so a failure there stops everything. Recovery uses the same defaults: it reads the wallet's backup kind from your server, then asks for the file and passphrase through `loadFile` and `passphrase`, or for the passkey.
+
+To choose per call, pass `backup: { kind: "prf" }` or `backup: { kind: "file", passphrase }` to `create`, and `backup` and `newBackup` to `recover`.
 
 - **Passkey (`prf`).** The client asks a passkey for its PRF output (a secret only that passkey can produce) and seals the backup piece with it. The sealed backup is stored on your server so any signed-in device can fetch it, but your server cannot open it. Most current platform passkeys support PRF. If one does not, the client throws and you can offer a file instead. In Node, pass the PRF output yourself as `secret`.
 - **File (`file`).** The backup piece is sealed with the passphrase (PBKDF2-SHA256 with 600,000 rounds, then AES-GCM) into a JSON file of about 160 KB. Nothing is stored on your server. Ask the person to keep the file and the passphrase in different places.
@@ -327,7 +360,7 @@ Wallets live in a separate file, `wallet.wasm`, which loads only when `wallets` 
 | `engine.wasm` | 5.3 MB | 1.4 MB |
 | `wallet.wasm` | 8.2 MB | 2.5 MB |
 
-The browser downloads `wallet.wasm` once, when it first creates, sends or recovers. Making a wallet takes about two to three seconds, most of it on the person's device; a send takes well under a second plus the RPC's time.
+Your handler serves `wallet.wasm` at `/api/auth/wallet.wasm` (with a long cache, and a version in the address so an upgrade is never stale). The browser downloads it once, when it first creates, sends or recovers. Making a wallet takes about two to three seconds, most of it on the person's device; a send takes well under a second plus the RPC's time.
 
 A wallet step (create, send or recover) is a short conversation between the client and your server, for up to three minutes. Each step is kept in your database (the `wallet_run` table, sealed with `KINGSAUTH_WALLET_KEY`), so any server process or serverless function can continue it: no sticky sessions are needed. A process that picks up a step it did not start rebuilds it from the database first, which adds a little time to that request. Each step is answered once: if two servers answer the same step at the same moment, one answer is kept and the other is thrown away before it is sent.
 

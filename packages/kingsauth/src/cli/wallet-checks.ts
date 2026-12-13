@@ -90,10 +90,10 @@ export async function checkWallets(wallets: any, env: Record<string, string>, op
   const timeoutMs = opts.timeoutMs ?? 8000;
 
   // The wallet key.
-  const key = wallets.walletKey ?? env.KINGSAUTH_WALLET_KEY;
-  if (!key) out.push({ name: "wallets: key", status: "fail", message: "KINGSAUTH_WALLET_KEY is not set.", fix: "Run `npx kingsauth secret` and put the value in KINGSAUTH_WALLET_KEY." });
-  else if (String(key).length < 32) out.push({ name: "wallets: key", status: "fail", message: "The wallet key is shorter than 32 characters.", fix: "Run `npx kingsauth secret` for a new one." });
-  else if (key === env.KINGSAUTH_SECRET) out.push({ name: "wallets: key", status: "fail", message: "The wallet key is the same as KINGSAUTH_SECRET.", fix: "Keep them apart: make a separate value with `npx kingsauth secret`." });
+  const key = wallets.walletKey;
+  if (!key) out.push({ name: "wallets: key", status: "fail", message: "wallets.walletKey is missing.", fix: "Add `walletKey: process.env.KINGSAUTH_WALLET_KEY` to the wallets block in auth.ts, with a random value in KINGSAUTH_WALLET_KEY (`npx kingsauth init` makes one)." });
+  else if (String(key).length < 32) out.push({ name: "wallets: key", status: "fail", message: "The wallet key is shorter than 32 characters.", fix: "Use a random value of 32 characters or more, in a separate KINGSAUTH_WALLET_KEY." });
+  else if (key === env.KINGSAUTH_SECRET) out.push({ name: "wallets: key", status: "fail", message: "The wallet key is the same as KINGSAUTH_SECRET.", fix: "Keep them apart: put a separate random value in KINGSAUTH_WALLET_KEY." });
   else out.push({ name: "wallets: key", status: "pass", message: "The wallet key is set and separate from KINGSAUTH_SECRET." });
 
   const chains = (wallets.chains ?? {}) as Record<string, any>;
@@ -120,7 +120,7 @@ export async function checkWallets(wallets: any, env: Record<string, string>, op
     const rpcSetting = `wallets.chains.${chain}.rpcUrl (${envName(chain, "RPC_URL")})`;
     let rpcOk = false;
     if (!cc?.rpcUrl) {
-      out.push({ name: `${name} RPC`, status: "fail", message: "rpcUrl is missing or empty.", fix: `Set ${envName(chain, "RPC_URL")} in your env file and use it as rpcUrl. A free test network address from your provider works. See docs/bundlers-and-paymasters.md.` });
+      out.push({ name: `${name} RPC`, status: "fail", message: "rpcUrl is missing or empty.", fix: `Set ${envName(chain, "RPC_URL")} in your env file and use it as rpcUrl. Get an address for this network from a node provider (docs/wallet-networks.md#what-an-rpc-address-is).` });
     } else if (!/^https:\/\//.test(cc.rpcUrl) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(cc.rpcUrl)) {
       out.push({ name: `${name} RPC`, status: "fail", message: "rpcUrl must start with https:// (http:// is only for localhost).", fix: `Copy the https address from your provider into ${rpcSetting}.` });
     } else if (opts.offline) {
@@ -205,8 +205,8 @@ export async function checkWallets(wallets: any, env: Record<string, string>, op
         out.push({ name: `${name} paymaster`, status: "fail", message: 'A paymaster pays for smart account sends, and this chain has no smart accounts.', fix: 'Add account: "safe" and a bundlerUrl.' });
       } else if (wallets.plan !== "pro") {
         out.push({ name: `${name} paymaster`, status: "fail", message: 'Paymasters are a Pro feature, and wallets.plan is not "pro".', fix: 'Set plan: "pro" with your project key (docs/wallet-service/README.md).' });
-      } else if (!/^https:\/\//.test(paymasterUrl)) {
-        out.push({ name: `${name} paymaster`, status: "fail", message: "The paymaster address must start with https://.", fix: `Copy the https address from your provider into ${pmSetting}.` });
+      } else if (!/^https:\/\//.test(paymasterUrl) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(paymasterUrl)) {
+        out.push({ name: `${name} paymaster`, status: "fail", message: "The paymaster address must start with https:// (http:// is only for localhost).", fix: `Copy the https address from your provider into ${pmSetting}.` });
       } else if (opts.offline) {
         out.push({ name: `${name} paymaster`, status: "warn", message: `Not asked (offline): ${shown(paymasterUrl)}.`, fix: "Run doctor without --offline to check it." });
       } else {

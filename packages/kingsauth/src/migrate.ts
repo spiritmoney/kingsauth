@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { schema } from "./schema.ts";
 
 export const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 
@@ -95,4 +96,29 @@ export async function migrate(client: MigrationClient, all = listMigrations()): 
   } finally {
     await client.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
   }
+}
+
+export interface SchemaState extends MigrationStatus {
+  /** Columns KingsAuth needs that the database does not have ("table.column"). */
+  missing: string[];
+  /** True when the database cannot serve this version of KingsAuth. */
+  behind: boolean;
+}
+
+/**
+ * Reads the schema and says whether it is behind. Reads only. A database
+ * whose tables are in place but were made another way (your ORM's own
+ * migrations) is not behind: only missing columns or a pending migration
+ * with missing columns count, and an edited migration file.
+ */
+export async function schemaState(client: MigrationClient, all = listMigrations()): Promise<SchemaState> {
+  const status = await migrationStatus(client, all);
+  const missing: string[] = [];
+  for (const m of Object.values(schema)) {
+    const { rows } = await client.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`, [m.table]);
+    const have = new Set(rows.map((r: any) => r.column_name));
+    for (const fd of Object.values(m.fields)) if (!have.has(fd.column)) missing.push(`${m.table}.${fd.column}`);
+  }
+  return { ...status, missing, behind: status.changed.length > 0 || missing.length > 0 };
 }

@@ -6,6 +6,15 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 
 ### Added
 
+- **Wallets are simpler to turn on, with nothing dropped.**
+  - `npx kingsauth init` writes `KINGSAUTH_SECRET` and `KINGSAUTH_WALLET_KEY` (different random values, never over existing ones) and adds `.env` to `.gitignore`. `--wallet-chains base-sepolia,ethereum-sepolia` also adds an empty `<CHAIN>_RPC_URL` line per chain and a commented `wallets` block to the auth file.
+  - Start-up checks. A missing or short `wallets.walletKey`, a key equal to the secret, no chains, an unsupported chain key (the message lists them), a missing `rpcUrl`, and an `rpcUrl` that does not answer or serves another chain id each stop start-up with the setting and the fix. The doctor's checks that need no files run at start-up too: errors stop it, warnings print once. `auth.ready()` resolves when they have passed. `npx kingsauth doctor` stays for CI.
+  - In development the tables are made at start-up (pg adapter), using the same lock as `kingsauth migrate`. In production KingsAuth never migrates: a database that is behind stops start-up and the message says to run `npx kingsauth migrate` in the deploy step.
+  - The handler serves `wallet.wasm` at `/api/auth/wallet.wasm` (long cache, a version in the address). The client loads it from there by default, so `createClient()` needs no arguments on the same origin, and there is no copy step.
+  - `client.wallet.ensure(chain)` returns the person's wallet, made on the first call, with `send`, `sendToken`, `call`, `balance` and `recover` aimed at its chain. `chain` is needed unless exactly one chain is turned on (`chain_required`). Backup follows `createClient({ backup })`: a passkey (WebAuthn PRF) when the device has one, else a passphrase file through your `passphrase`, `saveFile` and `loadFile` callbacks, else `backup_unavailable`. A backup is never skipped. Recovery uses the same defaults.
+  - New error codes in the client: `backup_unavailable`, `chain_required`.
+  - Docs: the quickstart and the wallets guide are rewritten around the wallets block and `ensure()`, and explain what an RPC address is and where to get one, without recommending one. Optional settings are in an Options section.
+
 - **Sign in with KingsChat.** Give `kingschat: { clientId }` in your auth file, and optionally `apiKey` to also read each person's name, picture and verified email.
   - `GET /api/auth/sign-in/kingschat` starts it. KingsChat posts back to the fixed address `/api/auth/callback/kingschat`, which is what you register in the KingsChat developer portal.
   - `POST /api/auth/kingschat/code` lets a mobile app finish a sign-in with a code.
@@ -26,6 +35,11 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 - `docs/release/mvp-report.md`: what is done and what waits on the project owner.
 
 ### Changed
+
+- **`wallets.walletKey` must be written in the auth file.** It no longer defaults to `process.env.KINGSAUTH_WALLET_KEY`. Add `walletKey: process.env.KINGSAUTH_WALLET_KEY` to the `wallets` block.
+- **Wallet settings are checked when the app starts**, not on the first wallet request, and a wallet RPC address that does not serve the chain you named is refused then.
+- The wallet demo and the live test network suite follow the same rules (the demo's build runs the migration as its deploy step).
+- `wallets` and the provider addresses are no longer listed in `auth.options`; `npx kingsauth doctor` reads them in the same process. This also fixes the doctor's wallet checks, which could not see the wallet settings before.
 
 - The core package no longer carries `engine-enterprise.wasm`. It stays under 15 MB installed; its size and the add-on's are reported by `node scripts/size-check.mjs`.
 - Mail to a person with no email address is skipped instead of failing.

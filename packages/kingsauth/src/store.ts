@@ -28,6 +28,16 @@ export interface StoreAdapter {
   findMany(model: string, query: Query): Promise<Row[]>;
   /** How many rows match. An empty `where` counts all. */
   count(model: string, where?: Row): Promise<number>;
+  /**
+   * Raw SQL, for the start-up schema check and the development migration.
+   * SQL adapters have it; the memory adapter does not (it has no schema).
+   * `connect` hands out one connection for work that needs a transaction
+   * or a lock (the pg adapter has it, from its Pool).
+   */
+  sql?: {
+    query(text: string, params?: unknown[]): Promise<Row[]>;
+    connect?(): Promise<{ query(text: string, params?: unknown[]): Promise<{ rows: any[] }>; release(): void }>;
+  };
 }
 
 /** The most rows findMany returns at once. */
@@ -142,9 +152,10 @@ function columnsAndValues(m: Model, data: Row, params: unknown[]) {
  * come only from the schema, never from input. Writes are wrapped in a
  * SELECT so every driver returns their rows the same way.
  */
-export function sqlStore(name: string, exec: Execute): StoreAdapter {
+export function sqlStore(name: string, exec: Execute, connect?: NonNullable<StoreAdapter["sql"]>["connect"]): StoreAdapter {
   const store: StoreAdapter = {
     name,
+    sql: { query: (text, params = []) => exec(text, params), connect },
     async create(model, data) {
       const m = modelOf(model);
       const params: unknown[] = [];

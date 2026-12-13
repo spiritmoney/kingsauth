@@ -43,6 +43,7 @@ The Go fork tests (`fork-test.sh`) run only where the network has something they
 - **Bring your own providers.** Every network takes an RPC address, a bundler address and a paymaster address. Mistakes are named: unreachable, refused, rate limited, wrong chain, wrong EntryPoint. Provider addresses are never printed.
 - **The live suite.** A workflow that runs every night and on request, only when secrets exist. It refuses main networks, spends tiny amounts, and writes explorer links and gas used to the job summary and to [Test network runs](testnet-runs.md).
 - **The wallet demo app.** `examples/next-wallet-demo`, ready for Vercel with environment variables only.
+- **Simpler setup (follow-up).** `init` writes the keys and RPC placeholders, start-up checks the wallet settings and the schema, the handler serves `wallet.wasm`, and `ensure()` gives a person their wallet. No built-in RPC addresses.
 - **Docs.** A fifteen minute quickstart, a page per topic for networks, bundlers and paymasters, and troubleshooting.
 
 ## What is left before real money

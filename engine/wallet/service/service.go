@@ -153,7 +153,7 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 		return nil, errors.New("kingsauth: wallets need a host")
 	}
 	if len(cfg.WalletKey) < 32 {
-		return nil, &ConfigError{"wallets.walletKey", "Set KINGSAUTH_WALLET_KEY to a random value of at least 32 characters, separate from KINGSAUTH_SECRET. Run `npx kingsauth secret` to make one."}
+		return nil, &ConfigError{"wallets.walletKey", "Set wallets.walletKey (from KINGSAUTH_WALLET_KEY) to a random value of at least 32 characters, separate from KINGSAUTH_SECRET. `npx kingsauth init` makes one."}
 	}
 	s0 := []keyEntry{{keyID(cfg.WalletKey), cfg.WalletKey}}
 	for _, k := range cfg.WalletKeysPrevious {
@@ -166,13 +166,13 @@ func New(cfg Config, host hostapi.Host) (*Service, error) {
 		s0 = append(s0, keyEntry{keyID(k), k})
 	}
 	if len(cfg.Chains) == 0 {
-		return nil, &ConfigError{"wallets.chains", "Turn on at least one testnet chain, such as \"base-sepolia\", with your RPC address."}
+		return nil, &ConfigError{"wallets.chains", "Choose at least one chain, such as \"base-sepolia\", with your RPC address. Supported chains: " + supportedTestnets() + "."}
 	}
 	s := &Service{cfg: cfg, host: host, chains: map[string]evm.Chain{}, assets: map[string]*assets{}, live: map[string]*liveRun{}, checked: map[string]bool{}, runLimit: mpc.RunTimeout, keys: s0}
 	for key, cc := range cfg.Chains {
 		c, ok := evm.ChainByKey(key)
 		if !ok {
-			return nil, &ConfigError{"wallets.chains." + key, "This chain is not supported. See the list in docs/wallets.md."}
+			return nil, &ConfigError{"wallets.chains." + key, "This chain is not supported. Supported chains: " + supportedTestnets() + "."}
 		}
 		if !c.Testnet {
 			return nil, &ConfigError{"wallets.chains." + key, "Wallets work on testnets only until the key-splitting library is audited."}
@@ -921,4 +921,15 @@ func bigOf(s string) *big.Int {
 		return new(big.Int)
 	}
 	return n
+}
+
+// supportedTestnets lists the chain keys wallets accept, for error messages.
+func supportedTestnets() string {
+	var keys []string
+	for _, c := range evm.Chains {
+		if c.Testnet {
+			keys = append(keys, c.Key)
+		}
+	}
+	return strings.Join(keys, ", ")
 }

@@ -23,7 +23,7 @@ A wallet that works ([Give users wallets](wallets.md)).
    ```js
    chains: {
      "base-sepolia": {
-       rpcUrl: process.env.BASE_SEPOLIA_RPC,
+       rpcUrl: process.env.BASE_SEPOLIA_RPC_URL,
        tokens: {
          USDC: { address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", decimals: 6, dailyLimit: "100", perTransactionLimit: "20" },
        },

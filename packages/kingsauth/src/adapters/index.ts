@@ -13,6 +13,8 @@ export { memoryAdapter } from "../memory.ts";
 /** Anything with node-postgres's query(text, params): a Pool, Client or PoolClient. */
 export interface PgQueryable {
   query(text: string, params: unknown[]): Promise<{ rows: Row[] }>;
+  /** A Pool has it. It lets KingsAuth migrate in development on one connection. */
+  connect?(): Promise<{ query(text: string, params?: unknown[]): Promise<{ rows: any[] }>; release(): void }>;
 }
 
 /** node-postgres (`pg`). Pass a Pool. */
@@ -20,7 +22,7 @@ export function pgAdapter(pool: PgQueryable): StoreAdapter {
   if (!pool || typeof pool.query !== "function") {
     throw new Error("kingsauth: pgAdapter needs a pg Pool, for example new Pool({ connectionString: process.env.DATABASE_URL }).");
   }
-  return sqlStore("pg", async (text, params) => (await pool.query(text, params)).rows);
+  return sqlStore("pg", async (text, params) => (await pool.query(text, params)).rows, typeof pool.connect === "function" ? () => pool.connect!() : undefined);
 }
 
 /** Prisma Client. Pass your PrismaClient instance. */

@@ -52,6 +52,21 @@ export function loadEngine(enterprise = false): Promise<EngineModule> {
   return engines.get(name)!;
 }
 
+let walletFile: Promise<{ bytes: Buffer; sha256: string }> | undefined;
+
+/** wallet.wasm as the browser's device party needs it, read once and checked like the server's copy. */
+export function walletWasmFile(): Promise<{ bytes: Buffer; sha256: string }> {
+  walletFile ??= (async () => {
+    const bytes = await readFile(join(distDir, "wallet.wasm"));
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const want = (await readFile(join(distDir, "wallet.wasm.sha256"), "utf8")).trim();
+    if (sha256 !== want) throw new Error("kingsauth: wallet.wasm does not match the checksum this release shipped. Reinstall the package.");
+    return { bytes, sha256 };
+  })();
+  walletFile.catch(() => { walletFile = undefined; });
+  return walletFile;
+}
+
 export function loadWallet(): Promise<WalletModule> {
   wallet ??= load(join(distDir, "wallet.wasm"), join(distDir, "wallet.wasm.sha256"), "__kingsauthWallet", "wallet.wasm");
   return wallet;

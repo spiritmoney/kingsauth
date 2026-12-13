@@ -3,7 +3,7 @@
 // wallet, fund it from a faucet, send, and recover on a "new device".
 //
 // What talks to KingsAuth: `createClient` from kingsauth/client. It runs the device's part of
-// each wallet key in this browser (from /wallet.wasm), and asks the server for the app's part.
+// each wallet key in this browser (the file comes from your own server), and asks the server for the app's part.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient, indexedDBStorage, KingsAuthError, type WalletStorage } from "kingsauth/client";
 
@@ -35,7 +35,7 @@ export function Demo() {
   const [device, setDevice] = useState(1);
   const client = useMemo(() => {
     if (typeof window === "undefined") return null;
-    return createClient({ baseURL: location.origin, walletWasm: "/wallet.wasm", storage: deviceStorage(device) });
+    return createClient({ storage: deviceStorage(device) });
   }, [device]);
   useEffect(() => setDevice(deviceNumber()), []);
 

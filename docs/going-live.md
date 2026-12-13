@@ -17,7 +17,7 @@ A working app and a Postgres database for production. Use a separate database fr
 ## Steps
 
 1. **Set the three values** in your production environment: `DATABASE_URL`, `KINGSAUTH_SECRET` (make one with `npx kingsauth secret`) and `KINGSAUTH_URL` (the address people visit, with `https`).
-2. **Run the migrations** against the production database: `npx kingsauth migrate`. This is the one-time command that creates KingsAuth's tables.
+2. **Run the migrations** against the production database: `npx kingsauth migrate`. Put it in your deploy step, before the new version starts. In development KingsAuth makes its own tables, but in production it never changes the database by itself: if the tables are behind, it refuses to start and prints this command.
 3. **Check `trustedOrigins`.** It must list exactly the addresses your screens post from, using `https`.
 4. **Bring a real mailer.** Replace `consoleMailer()` with Resend or SMTP, and send yourself a code to test it.
 5. **Keep secrets out of the browser.** `npx kingsauth doctor` checks your built files for your secret, wallet key and OAuth secrets.

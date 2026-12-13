@@ -28,6 +28,11 @@ before(async () => {
   if (!DB) return;
   procs.push(spawn("anvil", ["--chain-id", "84532", "--port", String(CHAIN), "--silent"], { stdio: "ignore" }));
   await waitFor(`http://127.0.0.1:${CHAIN}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }) });
+  // The deploy step: production never changes the database by itself.
+  await new Promise<void>((done, fail) => {
+    const m = spawn("node", ["scripts/migrate.mjs"], { stdio: "ignore", env: { ...process.env, DATABASE_URL: DB } });
+    m.on("exit", (c) => (c === 0 ? done() : fail(new Error("migrate failed"))));
+  });
   const next = spawn("node", ["../../node_modules/next/dist/bin/next", "start", "--port", String(APP)], {
     stdio: "ignore",
     env: {
@@ -51,7 +56,7 @@ test("sign in, make a wallet, get funded, send, then recover on a new device", {
   await page.goto(base);
 
   // 1. Sign in. The email is new, so an account is made.
-  await page.fill("input[name=email]", "person@example.com");
+  await page.fill("input[name=email]", `person${Date.now()}@example.com`);
   await page.fill("input[name=password]", "a-long-test-password-1");
   await page.click("text=Continue");
   await page.waitForSelector("#who");

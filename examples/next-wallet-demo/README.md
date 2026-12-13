@@ -14,11 +14,18 @@ npm run build -w kingsauth
 cp examples/next-wallet-demo/.env.example examples/next-wallet-demo/.env.local
 ```
 
-Fill in `.env.local`:
+Fill in `.env.local`. Every variable below is required, except where it says otherwise:
 
-1. `DATABASE_URL`: any Postgres. For a throwaway one, run `./packages/kingsauth/scripts/test-db.sh`, which prints the address.
-2. `KINGSAUTH_SECRET` and `KINGSAUTH_WALLET_KEY`: two different random values. Make each with `npx kingsauth secret`.
-3. At least one network: for example `BASE_SEPOLIA_RPC_URL`, an address from a free node provider. A network shows in the menu only when its address is set.
+| Variable | What it is |
+| --- | --- |
+| `DATABASE_URL` | Any Postgres. For a throwaway one, run `./packages/kingsauth/scripts/test-db.sh`, which prints the address. |
+| `KINGSAUTH_SECRET` | A random value of 32 characters or more. |
+| `KINGSAUTH_WALLET_KEY` | A different random value of 32 characters or more. It seals the server's piece of every wallet key. |
+| `<NETWORK>_RPC_URL` | One for each network you choose, at least one: `ETHEREUM_SEPOLIA`, `BASE_SEPOLIA`, `ARBITRUM_SEPOLIA`, `OPTIMISM_SEPOLIA`, `POLYGON_AMOY` or `BNB_TESTNET`, then `_RPC_URL`. |
+
+`npx kingsauth init --wallet-chains base-sepolia,polygon-amoy` makes the two random values and the empty RPC lines for you. The demo has no built-in network addresses: it offers a network in its menu only when you set that network's address, and it refuses to start when an address answers with another network's chain id. An RPC address is the web address of a node on that network. [Wallet networks](../../docs/wallet-networks.md#what-an-rpc-address-is) says what that is and where to get one.
+
+In development the app makes its own tables the first time it starts.
 
 Then start it:
 
@@ -42,10 +49,10 @@ Only environment variables are needed.
 
 | Variable | What it is |
 |---|---|
-| `DATABASE_URL` | The Postgres connection string. |
+| `DATABASE_URL` | The Postgres connection string. Needed at build time too: the build runs `scripts/migrate.mjs`, the deploy step that brings the tables up to date. In production KingsAuth never changes the database by itself, and refuses to start if the tables are behind. |
 | `KINGSAUTH_SECRET` | A random value of 32 characters or more. |
 | `KINGSAUTH_WALLET_KEY` | A different random value. It seals the server's part of every wallet key. Keep it: without it the wallets cannot be used. |
-| `<NETWORK>_RPC_URL` | One for each network you want in the menu: `ETHEREUM_SEPOLIA`, `BASE_SEPOLIA`, `ARBITRUM_SEPOLIA`, `OPTIMISM_SEPOLIA`, `POLYGON_AMOY`, `BNB_TESTNET`. |
+| `<NETWORK>_RPC_URL` | One for each network you want in the menu, at least one: `ETHEREUM_SEPOLIA`, `BASE_SEPOLIA`, `ARBITRUM_SEPOLIA`, `OPTIMISM_SEPOLIA`, `POLYGON_AMOY`, `BNB_TESTNET`. |
 | `<NETWORK>_BUNDLER_URL` | Optional. Turns that network's wallets into smart accounts, with the first send creating the account. Not for OP Sepolia. |
 | `KINGSAUTH_URL` | Optional on Vercel: the production address is used. |
 
@@ -87,5 +94,5 @@ npm test -w kingsauth-next-wallet-demo
 
 - `lib/auth.ts` starts KingsAuth on first use, so `next build` needs no database.
 - `app/api/auth/[...all]/route.ts` hands every request under `/api/auth` to KingsAuth.
-- `app/Demo.tsx` is the page. It uses `kingsauth/client`, which runs the device's part of each key in the browser from `public/wallet.wasm` (copied from the built package by `scripts/prepare.mjs`).
+- `app/Demo.tsx` is the page. It uses `kingsauth/client`, which runs the device's part of each key in the browser. The file that does it comes from your own server at `/api/auth/wallet.wasm`: there is nothing to copy.
 - Styles come only from the design system in `public/ds` (a copy, never edited) plus a few layout rules in `app/globals.css`.
