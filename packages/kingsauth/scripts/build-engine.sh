@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the engine to WebAssembly and records its checksum.
+# Builds the core engine to WebAssembly and records its checksum.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 engine="$here/../../engine"

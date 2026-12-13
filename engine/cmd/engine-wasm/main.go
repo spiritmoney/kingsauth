@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"syscall/js"
@@ -24,6 +25,7 @@ import (
 func main() {
 	js.Global().Set("__kingsauthEngine", js.ValueOf(map[string]any{
 		"version":       engine.Version,
+		"edition":       engine.Edition,
 		"hostInterface": hostapi.Version,
 		"create":        js.FuncOf(create),
 	}))
@@ -43,6 +45,14 @@ func create(_ js.Value, args []js.Value) any {
 		return js.ValueOf(map[string]any{"error": err.Error()})
 	}
 	return js.ValueOf(map[string]any{
+		// Server-side only: returns a working KingsChat access token for a
+		// user, refreshing it if needed.
+		"kingschatAccessToken": js.FuncOf(func(_ js.Value, a []js.Value) any {
+			userID := a[0].String()
+			return newPromise(func() (any, error) {
+				return e.KingsChatAccessToken(context.Background(), userID)
+			})
+		}),
 		"handle": js.FuncOf(func(_ js.Value, a []js.Value) any {
 			reqJSON := a[0].String()
 			return newPromise(func() (any, error) {
@@ -126,10 +136,37 @@ func rowFrom(v js.Value) (hostapi.Row, error) {
 	return r, err
 }
 
-func (h *jsHost) Store() hostapi.Store         { return h }
-func (h *jsHost) HTTP() hostapi.HTTPClient     { return nil } // arrives with KingsChat in Phase 1
-func (h *jsHost) Mail() hostapi.Mailer         { return nil } // arrives with email OTP in Phase 1
-func (h *jsHost) Passwords() hostapi.Passwords { return h }
+func (h *jsHost) Store() hostapi.Store           { return h }
+func (h *jsHost) HTTP() hostapi.HTTPClient       { return h }
+func (h *jsHost) Mail() hostapi.Mailer           { return nil } // arrives with email OTP in Phase 1
+func (h *jsHost) Passwords() hostapi.Passwords   { return h }
+func (h *jsHost) Signatures() hostapi.Signatures { return jsSignatures{h} }
+
+// Do makes an outbound HTTP call through the host's fetch.
+func (h *jsHost) Do(_ context.Context, r hostapi.HTTPRequest) (hostapi.HTTPResponse, error) {
+	v, err := h.call("httpRequest", toJSON(r))
+	if err != nil {
+		return hostapi.HTTPResponse{}, err
+	}
+	var out hostapi.HTTPResponse
+	if err := json.Unmarshal([]byte(v.String()), &out); err != nil {
+		return hostapi.HTTPResponse{}, err
+	}
+	return out, nil
+}
+
+// Verify checks a signature with the host's native crypto. The message and
+// signature cross as base64url text.
+type jsSignatures struct{ h *jsHost }
+
+func (s jsSignatures) Verify(_ context.Context, c hostapi.SignatureCheck) (bool, error) {
+	v, err := s.h.call("verifySignature", c.Algorithm, c.Certificate,
+		base64.RawURLEncoding.EncodeToString(c.Message), base64.RawURLEncoding.EncodeToString(c.Signature))
+	if err != nil {
+		return false, err
+	}
+	return v.Bool(), nil
+}
 
 func (h *jsHost) Hash(_ context.Context, password string) (string, error) {
 	v, err := h.call("passwordHash", password)

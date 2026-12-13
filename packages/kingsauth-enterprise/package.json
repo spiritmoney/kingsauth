@@ -1,0 +1,32 @@
+{
+  "name": "@kingsauth/enterprise",
+  "version": "0.1.0",
+  "description": "Optional enterprise engine for KingsAuth. Install it next to the core package and turn it on with `enterprise: { enabled: true }`.",
+  "type": "module",
+  "license": "(Apache-2.0 AND LicenseRef-KingsAuth-Engine)",
+  "exports": {
+    ".": {
+      "types": "./dist/js/index.d.ts",
+      "import": "./dist/js/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "LICENSE-ENGINE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
+  "peerDependencies": {
+    "kingsauth": "*"
+  },
+  "scripts": {
+    "build:engine": "./scripts/build-engine.sh",
+    "build:js": "tsc -p tsconfig.build.json",
+    "build": "npm run build:engine && npm run build:js",
+    "test": "node --test test/*.test.ts",
+    "prepublishOnly": "npm run build"
+  }
+}

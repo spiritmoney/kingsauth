@@ -1,14 +1,33 @@
 {
   "name": "kingsauth",
-  "version": "0.0.1-phase0",
-  "description": "Framework-agnostic authentication and authorization.",
+  "version": "0.1.0",
+  "description": "Framework-agnostic authentication and authorization for any server.",
   "type": "module",
-  "license": "SEE LICENSE IN LICENSE.md",
-  "exports": { ".": "./src/index.ts" },
-  "files": ["src", "dist"],
-  "engines": { "node": ">=22.6" },
+  "license": "(Apache-2.0 AND LicenseRef-KingsAuth-Engine)",
+  "exports": {
+    ".": {
+      "types": "./dist/js/index.d.ts",
+      "import": "./dist/js/index.js"
+    }
+  },
+  "bin": {
+    "kingsauth": "./dist/js/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "LICENSE-ENGINE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
   "scripts": {
     "build:engine": "./scripts/build-engine.sh",
-    "test": "node --test test/*.test.ts"
+    "build:js": "tsc -p tsconfig.build.json",
+    "build": "npm run build:engine && npm run build:js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts",
+    "prepublishOnly": "npm run build"
   }
 }

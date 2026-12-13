@@ -118,9 +118,20 @@ func (e *Engine) signInEmail(ctx context.Context, req Request) Response {
 }
 
 func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row, status int) Response {
-	token, err := e.newToken()
+	cookie, err := e.createSession(ctx, req, user, "email")
 	if err != nil {
 		return e.storeError(err)
+	}
+	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
+	resp.Cookies = append(resp.Cookies, cookie)
+	return resp
+}
+
+// createSession stores a new session for the user and returns its cookie.
+func (e *Engine) createSession(ctx context.Context, req Request, user hostapi.Row, method string) (string, error) {
+	token, err := e.newToken()
+	if err != nil {
+		return "", err
 	}
 	now := e.host.Now()
 	id, _ := e.newID()
@@ -130,12 +141,10 @@ func (e *Engine) startSession(ctx context.Context, req Request, user hostapi.Row
 		"createdAt": millis(now), "lastActiveAt": millis(now),
 		"expiresAt": millis(now.Add(time.Duration(e.cfg.SessionAbsolute) * time.Second)),
 	}); err != nil {
-		return e.storeError(err)
+		return "", err
 	}
-	e.audit(ctx, rowString(user, "id"), "sign_in.success", nil)
-	resp := jsonResponse(status, map[string]any{"user": publicUser(user)})
-	resp.Headers["set-cookie"] = e.cookie(token, e.cfg.SessionIdle)
-	return resp
+	e.audit(ctx, rowString(user, "id"), "sign_in.success", map[string]any{"method": method})
+	return e.cookie(token, e.cfg.SessionIdle), nil
 }
 
 func (e *Engine) getSession(ctx context.Context, req Request) Response {
@@ -155,7 +164,7 @@ func (e *Engine) getSession(ctx context.Context, req Request) Response {
 	if now.Sub(rowTime(session, "lastActiveAt")) > sessionRefreshAfter*time.Second {
 		if _, err := e.host.Store().Update(ctx, "session", hostapi.Where{"id": rowString(session, "id")},
 			hostapi.Row{"lastActiveAt": millis(now)}); err == nil {
-			out.Headers["set-cookie"] = e.cookie(cookieValue(header(req, "cookie"), e.cookieName), e.cfg.SessionIdle)
+			out.Cookies = append(out.Cookies, e.cookie(cookieValue(header(req, "cookie"), e.cookieName), e.cfg.SessionIdle))
 		}
 	}
 	return out
@@ -171,7 +180,7 @@ func (e *Engine) signOut(ctx context.Context, req Request) Response {
 		e.audit(ctx, rowString(session, "userId"), "session.revoked", map[string]any{"reason": "sign_out"})
 	}
 	out := jsonResponse(200, map[string]any{"status": "signed_out"})
-	out.Headers["set-cookie"] = e.cookie("", -1)
+	out.Cookies = append(out.Cookies, e.cookie("", -1))
 	return out
 }
 
@@ -228,7 +237,7 @@ func cookieValue(cookieHeader, name string) string {
 
 func publicUser(u hostapi.Row) map[string]any {
 	return map[string]any{
-		"id": u["id"], "email": u["email"], "name": u["name"], "emailVerified": u["emailVerified"],
+		"id": u["id"], "email": u["email"], "name": u["name"], "emailVerified": u["emailVerified"], "image": u["image"],
 	}
 }
 

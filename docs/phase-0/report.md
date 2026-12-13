@@ -7,7 +7,7 @@ Phase 0 sets the foundations for KingsAuth, the framework-agnostic authenticatio
 | Gate | Result |
 | --- | --- |
 | WebAssembly or native add-ons decided | **Passed. WebAssembly.** All three targets met with a wide margin |
-| Key splitting signs a testnet transaction | **Not yet.** The contract is written; the audited protocol libraries could not be downloaded in this build environment |
+| Key splitting signs a testnet transaction | **Not yet.** The library choice is open (see CLAUDE.md). The first Rust contract was unused and has been removed; key splitting starts afresh once the library is chosen |
 
 Phase 1 can start on sign-in now. The key-splitting gate stays open and must pass before Phase 2 starts wallet work.
 
@@ -18,7 +18,6 @@ Phase 1 can start on sign-in now. The key-splitting gate stays open and must pas
 - **WebAssembly bridge.** The engine runs inside the package and calls back into JavaScript for every piece of I/O.
 - **The `kingsauth` package.** `kingsAuth()` returns a standard `(Request) => Response` handler that any framework can mount at `/api/auth/*`, plus `getSession()` for server code, an adapter for Node's built-in HTTP server, and an in-memory store for tests.
 - **Engine checksum.** The package refuses to load an engine file that differs from the one released.
-- **Key-splitting crate.** The Rust contract for key generation, signing and refresh across the device, app and backup shares.
 - **Threat model v0.** See [threat-model.md](threat-model.md).
 
 ## Measurements
@@ -27,10 +26,12 @@ Measured on Node 22 with two CPU cores. Full results are in `packages/kingsauth/
 
 | Measure | Target | Result |
 | --- | --- | --- |
-| Installed size | under 15 MB | **4.1 MB** (engine 4.1 MB, 1.1 MB compressed) |
-| Cold start, from import to first response | under 300 ms | **66 ms** median, 79 ms at the 95th percentile |
-| Added time per request | under 5 ms | **0.22 ms** for a session lookup (0.24 ms total against 0.02 ms for a bare handler) |
-| Sign-in | | **280 ms**, almost all of it deliberate password hashing |
+| Installed size | under 15 MB | **4.2 MB** (engine 4.3 MB, 1.2 MB compressed) |
+| Cold start, from import to first response | under 300 ms | **63 ms** median, 78 ms at the 95th percentile |
+| Added time per request | under 5 ms | **0.23 ms** for a session lookup (0.26 ms total against 0.02 ms for a bare handler) |
+| Sign-in | | **about 340 ms**, almost all of it deliberate password hashing |
+
+These were re-measured after sign-in with KingsChat and the package split were added.
 
 ## Decisions made in this phase
 
@@ -44,12 +45,16 @@ Measured on Node 22 with two CPU cores. Full results are in `packages/kingsauth/
 
 | Item | Reason | Next step |
 | --- | --- | --- |
-| Key splitting signs a testnet transaction | The build environment had no network access, so the DKLs23 and FROST libraries could not be downloaded | Pin the audited releases, add them to `mpc/`, compile to WebAssembly and sign on the Espees testnet |
-| Postgres adapter | Needs a database driver from npm | First task of Phase 1 |
-| `npx kingsauth` commands | Planned for Phase 1 with the 5-minute setup gate | Phase 1 |
+| Key splitting signs a testnet transaction | The library choice (DKLs23 and FROST) is not made yet | Choose and record the library, wire it into `engine/wallet`, sign on an EVM testnet first |
+| Postgres adapter | Needs a database driver from npm | First task of the rest of Phase 1 |
+| `npx kingsauth init` and `doctor` | Started: both exist with the KingsChat options. `migrate` and `generate` wait for the Postgres adapter | Rest of Phase 1 |
 
 ## Needed from Kingsley
 
 1. A GitHub repository for the code.
-2. KingsChat developer credentials (client ID and secret) for Phase 1.
+2. KingsChat developer credentials (a client ID and, for profiles, an API key) to try sign-in against the real KingsChat. The tests use a fake KingsChat that covers every success and error case.
 3. Access to the Espees testnet, with a funded test account, for the key-splitting gate.
+
+## Since this report
+
+Sign in with KingsChat, the `init`, `doctor` and `secret` commands, and the split into a core package and an optional enterprise add-on are built. See [../kingschat.md](../kingschat.md), [../packages.md](../packages.md) and the [changelog](../../CHANGELOG.md). The threat model's KingsChat section is now filled in with what was built.

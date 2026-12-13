@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -85,12 +85,33 @@ type VerifyResult struct {
 	NeedsRehash bool `json:"needsRehash"`
 }
 
+// SignatureCheck asks the host to verify a digital signature. The engine has
+// no key material of its own; it hands over the certificate it fetched and the
+// exact bytes that were signed.
+type SignatureCheck struct {
+	// Algorithm is "RS256": RSASSA-PKCS1-v1_5 with SHA-256.
+	Algorithm string
+	// Certificate is a PEM certificate. Only its public key is used.
+	Certificate string
+	Message     []byte
+	Signature   []byte
+}
+
+// Signatures verifies signatures with the host's native crypto. It reports
+// (false, nil) for a signature that does not match and an error only when the
+// check itself could not run (an unsupported algorithm, an unreadable
+// certificate).
+type Signatures interface {
+	Verify(ctx context.Context, check SignatureCheck) (bool, error)
+}
+
 // Host is everything the engine is allowed to touch.
 type Host interface {
 	Store() Store
 	HTTP() HTTPClient
 	Mail() Mailer
 	Passwords() Passwords
+	Signatures() Signatures
 	Now() time.Time
 	RandomBytes(n int) ([]byte, error)
 	Log(level, msg string, fields map[string]any)

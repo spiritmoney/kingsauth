@@ -1,50 +1,50 @@
 {
   "environment": {
     "node": "v22.23.5",
-    "cpus": 2
+    "cpus": 4
   },
   "size": {
-    "wasmBytes": 4078439,
-    "wasmGzipBytes": 1133783,
-    "installedBytes": 4106741
+    "wasmBytes": 4304992,
+    "wasmGzipBytes": 1183041,
+    "installedBytes": 4381059
   },
   "coldStartMs": {
-    "median": 66.4,
-    "p95": 78.7,
+    "median": 63.4,
+    "p95": 78.4,
     "runs": [
-      73.9,
-      66.6,
-      65.1,
-      70.6,
-      69.2,
-      77.5,
-      63.1,
-      64.3,
-      78.7,
-      74.7,
-      64.3,
-      64.3,
-      66.4,
+      66.8,
+      66,
+      78.4,
+      74.1,
+      60.7,
+      60.1,
+      60.8,
+      60.5,
+      61.8,
+      65,
       62.3,
-      64.7
+      63.4,
+      62.2,
+      65,
+      69.9
     ]
   },
   "perRequest": {
     "jsBaseline": {
-      "medianMs": 0.016,
-      "p95Ms": 0.037
+      "medianMs": 0.019,
+      "p95Ms": 0.045
     },
     "health": {
-      "medianMs": 0.085,
-      "p95Ms": 0.297
+      "medianMs": 0.108,
+      "p95Ms": 0.189
     },
     "sessionLookup": {
-      "medianMs": 0.236,
-      "p95Ms": 0.436
+      "medianMs": 0.251,
+      "p95Ms": 0.349
     },
-    "sessionOverheadMs": 0.22
+    "sessionOverheadMs": 0.232
   },
-  "signInMs": 280.1,
+  "signInMs": 342.3,
   "passwordAlgorithm": "scrypt",
   "gate": {
     "installedUnder15MB": true,

@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the engine release.
-const Version = "0.0.1-phase0"
+const Version = "0.1.0"
 
 // Config is the part of auth.ts the engine needs.
 type Config struct {
@@ -27,6 +27,8 @@ type Config struct {
 	// Session lifetimes, in seconds. Zero means the default.
 	SessionIdle     int `json:"sessionIdle"`
 	SessionAbsolute int `json:"sessionAbsolute"`
+	// KingsChat turns on sign-in with KingsChat when set.
+	KingsChat *KingsChatConfig `json:"kingschat,omitempty"`
 }
 
 // Request and Response mirror the standard web Request and Response.
@@ -40,7 +42,10 @@ type Request struct {
 type Response struct {
 	Status  int               `json:"status"`
 	Headers map[string]string `json:"headers"`
-	Body    string            `json:"body"`
+	// Cookies are Set-Cookie values. They are kept apart from Headers because
+	// a response can set more than one.
+	Cookies []string `json:"cookies,omitempty"`
+	Body    string   `json:"body"`
 }
 
 // Engine handles requests for one configured app.
@@ -50,6 +55,7 @@ type Engine struct {
 	secure     bool
 	cookieName string
 	dummy      dummy
+	kc         *kingsChat
 }
 
 const (
@@ -102,7 +108,15 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if secure {
 		name = "__Host-kingsauth.session"
 	}
-	return &Engine{cfg: cfg, host: host, secure: secure, cookieName: name}, nil
+	e := &Engine{cfg: cfg, host: host, secure: secure, cookieName: name}
+	if cfg.KingsChat != nil {
+		kc, err := newKingsChat(*cfg.KingsChat, secure, cfg.BasePath)
+		if err != nil {
+			return nil, err
+		}
+		e.kc = kc
+	}
+	return e, nil
 }
 
 // Handle answers one request. It never panics on bad input; every failure is
@@ -126,15 +140,19 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	route := strings.TrimPrefix(path, e.cfg.BasePath)
 	method := strings.ToUpper(req.Method)
 
-	if method != "GET" && method != "HEAD" && method != "OPTIONS" {
-		if !e.originAllowed(header(req, "origin")) {
-			return errorResponse(403, "origin_not_trusted", "This origin is not in trustedOrigins.")
-		}
+	if method != "GET" && method != "HEAD" && method != "OPTIONS" && !e.originOK(method, route, header(req, "origin")) {
+		return errorResponse(403, "origin_not_trusted", "This origin is not in trustedOrigins.")
 	}
 
 	switch {
 	case method == "GET" && route == "/ok":
-		return jsonResponse(200, map[string]any{"ok": true, "engine": Version, "hostInterface": hostapi.Version})
+		return jsonResponse(200, map[string]any{"ok": true, "engine": Version, "edition": Edition, "hostInterface": hostapi.Version})
+	case method == "GET" && route == "/sign-in/kingschat" && e.kc != nil:
+		return e.kingsChatStart(ctx, req, u)
+	case method == "POST" && route == kcCallbackRoute && e.kc != nil:
+		return e.kingsChatCallback(ctx, req)
+	case method == "POST" && route == "/kingschat/code" && e.kc != nil:
+		return e.kingsChatCode(ctx, req)
 	case method == "GET" && route == "/session":
 		return e.getSession(ctx, req)
 	case method == "POST" && route == "/sign-up/email" && e.cfg.EmailPassword:
@@ -145,6 +163,25 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		return e.signOut(ctx, req)
 	}
 	return errorResponse(404, "not_found", "No KingsAuth route matches this path.")
+}
+
+// originOK is the cross-site request check for requests that change state.
+//
+// Two KingsChat routes are treated differently. The callback is a form post
+// made by KingsChat's own page, so its Origin is never one of ours; the state
+// value checked against a cookie protects it instead. The mobile code route
+// is called by native apps, which send no Origin; a request that does carry
+// one is a browser and must be trusted.
+func (e *Engine) originOK(method, route, origin string) bool {
+	if method == "POST" && e.kc != nil {
+		switch route {
+		case kcCallbackRoute:
+			return true
+		case "/kingschat/code":
+			return origin == "" || e.originAllowed(origin)
+		}
+	}
+	return e.originAllowed(origin)
 }
 
 func (e *Engine) originAllowed(origin string) bool {
@@ -180,6 +217,8 @@ func jsonResponse(status int, body any) Response {
 	}
 }
 
+// errorResponse is the only way the engine reports a failure. Every code used
+// with it must be listed in ErrorCodes; a test enforces that.
 func errorResponse(status int, code, message string) Response {
 	return jsonResponse(status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }

@@ -1,0 +1,81 @@
+# KingsAuth
+
+> KingsAuth is a framework-agnostic authentication and authorization framework, built first for Loveworld Kingdom developers and open to everyone. It runs on the server of your app, in any framework that speaks web Request and Response. It ships no UI components: build your own screens and call the routes below.
+
+Install: `npm install kingsauth` (core). Optional add-on: `npm install @kingsauth/enterprise`, then set `enterprise: { enabled: true }`.
+Needs Node 22.6 or later. Postgres is required in production; KingsAuth refuses to start without a database.
+
+## Set up
+
+1. `npx kingsauth init --base-url https://app.example.com --kingschat-client-id ID --kingschat-api-key KEY` writes auth.ts and .env. The two KingsChat options are optional.
+2. Connect Postgres in auth.ts.
+3. `npx kingsauth doctor` checks the setup and exits non-zero on a failure.
+4. Mount `auth.handler` (a `(Request) => Promise<Response>`) at /api/auth/* in your framework.
+
+```ts
+import { kingsAuth } from "kingsauth";
+export const auth = kingsAuth({
+  baseURL, secret, trustedOrigins: [baseURL], database,
+  emailAndPassword: { enabled: true },
+  kingschat: { clientId, apiKey }, // optional
+});
+```
+
+Server code: `await auth.getSession(headers)` returns `{ user, session }`; `await auth.kingschat.getAccessToken(userId)` returns a working KingsChat token (server only).
+
+## Routes (under /api/auth)
+
+- GET /ok: health check, engine version and edition
+- GET /session: the signed-in user, or null
+- POST /sign-up/email: body { email, password, name }
+- POST /sign-in/email: body { email, password }
+- POST /sign-out
+- GET /sign-in/kingschat: starts KingsChat sign-in (redirect). Query: callbackURL (a path on your app), forceLogin=true
+- POST /callback/kingschat: KingsChat's form post of code and origin. Register https://YOUR-DOMAIN/api/auth/callback/kingschat in the KingsChat developer portal. Not called by your code
+- POST /kingschat/code: body { code }; finishes sign-in for a mobile app using a code from a native KingsChat SDK
+
+## KingsChat facts
+
+- `origin` is the state: random, single use, 10 minutes, checked against a SameSite=None; Secure; HttpOnly cookie scoped to the callback path. There is no PKCE and no client secret.
+- The code is exchanged at once. The access token is checked (RS256, issuer kingschat, acid equals your client ID, exp in milliseconds). `sub` is the stable user id.
+- With apiKey set, the profile is read. An email is kept only if KingsChat says it is verified, and a KingsChat account is never linked to an existing user by email alone.
+- KingsChat tokens are encrypted at rest and never sent to the browser.
+- The portal's Test Redirect URL posts origin=kingschat-redirect-url-test and gets the error code kingschat_redirect_test. That means the address is reachable.
+
+## Command line options
+
+- --base-url (init)
+- --kingschat-client-id (init)
+- --kingschat-api-key (init)
+- --dir (init, doctor)
+- --force (init)
+- --kingschat (doctor)
+
+## Error codes
+
+Errors are JSON: { "error": { "code", "message" } }. Branch on the code.
+
+- bad_request (400)
+- invalid_email (400)
+- weak_password (400)
+- invalid_credentials (401)
+- origin_not_trusted (403)
+- not_found (404)
+- internal_error (500)
+- storage_error (500)
+- kingschat_redirect_test (400)
+- kingschat_bad_callback (400)
+- kingschat_state_mismatch (400)
+- kingschat_state_expired (400)
+- kingschat_code_rejected (401)
+- kingschat_token_invalid (401)
+- kingschat_reauth_required (401)
+- kingschat_invalid_client (500)
+- kingschat_bad_response (502)
+- kingschat_unavailable (502)
+
+## More
+
+- docs/reference.md: every route, error code, setting and option
+- docs/kingschat.md: KingsChat in full
+- docs/packages.md: the two packages and the enterprise add-on

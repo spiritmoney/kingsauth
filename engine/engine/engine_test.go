@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -20,18 +21,33 @@ type fakeHost struct {
 	mu   sync.Mutex
 	data map[string][]hostapi.Row
 	now  time.Time
+	logs []string
 }
 
 func newFakeHost() *fakeHost {
 	return &fakeHost{data: map[string][]hostapi.Row{}, now: time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)}
 }
 
-func (h *fakeHost) Store() hostapi.Store               { return h }
-func (h *fakeHost) HTTP() hostapi.HTTPClient           { return nil }
-func (h *fakeHost) Mail() hostapi.Mailer               { return nil }
-func (h *fakeHost) Passwords() hostapi.Passwords       { return fakePasswords{} }
-func (h *fakeHost) Now() time.Time                     { return h.now }
-func (h *fakeHost) Log(string, string, map[string]any) {}
+func (h *fakeHost) Store() hostapi.Store           { return h }
+func (h *fakeHost) HTTP() hostapi.HTTPClient       { return realHTTP{} }
+func (h *fakeHost) Signatures() hostapi.Signatures { return realSignatures{} }
+func (h *fakeHost) Mail() hostapi.Mailer           { return nil }
+func (h *fakeHost) Passwords() hostapi.Passwords   { return fakePasswords{} }
+func (h *fakeHost) Now() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.now
+}
+func (h *fakeHost) advance(d time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.now = h.now.Add(d)
+}
+func (h *fakeHost) Log(level, msg string, f map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.logs = append(h.logs, level+": "+msg+" "+fmt.Sprint(f))
+}
 func (h *fakeHost) RandomBytes(n int) ([]byte, error) {
 	b := make([]byte, n)
 	_, err := rand.Read(b)
@@ -124,11 +140,10 @@ func get(e *Engine, path, cookie string) Response {
 
 func sessionCookie(t *testing.T, r Response) string {
 	t.Helper()
-	sc := r.Headers["set-cookie"]
-	if sc == "" {
+	if len(r.Cookies) == 0 {
 		t.Fatalf("no cookie set: %d %s", r.Status, r.Body)
 	}
-	return strings.SplitN(sc, ";", 2)[0]
+	return strings.SplitN(r.Cookies[0], ";", 2)[0]
 }
 
 func TestConfigFailsClosed(t *testing.T) {
@@ -156,7 +171,7 @@ func TestSignUpSessionSignOut(t *testing.T) {
 	if !strings.HasPrefix(c, "__Host-kingsauth.session=") {
 		t.Fatalf("expected __Host- cookie on https, got %s", c)
 	}
-	if !strings.Contains(r.Headers["set-cookie"], "HttpOnly") || !strings.Contains(r.Headers["set-cookie"], "Secure") {
+	if !strings.Contains(r.Cookies[0], "HttpOnly") || !strings.Contains(r.Cookies[0], "Secure") {
 		t.Fatal("cookie must be HttpOnly and Secure")
 	}
 	// The stored session holds a hash, never the token.

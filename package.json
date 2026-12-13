@@ -1,0 +1,16 @@
+{
+  "name": "kingsauth-workspace",
+  "private": true,
+  "workspaces": ["packages/kingsauth", "packages/kingsauth-enterprise"],
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "build": "npm run build -ws --if-present",
+    "test": "npm test -ws --if-present",
+    "names": "node scripts/apply-names.mjs",
+    "size": "node scripts/size-check.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
