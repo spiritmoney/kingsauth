@@ -18,7 +18,7 @@ const out = resolve(root, process.env.DOCS_OUT ?? "dist");
 // still built, and goes under "More", so nothing in docs/ is ever left out.
 const groups: { name: string; pages: string[] }[] = [
   { name: "Start here", pages: ["README.md", "setup.md"] },
-  { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "permissions.md", "cli.md"] },
+  { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "permissions.md", "cli.md", "start-up-checks.md"] },
   { name: "Guides", pages: ["kingschat.md", "wallets-quickstart.md", "wallet-networks.md", "wallets.md", "bundlers-and-paymasters.md", "wallet-troubleshooting.md", "packages.md"] },
   { name: "Hosted wallet service", pages: ["wallet-service/README.md", "wallet-service/runbook.md", "hosting/wallet-service.md", "hosting/live-testnets.md"] },
   {

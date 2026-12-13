@@ -77,7 +77,7 @@ test("production: a database that is behind stops start-up, names the command, a
   const pool = new pg.Pool({ connectionString: db.url });
   try {
     await withNodeEnv("production", async () => {
-      await assert.rejects(app(pool).ready(), /schema is behind[\s\S]*npx kingsauth migrate[\s\S]*deploy step/);
+      await assert.rejects(app(pool).ready(), /database is behind[\s\S]*npx kingsauth migrate[\s\S]*deploy step/);
       const { rows } = await pool.query(`SELECT to_regclass('public.kingsauth_migrations') AS t`);
       assert.equal(rows[0].t, null, "nothing was created");
       // After the deploy step has run, it starts.

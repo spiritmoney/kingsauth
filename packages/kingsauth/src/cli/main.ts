@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { initCommand, frameworks } from "./init.ts";
+import { addCommand, addable } from "./add.ts";
 import { migrateCommand } from "./migrate.ts";
 import { generateCommand, orms } from "./generate.ts";
 import { doctorCommand } from "./doctor.ts";
@@ -18,33 +19,36 @@ const help = `kingsauth: set up and check KingsAuth
 Usage: npx kingsauth <command> [flags]
 
 Commands
-  init       Add KingsAuth to this app: auth file, /api/auth/* mount, env values
+  init       Add KingsAuth to this app: auth file, /api/auth/* mount, start-up file
+  add        Turn on one more part in an app that uses KingsAuth: ${addable.join(", ")}
   migrate    Create or update KingsAuth's tables in Postgres
   generate   Print KingsAuth's tables for your ORM
   doctor     Check the setup; exits 1 when a check fails
-  secret     Print a new app secret
+  secret     Print a new random value for KINGSAUTH_SECRET
   rotate-wallet-key   Seal every wallet piece with the current KINGSAUTH_WALLET_KEY
 
 Flags
   --yes, -y              Never ask; use defaults (also when input is not a terminal)
+  --config <file>        add, doctor, rotate-wallet-key: path to your auth file
   --cwd <dir>            Run in another folder
   --framework <name>     init: ${frameworks.join(" | ")}
-  --db-url <url>         init, migrate, doctor: Postgres URL (default: DATABASE_URL)
-  --base-url <url>       init: your app's URL (default: http://localhost:<framework port>)
+  --db-url <url>         migrate, doctor: Postgres URL (default: DATABASE_URL in the environment); init: the value to print
+  --base-url <url>       init: your app's URL, printed as KINGSAUTH_URL (default: http://localhost:<framework port>)
   --install / --no-install   init: install kingsauth and pg if missing (asks when neither is given)
   --kingschat-client-id <id>   init: turn on KingsChat sign-in
-  --wallet-chains <list> init: prepare wallets: KINGSAUTH_WALLET_KEY, an RPC env var per chain and a commented wallets block
+  --wallet-chains <list> init: also write the wallets block for these chains (the same as running add wallets)
+  --chains <list>        add wallets: chains to turn on, such as base-sepolia,polygon-amoy
   --kingschat-api-key <key>    init: KingsChat API key (needs --kingschat-client-id)
-  --dry-run              migrate: list what would be applied
+  --dry-run              migrate: list what would be applied; add: show the change only
   --print                migrate: print the SQL instead of running it
   --orm <name>           generate: ${orms.join(" | ")} (default: sql)
   --out <file>           generate: write to a file instead of printing
-  --config <file>        doctor, rotate-wallet-key: path to your auth file
-  --json                 doctor, rotate-wallet-key: machine-readable output
+  --json                 doctor, rotate-wallet-key, add: machine-readable output (add includes the new values)
   --strict               doctor: treat warnings as failures
   --offline              doctor: do not call your RPC, bundler or paymaster
-  --write                secret: add KINGSAUTH_SECRET to .env if it is not set
   --help, -h             Show this help
+
+No command reads or writes an env file. Values the commands print are for you to put where your app keeps its settings.
 
 Exit codes: 0 success, 1 a check or command failed, 2 wrong usage.
 `;
@@ -76,7 +80,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
         json: { type: "boolean" },
         strict: { type: "boolean" },
         offline: { type: "boolean" },
-        write: { type: "boolean" },
+        chains: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -91,7 +95,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
     out(help);
     return command || v.help ? 0 : 2;
   }
-  const ctx: Ctx = { cwd: v.cwd ?? io.cwd ?? process.cwd(), yes: !!v.yes || !!io.yes, out, err };
+  const ctx: Ctx = { cwd: v.cwd ?? io.cwd ?? process.cwd(), yes: !!v.yes || !!io.yes, out, err, prompt: io.prompt };
   try {
     switch (command) {
       case "init":
@@ -100,6 +104,8 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
           framework: v.framework, dbUrl: v["db-url"], baseUrl: v["base-url"],
           install: v["no-install"] ? false : v.install ?? (ctx.yes ? true : undefined),
         });
+      case "add":
+        return await addCommand(ctx, positionals[1], { chains: v.chains, config: v.config, dryRun: v["dry-run"], json: v.json });
       case "migrate":
         return await migrateCommand(ctx, { dbUrl: v["db-url"], dryRun: v["dry-run"], print: v.print });
       case "generate":
@@ -107,7 +113,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
       case "doctor":
         return await doctorCommand(ctx, { dbUrl: v["db-url"], config: v.config, json: v.json, strict: v.strict, offline: v.offline });
       case "secret":
-        return await secretCommand(ctx, { write: v.write });
+        return await secretCommand(ctx);
       case "rotate-wallet-key":
         return await rotateCommand(ctx, { config: v.config, json: v.json });
       default:

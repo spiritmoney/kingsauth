@@ -25,7 +25,7 @@ What is included:
 - Rate limits and a breach check for passwords
 - Adapters for node-postgres, Prisma, Drizzle and TypeORM
 - Enterprise features (SAML, SCIM, OpenID Connect provider, log drains, Sentinel) in the optional add-on package `@kingsauth/enterprise` (placeholder name)
-- `npx kingsauth init | migrate | generate | doctor | secret`
+- `npx kingsauth init | add wallets | migrate | generate | doctor | secret`
 
 The full documentation is in this package's `docs` folder: start with `docs/setup.md`. AI agents can read `docs/llms.txt`.
 

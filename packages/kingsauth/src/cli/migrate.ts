@@ -9,7 +9,7 @@ export async function migrateCommand(ctx: Ctx, opts: { dbUrl?: string; dryRun?: 
   }
   const url = databaseURL(ctx, opts.dbUrl);
   if (!url) {
-    throw new UsageError("No database to migrate. Pass --db-url postgres://... or set DATABASE_URL in .env.");
+    throw new UsageError("No database to migrate. Pass --db-url postgres://... or set DATABASE_URL in the environment of this command.");
   }
   return withClient(ctx, url, async (client) => {
     if (opts.dryRun) {

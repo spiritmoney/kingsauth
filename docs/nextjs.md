@@ -21,7 +21,7 @@ npx kingsauth init --yes --framework next
 npx kingsauth migrate
 ```
 
-This writes `lib/auth.js` (or `.ts`) and `app/api/auth/[...all]/route.js` for you, and fills `.env`. The rest of this page explains what those two files hold.
+This writes `lib/auth.js` (or `.ts`) and `app/api/auth/[...all]/route.js` for you, and `instrumentation.js`, which makes Next.js load the auth file when the server starts so your settings are checked at once, and prints the values to put in your environment. The rest of this page explains what those two files hold.
 
 ## 2. The route file
 

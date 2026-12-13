@@ -4,46 +4,117 @@
 npx kingsauth <command> [flags]
 ```
 
-Every question the command asks can also be answered with a flag. With `--yes`, or when input is not a terminal, it never waits for an answer, so people, scripts and AI agents can all run it.
+Every question the command asks can also be answered with a flag. With `--yes`, or when input is not a terminal, it never waits for an answer, so people, scripts and AI agents can all run it. The commands are `init`, `add`, `migrate`, `generate`, `doctor`, `secret` and `rotate-wallet-key`.
 
 Exit codes: `0` success, `1` a check or command failed, `2` wrong usage (an unknown flag or value).
 
+## No env files
+
+No command creates, reads or writes `.env` or any other env file, and none edits `.gitignore`. Where a command makes a value for you, it prints the value and you put it where your app keeps its settings. Commands that need a setting, such as `migrate` and `doctor`, read it from the environment of the shell that runs them, or from a flag. To use your `.env` file with them, let Node load it:
+
+```sh
+node --env-file=.env node_modules/kingsauth/lib/cli/main.js migrate
+```
+
 ## init
 
-Adds KingsAuth to the app in the current folder.
+Adds KingsAuth to the app in the current folder: the auth file, the `/api/auth/*` mount and, for frameworks that load files lazily, the start-up file. It prints what it made, then the values to add to your environment.
 
 ```sh
 npx kingsauth init --yes
 ```
 
+```txt
+  ✓ Created lib/auth.ts
+  ✓ Created app/api/auth/[...all]/route.ts
+  ✓ Created instrumentation.ts
+
+  Add to your environment:
+
+  KINGSAUTH_SECRET=<a new random value>
+  DATABASE_URL=
+```
+
+If your `.env` file is not ignored by git, one more line follows: `! Add .env to .gitignore`. `init` only reports it, and never edits `.gitignore`.
+
 | Flag | What it does |
 | --- | --- |
 | `--yes`, `-y` | Never ask. Uses the detected framework, installs packages. |
 | `--framework <name>` | `next`, `sveltekit`, `nuxt`, `astro`, `hono`, `express`, `node` or `other`. Detected from `package.json` when left out. |
-| `--db-url <url>` | Writes `DATABASE_URL` to `.env`. Defaults to `DATABASE_URL` already in your environment. |
-| `--base-url <url>` | Writes `KINGSAUTH_URL`. Defaults to `http://localhost:<your framework's port>`. |
+| `--db-url <url>` | Prints `DATABASE_URL` with this value. |
+| `--base-url <url>` | Prints `KINGSAUTH_URL` with this value. Your auth file uses `http://localhost:<your framework's port>` when it is not set. |
 | `--install`, `--no-install` | Install `kingsauth` and `pg` if they are missing, or not. |
-| `--kingschat-client-id <id>` | Turns on KingsChat sign-in: writes `KINGSCHAT_CLIENT_ID` and a `kingschat` block in the auth file, and prints the redirect address to register. |
-| `--kingschat-api-key <key>` | Writes `KINGSCHAT_API_KEY` (server only). Needs `--kingschat-client-id`. |
-| `--wallet-chains <list>` | Prepares wallets for the chains you choose, comma separated (for example `base-sepolia,ethereum-sepolia`). Adds a commented `wallets` block to the auth file with `walletKey` and one `rpcUrl` line per chain, and an empty `<CHAIN>_RPC_URL=` line per chain to the env file. Main network keys and unknown keys are refused, and the message lists the supported ones. |
+| `--kingschat-client-id <id>` | Turns on KingsChat sign-in: adds a `kingschat` block to the auth file, prints `KINGSCHAT_CLIENT_ID` and the redirect address to register. |
+| `--kingschat-api-key <key>` | Prints `KINGSCHAT_API_KEY` (server only). Needs `--kingschat-client-id`. |
+| `--wallet-chains <list>` | Also writes the wallets block for the chains you choose, comma separated (for example `base-sepolia,ethereum-sepolia`), the same block [add wallets](#add) writes, and prints `KINGSAUTH_WALLET_KEY` and an empty `<CHAIN>_RPC_URL=` for each. Main network keys and unknown keys are refused. |
 | `--cwd <dir>` | Run in another folder. |
 
-Every run also writes `KINGSAUTH_SECRET` and `KINGSAUTH_WALLET_KEY` (two different random values) into your env file, each only when it is not already there, and adds `.env` and `.env.local` to `.gitignore`. There is no separate command to run for either. `init` invents no RPC address: you paste the one your provider gave you, then remove the comment marks from the block.
+`init` invents no RPC address: you paste the one your provider gave you.
 
 What it writes:
 
-| Framework | Auth file | Mount |
-| --- | --- | --- |
-| Next.js | `lib/auth.js` (or `src/lib/auth.js`) | `app/api/auth/[...all]/route.js` |
-| SvelteKit | `src/lib/server/auth.js` | `src/routes/api/auth/[...all]/+server.js` |
-| Nuxt | `server/utils/auth.js` | `server/api/auth/[...all].js` |
-| Astro | `src/lib/auth.js` | `src/pages/api/auth/[...all].js` |
-| Hono | `auth.mjs` | one line after `new Hono()` in your entry file |
-| Express | `auth.mjs` | one line after `express()` in your entry file, before body parsers |
-| Node | `auth.mjs` | a new `server` file when the app has none |
-| other | `auth.mjs` | prints the two lines to add by hand |
+| Framework | Auth file | Mount | Start-up file |
+| --- | --- | --- | --- |
+| Next.js | `lib/auth.js` (or `src/lib/auth.js`) | `app/api/auth/[...all]/route.js` | `instrumentation.js` |
+| SvelteKit | `src/lib/server/auth.js` | `src/routes/api/auth/[...all]/+server.js` | `src/hooks.server.js` |
+| Nuxt | `server/utils/auth.js` | `server/api/auth/[...all].js` | `server/plugins/kingsauth.js` |
+| Astro | `src/lib/auth.js` | `src/pages/api/auth/[...all].js` | `src/middleware.js` |
+| Hono | `auth.mjs` | one line after `new Hono()` in your entry file | none |
+| Express | `auth.mjs` | one line after `express()` in your entry file, before body parsers | none |
+| Node | `auth.mjs` | a new `server` file when the app has none | none |
+| other | `auth.mjs` | prints the two lines to add by hand | none |
 
-For Hono, Express and Node, the auth file is `auth.js` in an ES module app. When `init` cannot find a single entry file to change, it prints the two lines to add instead. Files use `.ts` when the app uses TypeScript. `init` never overwrites a file that exists, and never changes an env value you already set. It adds `.env` to `.gitignore`.
+The start-up file makes your framework load the auth file when the server starts, so the [start-up checks](start-up-checks.md) run when you start the app and not on the first request. Hono, Express, NestJS and plain Node load the auth file when the server starts anyway. If the start-up file already exists, `init` adds one import to it and leaves the rest as it is; when it cannot do that safely, it prints the line to add.
+
+Files use `.ts` when the app uses TypeScript, and `.js` or `.mjs` otherwise. `init` never overwrites a file that exists.
+
+## add
+
+Turns on one more part of KingsAuth in an app that already uses it. Today there is one: `wallets`.
+
+```sh
+npx kingsauth add wallets --chains base-sepolia
+```
+
+It finds your auth file, and edits it with a code parser rather than text search, so your formatting and comments stay. It shows the lines it will add and asks first:
+
+```txt
+  Changes to lib/auth.ts:
+
+  +    wallets: {
+  +      walletKey: process.env.KINGSAUTH_WALLET_KEY,
+  +      chains: {
+  +        "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL },
+  +      },
+  +    },
+
+  Apply this change? (y/n) y
+  ✓ Updated lib/auth.ts
+
+  Add to your environment:
+
+  KINGSAUTH_WALLET_KEY=<a new random value>
+  BASE_SEPOLIA_RPC_URL=
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--chains <list>` | The chains to turn on, comma separated. Required. Main networks are refused: `"base" is a main network. Wallets run on test networks until the audit.` Unknown keys are refused with the list of supported ones. |
+| `--yes`, `-y` | Do not ask. The answer line still prints, as `y`. |
+| `--dry-run` | Print the lines it would add and stop. Nothing is written. |
+| `--json` | One JSON object for scripts and agents, with the new values included (`env`), the added lines (`diff`) and whether it applied. Does not ask. |
+| `--config <file>` | Your auth file, when it is not where `init` puts it. |
+
+What it does and does not do:
+
+- If your auth file already has `wallets`, it adds only the chains that are missing. It never changes or duplicates an entry you wrote. When the wallets block has no `walletKey`, it adds that one line too.
+- If `KINGSAUTH_WALLET_KEY` is already in the file, it prints no new key, only the new `<CHAIN>_RPC_URL=` lines.
+- It also makes sure the start-up file exists (the table under [init](#init)), and prints `✓ Created instrumentation.ts` or `✓ Updated instrumentation.ts` when it had to.
+- When the file cannot be read as code, or the settings are not an object written in place (for example `kingsAuth(config)`, or all on one line), it changes nothing, says why in one line, prints the exact block to paste, and exits with `1`.
+- It never touches an env file. The key it prints is made with a secure random source and goes to your terminal only: not to a file and not to a log.
+- With no auth file it says to run `init` first.
+
+What an RPC address is, where to get one, and why the wallet key must be kept safe are explained in the [wallets quickstart](wallets-quickstart.md#already-using-kingsauth-add-wallets).
 
 ## migrate
 
@@ -55,7 +126,7 @@ npx kingsauth migrate
 
 | Flag | What it does |
 | --- | --- |
-| `--db-url <url>` | Postgres address. Defaults to `DATABASE_URL` from the environment or `.env`. |
+| `--db-url <url>` | Postgres address. Defaults to `DATABASE_URL` in the environment of the command. |
 | `--dry-run` | Lists the migrations that would be applied, and changes nothing. |
 | `--print` | Prints the SQL instead of running it, for your own migration tool. |
 
@@ -108,18 +179,17 @@ npx kingsauth doctor
 | `--strict` | Treat warnings as failures. |
 | `--offline` | Do not call your RPC, bundler or paymaster. Their checks then warn that they were not asked. |
 
-The same checks (except the client bundle scan, which needs your built files) run when your app starts. An error stops start-up with the fix, and a warning prints once. Keep the command for CI. Provider addresses usually hold an API key, so doctor prints only the host (`https://rpc.example/...`), never the full address.
+The settings come from the environment of the command, like every command ([No env files](#no-env-files)). The same checks (except the client bundle scan, which needs your built files) run when your app starts: see [Start-up checks](start-up-checks.md). Keep the command for CI. Provider addresses usually hold an API key, so doctor prints only the host (`https://rpc.example/...`), never the full address.
 
 Exits with `1` when a check fails (or warns, with `--strict`), so it fits in CI after your production build.
 
 ## secret
 
 ```sh
-npx kingsauth secret          # prints a new secret
-npx kingsauth secret --write  # adds KINGSAUTH_SECRET to .env if it is not set
+npx kingsauth secret   # prints a new random value
 ```
 
-Changing the secret signs everyone out.
+It prints the value and writes nothing. Use it for `KINGSAUTH_SECRET`, or for a new `KINGSAUTH_WALLET_KEY`. Changing the secret signs everyone out.
 
 ## rotate-wallet-key
 

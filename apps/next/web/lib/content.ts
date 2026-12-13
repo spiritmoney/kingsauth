@@ -31,7 +31,7 @@ const groups: { name: string; pages: string[] }[] = [
   { name: "Infrastructure", pages: ["dashboard.md", "projects-and-keys.md", "usage-and-plans.md", "wallet-service/README.md", "wallet-service/runbook.md", "hosting/wallet-service.md", "hosting/live-testnets.md"] },
   { name: "Guides", pages: ["protect-routes.md", "going-live.md", "troubleshooting.md"] },
   { name: "AI Resources", pages: ["llms.md", "coding-agents.md"] },
-  { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "cli.md", "glossary.md", "faq.md"] },
+  { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "cli.md", "start-up-checks.md", "glossary.md", "faq.md"] },
   {
     name: "Project reports",
     pages: [

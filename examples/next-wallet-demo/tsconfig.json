@@ -5,6 +5,6 @@
     "isolatedModules": true, "incremental": true, "resolveJsonModule": true, "types": ["node"],
     "plugins": [{ "name": "next" }], "allowJs": true, "esModuleInterop": true, "paths": { "@/*": ["./*"] }
   },
-  "include": ["next-env.d.ts", "app", "lib", "test", "next.config.ts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
+  "include": ["next-env.d.ts", "instrumentation.ts", "app", "lib", "test", "next.config.ts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
   "exclude": ["node_modules"]
 }

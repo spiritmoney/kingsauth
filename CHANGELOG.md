@@ -7,7 +7,7 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 ### Added
 
 - **Wallets are simpler to turn on, with nothing dropped.**
-  - `npx kingsauth init` writes `KINGSAUTH_SECRET` and `KINGSAUTH_WALLET_KEY` (different random values, never over existing ones) and adds `.env` to `.gitignore`. `--wallet-chains base-sepolia,ethereum-sepolia` also adds an empty `<CHAIN>_RPC_URL` line per chain and a commented `wallets` block to the auth file.
+  - `npx kingsauth add wallets --chains base-sepolia` adds the `wallets` block to your auth file (see the next entry). `npx kingsauth init --wallet-chains a,b` writes the same block into a new auth file.
   - Start-up checks. A missing or short `wallets.walletKey`, a key equal to the secret, no chains, an unsupported chain key (the message lists them), a missing `rpcUrl`, and an `rpcUrl` that does not answer or serves another chain id each stop start-up with the setting and the fix. The doctor's checks that need no files run at start-up too: errors stop it, warnings print once. `auth.ready()` resolves when they have passed. `npx kingsauth doctor` stays for CI.
   - In development the tables are made at start-up (pg adapter), using the same lock as `kingsauth migrate`. In production KingsAuth never migrates: a database that is behind stops start-up and the message says to run `npx kingsauth migrate` in the deploy step.
   - The handler serves `wallet.wasm` at `/api/auth/wallet.wasm` (long cache, a version in the address). The client loads it from there by default, so `createClient()` needs no arguments on the same origin, and there is no copy step.
@@ -15,6 +15,9 @@ All notable changes are listed here, newest first. Versions follow semantic vers
   - New error codes in the client: `backup_unavailable`, `chain_required`.
   - Docs: the quickstart and the wallets guide are rewritten around the wallets block and `ensure()`, and explain what an RPC address is and where to get one, without recommending one. Optional settings are in an Options section.
 
+- **`npx kingsauth add wallets --chains <keys>`**, the first of a small `add` command family. It finds your auth file and edits it with a code parser (`@babel/parser`), never with string edits, so formatting and comments stay. It adds the `wallets` block, or only the chains that are missing when one exists (existing entries are never changed or duplicated), shows the added lines, asks, and prints the values to add to your environment (a new `KINGSAUTH_WALLET_KEY`, unless the file already refers to one, and an empty `<CHAIN>_RPC_URL=` per new chain). When the file cannot be read as code or the settings are not an object written in place, it changes nothing, says why in one line and prints the block to paste (exit 1). Flags: `--yes`, `--dry-run` (the change only), `--json` (everything, including the new key), `--config`. Main networks and unknown chains are refused.
+- **Start-up files.** `init` and `add wallets` make sure your framework loads the auth file when the server starts: `instrumentation.ts` for Next.js, `src/hooks.server.ts` for SvelteKit, `server/plugins/kingsauth.ts` for Nuxt, `src/middleware.ts` for Astro. An existing file gets one import added, by the same parser. Express, NestJS, Hono and plain Node load the auth file when the server starts and need none.
+- **Start-up messages.** A failure prints `✗ kingsauth can't start`, then one reason and one fix for each problem; success prints `✓ kingsauth ready`. Docs: a new "Start-up checks" page lists every message and its fix; a test fails when a settings message is missing from it.
 - **Sign in with KingsChat.** Give `kingschat: { clientId }` in your auth file, and optionally `apiKey` to also read each person's name, picture and verified email.
   - `GET /api/auth/sign-in/kingschat` starts it. KingsChat posts back to the fixed address `/api/auth/callback/kingschat`, which is what you register in the KingsChat developer portal.
   - `POST /api/auth/kingschat/code` lets a mobile app finish a sign-in with a code.
@@ -35,6 +38,12 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 - `docs/release/mvp-report.md`: what is done and what waits on the project owner.
 
 ### Changed
+
+- **No command reads or writes an env file.** `init` no longer writes `.env` or edits `.gitignore`: it prints the values to add (`KINGSAUTH_SECRET=<new>`, `DATABASE_URL=`) and, only when git does not ignore `.env`, `! Add .env to .gitignore`. `migrate`, `doctor` and `rotate-wallet-key` read `DATABASE_URL` and the other settings from the environment of the command (or `--db-url`); to use a `.env` file run them with `node --env-file=.env node_modules/kingsauth/lib/cli/main.js <command>`. `secret --write` is gone. `doctor` no longer scans `.env*` files for public-prefixed secrets; it checks the environment and the built client files. A test runs every command with a guard that fails on any file call naming `.env*`.
+- `init` output is trimmed to the files made, the values to add, and nothing else; its prompts for the app URL and database URL are gone (use `--base-url` and `--db-url`, which are printed back).
+- `wallets.chains.<chain>.rpcUrl` is optional in the types, so `process.env.X` type-checks and a missing value is reported at start-up with its variable name.
+- While `next build` collects pages (`NEXT_PHASE=phase-production-build`), nothing is checked or started until the server runs.
+- Failures from start-up and from the database are one reason and one fix each. The development migration no longer prints a line.
 
 - **`wallets.walletKey` must be written in the auth file.** It no longer defaults to `process.env.KINGSAUTH_WALLET_KEY`. Add `walletKey: process.env.KINGSAUTH_WALLET_KEY` to the `wallets` block.
 - **Wallet settings are checked when the app starts**, not on the first wallet request, and a wallet RPC address that does not serve the chain you named is refused then.

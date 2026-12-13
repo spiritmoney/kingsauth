@@ -10,12 +10,13 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { authCandidates } from "./doctor.ts";
-import { loadEnv, UsageError, type Ctx } from "./util.ts";
+import { quiet } from "../startup.ts";
+import { UsageError, type Ctx } from "./util.ts";
 
 export async function rotateCommand(ctx: Ctx, opts: { config?: string; json?: boolean }): Promise<number> {
   const file = opts.config ?? authCandidates.find((f) => existsSync(join(ctx.cwd, f)));
   if (!file) throw new UsageError("No auth file found. Pass --config <file>.");
-  for (const [k, v] of Object.entries(loadEnv(ctx.cwd))) process.env[k] ??= v;
+  quiet();
   const mod = await import(pathToFileURL(join(ctx.cwd, file)).href);
   const auth = mod.auth ?? mod.default;
   if (typeof auth?.rotateWalletKey !== "function") throw new Error(`${file} does not export \`auth\`.`);

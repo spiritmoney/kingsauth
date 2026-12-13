@@ -23,9 +23,9 @@ Fill in `.env.local`. Every variable below is required, except where it says oth
 | `KINGSAUTH_WALLET_KEY` | A different random value of 32 characters or more. It seals the server's piece of every wallet key. |
 | `<NETWORK>_RPC_URL` | One for each network you choose, at least one: `ETHEREUM_SEPOLIA`, `BASE_SEPOLIA`, `ARBITRUM_SEPOLIA`, `OPTIMISM_SEPOLIA`, `POLYGON_AMOY` or `BNB_TESTNET`, then `_RPC_URL`. |
 
-`npx kingsauth init --wallet-chains base-sepolia,polygon-amoy` makes the two random values and the empty RPC lines for you. The demo has no built-in network addresses: it offers a network in its menu only when you set that network's address, and it refuses to start when an address answers with another network's chain id. An RPC address is the web address of a node on that network. [Wallet networks](../../docs/wallet-networks.md#what-an-rpc-address-is) says what that is and where to get one.
+In your own app, `npx kingsauth add wallets --chains base-sepolia,polygon-amoy` adds the wallets block to your auth file and prints a new `KINGSAUTH_WALLET_KEY` and the empty RPC lines to put in your environment ([the command line page](../../docs/cli.md#add)); it never writes an env file. The demo has no built-in network addresses: it offers a network in its menu only when you set that network's address, and it refuses to start when an address answers with another network's chain id. An RPC address is the web address of a node on that network. [Wallet networks](../../docs/wallet-networks.md#what-an-rpc-address-is) says what that is and where to get one.
 
-In development the app makes its own tables the first time it starts.
+In development the app makes its own tables the first time it starts. `instrumentation.ts` starts KingsAuth when the server starts, so a wrong setting prints `✗ kingsauth can't start`, the reason and the fix as soon as you run `npm run dev`, and `✓ kingsauth ready` when all is well ([Start-up checks](../../docs/start-up-checks.md)).
 
 Then start it:
 

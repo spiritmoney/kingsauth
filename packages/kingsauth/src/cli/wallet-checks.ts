@@ -13,7 +13,7 @@ export const CHAINS: Record<string, ChainInfo> = {
   "polygon-amoy": { id: 80002, name: "Polygon Amoy", testnet: true, smartAccounts: true },
   "bnb-testnet": { id: 97, name: "BNB Chain Testnet", testnet: true, smartAccounts: true },
 };
-const MAINNETS = ["ethereum", "base", "arbitrum", "optimism", "polygon", "bnb"];
+export const MAINNETS = ["ethereum", "base", "arbitrum", "optimism", "polygon", "bnb"];
 
 export const ENTRY_POINT_V07 = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
 const ALLOWANCE_MODULE_SEPOLIA = "0xCFbFaC74C26F8647cBDb8c5caf80BB5b32E43134";
@@ -28,6 +28,44 @@ export interface WalletCheckOptions {
 
 /** The name an app would use for a chain's setting in its env file. */
 export const envName = (chain: string, what: "RPC_URL" | "BUNDLER_URL" | "PAYMASTER_URL") => `${chain.toUpperCase().replace(/-/g, "_")}_${what}`;
+
+/** One thing that is wrong: a short reason and a short fix. */
+export interface Failure { message: string; fix: string }
+
+export const REASON_MAINNET = "Wallets run on test networks until the audit.";
+
+/** Why a chain key cannot be used, or undefined when it can. */
+export function chainKeyFailure(chain: string): Failure | undefined {
+  if (CHAINS[chain]) return undefined;
+  const list = `Use one of: ${Object.keys(CHAINS).join(", ")}.`;
+  return MAINNETS.includes(chain)
+    ? { message: `"${chain}" is a main network.`, fix: `${REASON_MAINNET} ${list}` }
+    : { message: `"${chain}" is not a supported chain.`, fix: list };
+}
+
+/** The wallet settings that can be judged without asking anyone. */
+export function settingFailures(wallets: { walletKey?: string; chains?: Record<string, any> }, secret: string | undefined): Failure[] {
+  const out: Failure[] = [];
+  const key = wallets.walletKey;
+  if (!key) out.push({ message: "wallets.walletKey is empty.", fix: "Write walletKey: process.env.KINGSAUTH_WALLET_KEY in auth.ts, and give it a random value of 32 characters or more." });
+  else if (String(key).length < 32) out.push({ message: "The wallet key is shorter than 32 characters.", fix: "Use a random value, such as the one `npx kingsauth add wallets` prints." });
+  else if (key === secret) out.push({ message: "The wallet key is the same as KINGSAUTH_SECRET.", fix: "Keep them apart: use a separate random value for KINGSAUTH_WALLET_KEY." });
+  const chains = wallets.chains;
+  if (!chains || typeof chains !== "object" || !Object.keys(chains).length) {
+    out.push({ message: "wallets.chains is empty.", fix: "Add a chain, such as: npx kingsauth add wallets --chains base-sepolia" });
+    return out;
+  }
+  for (const [chain, cc] of Object.entries(chains)) {
+    const bad = chainKeyFailure(chain);
+    if (bad) { out.push(bad); continue; }
+    if (!cc || typeof cc.rpcUrl !== "string" || !cc.rpcUrl.trim()) {
+      out.push({ message: `${envName(chain, "RPC_URL")} is empty.`, fix: `Wallets on ${chain} need an RPC address.` });
+    } else if (!/^https:\/\//.test(cc.rpcUrl.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(cc.rpcUrl.trim())) {
+      out.push({ message: `The RPC address for ${chain} must start with https://.`, fix: "Copy the https address from your provider. http:// is only for localhost." });
+    }
+  }
+  return out;
+}
 
 /** An address safe to print: the host, and "/..." where a path (and a key) was. */
 export function shown(raw: string): string {
@@ -89,40 +127,26 @@ export async function checkWallets(wallets: any, env: Record<string, string>, op
   const f = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? 8000;
 
-  // The wallet key.
-  const key = wallets.walletKey;
-  if (!key) out.push({ name: "wallets: key", status: "fail", message: "wallets.walletKey is missing.", fix: "Add `walletKey: process.env.KINGSAUTH_WALLET_KEY` to the wallets block in auth.ts, with a random value in KINGSAUTH_WALLET_KEY (`npx kingsauth init` makes one)." });
-  else if (String(key).length < 32) out.push({ name: "wallets: key", status: "fail", message: "The wallet key is shorter than 32 characters.", fix: "Use a random value of 32 characters or more, in a separate KINGSAUTH_WALLET_KEY." });
-  else if (key === env.KINGSAUTH_SECRET) out.push({ name: "wallets: key", status: "fail", message: "The wallet key is the same as KINGSAUTH_SECRET.", fix: "Keep them apart: put a separate random value in KINGSAUTH_WALLET_KEY." });
-  else out.push({ name: "wallets: key", status: "pass", message: "The wallet key is set and separate from KINGSAUTH_SECRET." });
+  // The settings that need no network.
+  const bad = settingFailures(wallets, env.KINGSAUTH_SECRET);
+  for (const f of bad) out.push({ name: "wallets: settings", status: "fail", message: f.message, fix: f.fix });
+  if (!bad.length) out.push({ name: "wallets: key", status: "pass", message: "The wallet key is set and separate from KINGSAUTH_SECRET." });
 
   const chains = (wallets.chains ?? {}) as Record<string, any>;
-  if (!Object.keys(chains).length) {
-    out.push({ name: "wallets: chains", status: "fail", message: "No chain is turned on.", fix: 'Add a chain such as "base-sepolia" under wallets.chains, with its rpcUrl.' });
-    return out;
-  }
+  if (!Object.keys(chains).length) return out;
 
   for (const [chain, cc] of Object.entries(chains)) {
     const name = `wallets ${chain}`;
     const info = CHAINS[chain];
-    if (!info) {
-      out.push({
-        name, status: "fail",
-        message: MAINNETS.includes(chain) ? `${chain} is a main network. Wallets run on test networks only until the audit.` : `${chain} is not a supported chain.`,
-        fix: `Use one of: ${Object.keys(CHAINS).join(", ")}.`,
-      });
-      continue;
-    }
+    if (!info) continue; // reported above
     const smart = cc?.account === "safe";
     const paymasterUrl: string | undefined = cc?.paymasterUrl ?? cc?.paymaster?.url;
 
     // --- the RPC ---
     const rpcSetting = `wallets.chains.${chain}.rpcUrl (${envName(chain, "RPC_URL")})`;
     let rpcOk = false;
-    if (!cc?.rpcUrl) {
-      out.push({ name: `${name} RPC`, status: "fail", message: "rpcUrl is missing or empty.", fix: `Set ${envName(chain, "RPC_URL")} in your env file and use it as rpcUrl. Get an address for this network from a node provider (docs/wallet-networks.md#what-an-rpc-address-is).` });
-    } else if (!/^https:\/\//.test(cc.rpcUrl) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(cc.rpcUrl)) {
-      out.push({ name: `${name} RPC`, status: "fail", message: "rpcUrl must start with https:// (http:// is only for localhost).", fix: `Copy the https address from your provider into ${rpcSetting}.` });
+    if (!cc?.rpcUrl || !/^https:\/\//.test(cc.rpcUrl) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(cc.rpcUrl)) {
+      // reported above
     } else if (opts.offline) {
       out.push({ name: `${name} RPC`, status: "warn", message: `Not asked (offline): ${shown(cc.rpcUrl)}.`, fix: "Run doctor without --offline to check it." });
     } else {

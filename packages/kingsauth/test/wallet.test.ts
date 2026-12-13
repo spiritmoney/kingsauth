@@ -207,19 +207,19 @@ test("wallets: start-up refuses a missing key, a key equal to the secret, a shor
   const saved = process.env.KINGSAUTH_WALLET_KEY;
   process.env.KINGSAUTH_WALLET_KEY = walletKey;
   try {
-    assert.throws(() => kingsAuth(appOf({ chains })), /wallets\.walletKey is missing/);
+    assert.throws(() => kingsAuth(appOf({ chains })), /kingsauth can't start[\s\S]*wallets\.walletKey is empty\./);
   } finally {
     if (saved === undefined) delete process.env.KINGSAUTH_WALLET_KEY;
     else process.env.KINGSAUTH_WALLET_KEY = saved;
   }
-  assert.throws(() => kingsAuth(appOf({ chains, walletKey: "k".repeat(32) })), /different from the app secret/);
-  assert.throws(() => kingsAuth(appOf({ chains, walletKey: "short" })), /at least 32 characters/);
-  assert.throws(() => kingsAuth(appOf({ walletKey })), /wallets\.chains is empty.*base-sepolia/);
+  assert.throws(() => kingsAuth(appOf({ chains, walletKey: "k".repeat(32) })), /same as KINGSAUTH_SECRET\.\n  Keep them apart/);
+  assert.throws(() => kingsAuth(appOf({ chains, walletKey: "short" })), /shorter than 32 characters/);
+  assert.throws(() => kingsAuth(appOf({ walletKey })), /wallets\.chains is empty\.\n  Add a chain, such as: npx kingsauth add wallets --chains base-sepolia/);
   assert.throws(() => kingsAuth(appOf({ walletKey, chains: {} })), /wallets\.chains is empty/);
-  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { nowhere: { rpcUrl } } })), /wallets\.chains\.nowhere is not a supported chain.*ethereum-sepolia, base-sepolia/);
-  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { ethereum: { rpcUrl } } })), /main network/);
-  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { "base-sepolia": {} } })), /base-sepolia\.rpcUrl is missing.*BASE_SEPOLIA_RPC_URL/);
-  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { "base-sepolia": { rpcUrl: "  " } } })), /rpcUrl is missing/);
+  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { nowhere: { rpcUrl } } })), /"nowhere" is not a supported chain\.\n  Use one of: ethereum-sepolia, base-sepolia/);
+  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { ethereum: { rpcUrl } } })), /"ethereum" is a main network\.\n  Wallets run on test networks until the audit/);
+  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { "base-sepolia": {} } })), /BASE_SEPOLIA_RPC_URL is empty\.\n  Wallets on base-sepolia need an RPC address\./);
+  assert.throws(() => kingsAuth(appOf({ walletKey, chains: { "base-sepolia": { rpcUrl: "  " } } })), /BASE_SEPOLIA_RPC_URL is empty/);
   assert.doesNotThrow(() => kingsAuth(appOf({ walletKey, chains })));
 });
 
@@ -229,7 +229,7 @@ test("wallets: an rpcUrl serving another chain, or not answering, stops start-up
     return Response.json({ jsonrpc: "2.0", id: call.id, result: "0x1" });
   }) as typeof globalThis.fetch;
   const bad = kingsAuth(appOf({ walletKey, chains: { "base-sepolia": { rpcUrl } } }, { fetch: wrong }));
-  await assert.rejects(bad.ready(), /cannot start[\s\S]*base-sepolia[\s\S]*serves chain 1, but base-sepolia is chain 84532/);
+  await assert.rejects(bad.ready(), /kingsauth can't start[\s\S]*serves chain 1, but base-sepolia is chain 84532/);
   await assert.rejects(bad.handler(new Request(origin + "/api/auth/ok")), /serves chain 1/);
   assert.ok(!String(await bad.ready().catch((e) => e.message)).includes("rpc.test/base-sepolia"), "the path of the address (where a key sits) is not printed");
 
@@ -260,7 +260,7 @@ test("wallets: a bad wallet setting stops every request; no wallets means no wal
   const { fetch } = fakeChain();
   // paymasterUrl is the short form of paymaster: { url }; two different ones are refused.
   const clash = server(memoryAdapter(), fetch, { chains: { "base-sepolia": { rpcUrl, account: "safe", bundlerUrl: "https://bundler.example.com", paymasterUrl: "https://a.example.com", paymaster: { url: "https://b.example.com" } } } });
-  await assert.rejects(clash.handler(new Request(origin + "/api/auth/ok")), /both paymasterUrl and paymaster.url|cannot start/);
+  await assert.rejects(clash.handler(new Request(origin + "/api/auth/ok")), /both paymasterUrl and paymaster.url|kingsauth can.t start/);
 
   const off = kingsAuth({ baseURL: origin, secret: "k".repeat(32), trustedOrigins: [origin], database: memoryAdapter(), maintenance: false });
   assert.equal((await off.handler(new Request(origin + "/api/auth/wallets"))).status, 404);
