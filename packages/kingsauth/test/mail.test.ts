@@ -186,3 +186,64 @@ describe("email methods through the engine", () => {
     await assert.rejects(noMail.handler(new Request(origin + "/api/auth/ok")), /mailer/);
   });
 });
+
+describe("codes and sending, for people who might have no account", () => {
+  const origin = "http://localhost:3000";
+  const secret = "s".repeat(32);
+
+  test("a slow or failing mailer never slows or changes the answer", async () => {
+    const logs: string[] = [];
+    let release!: () => void;
+    const stuck = new Promise<void>((r) => { release = r; });
+    for (const send of [async () => { await stuck; }, async () => { throw new Error("provider down"); }]) {
+      const auth = kingsAuth({
+        baseURL: origin, secret, trustedOrigins: [origin], database: memoryAdapter(), password: { breachCheck: false },
+        emailAndPassword: { enabled: true }, emailOTP: { enabled: true },
+        email: { mailer: { name: "slow", send } },
+        logger: (level, message) => { logs.push(`${level}: ${message}`); },
+      });
+      const started = Date.now();
+      const res = await auth.handler(new Request(origin + "/api/auth/email-otp/send", {
+        method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ email: "ada@example.com", type: "sign-in" }),
+      }));
+      assert.equal(res.status, 200);
+      assert.ok(Date.now() - started < 2000, "the answer does not wait for the mail provider");
+    }
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(logs.some((l) => /mailer could not send/.test(l)), "a failed send is logged: " + logs.join("|"));
+  });
+
+  test("codes and links are stored as HMAC-SHA256 with the app secret, never the code itself", async () => {
+    const { createHash, createHmac } = await import("node:crypto");
+    const db = memoryAdapter();
+    const sent: EmailMessage[] = [];
+    const auth = kingsAuth({
+      baseURL: origin, secret, trustedOrigins: [origin], database: db, password: { breachCheck: false },
+      emailAndPassword: { enabled: true }, emailOTP: { enabled: true }, magicLink: { enabled: true },
+      email: { mailer: { name: "capture", send: async (m) => { sent.push(m); } } },
+    });
+    const post = (path: string, body: object) => auth.handler(new Request(origin + path, {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+    await post("/api/auth/email-otp/send", { email: "ada@example.com", type: "sign-in" });
+    const code = sent.at(-1)!.data!.otp;
+    await post("/api/auth/sign-in/magic-link", { email: "grace@example.com", callbackURL: "/home" });
+    const token = new URL(sent.at(-1)!.data!.url).searchParams.get("token")!;
+    await post("/api/auth/sign-up/email", { email: "lin@example.com", password: "correct horse" });
+    await post("/api/auth/request-password-reset", { email: "lin@example.com", redirectTo: "/reset" });
+    const reset = new URL(sent.at(-1)!.data!.url).searchParams.get("token")!;
+
+    const rows = await db.findMany("verification", { limit: 1000 });
+    const values = rows.map((r: any) => String(r.value));
+    const hmac = (purpose: string, v: string) => createHmac("sha256", secret).update(purpose + "\0" + v).digest("hex");
+    const otpRow = rows.find((r: any) => String(r.identifier).includes("ada@example.com")) as any;
+    assert.equal(otpRow.value, hmac(otpRow.identifier, code), "the email code is HMAC-SHA256 keyed with the app secret, tied to its purpose");
+    for (const secretValue of [code, token, reset]) {
+      assert.ok(!values.includes(secretValue), "the plain value is not stored");
+      assert.ok(!values.includes(createHash("sha256").update(secretValue).digest("hex")), "a plain SHA-256 is not stored either: it could be guessed from a leaked database");
+    }
+    assert.ok(values.includes(hmac("magic-link", token)), "the magic link is stored as a keyed hash");
+    assert.ok(values.includes(hmac("password-reset", reset)), "the reset link is stored as a keyed hash");
+  });
+});

@@ -69,6 +69,9 @@ KingsAuth never sends email itself. You bring the mailer, and KingsAuth hands it
 | `email.mailer` | An object with `name` and `async send(message)`. Three are included in `kingsauth/plugins`. |
 | `email.appName` | The name used in emails. Defaults to the host of `baseURL`. |
 | `email.templates` | Your own wording or design, by email kind. |
+| `email.waitUntil` | Optional. For hosts that stop work when the answer is sent, pass the host's `waitUntil` so a send can finish. |
+
+KingsAuth does not wait for your mailer before it answers. If it did, people with an account would get a slower answer than people without one, and that would show who has an account. A send that fails is written to your log, and the person can ask for a new code.
 
 The included mailers:
 
