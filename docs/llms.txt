@@ -28,20 +28,35 @@ Facts an agent needs:
 
 ## Docs
 
-- [Setup](setup.md): from an empty app to working sign-in, with every command
+- [Introduction](README.md): what KingsAuth is, what it gives you and how it fits in your app
+- [Installation](installation.md): requirements and adding the package
+- [Quickstart](setup.md): from an empty app to working sign-in, with every command
+- [Basic usage](basic-usage.md): sign up, sign in, read the session, sign out
+- [Users and sessions](users-and-sessions.md): users, sessions, devices and step-up
+- [Sign-in methods](sign-in-methods.md): which method to choose
+- [Wallets explained](wallets-explained.md): the three-part key in plain words
+- [Plans](plans.md): Free and Pro, what counts as a wallet transaction
+- [Security model](security-model.md): what is stored and how
+- [Sign in with KingsChat](kingschat.md): client ID, redirect address, tokens, profile
+- [Email and password](email-and-password.md), [Email codes and magic links](email-codes-and-magic-links.md), [Passkeys](passkeys.md), [Two-step verification](two-step-verification.md), [Other OAuth providers](oauth-providers.md)
+- [Postgres](postgres.md), [Prisma](prisma.md), [Drizzle](drizzle.md), [TypeORM](typeorm.md): database adapters
+- [Next.js](nextjs.md), [Express](express.md), [NestJS](nestjs.md), [Hono](hono.md), [SvelteKit](sveltekit.md), [Nuxt](nuxt.md), [Astro](astro.md), [Plain Node](node.md): one page per framework
+- [Teams and permissions](permissions.md): organizations with nested units, roles from the auth file, auth.can, policy functions and API keys, walked through
+- [Give users wallets](wallets.md): testnet wallets with split keys, kingsauth/client, limits, backups and recovery, tokens, smart accounts
+- [Send Espees and tokens](send-espees-and-tokens.md), [Smart wallets](smart-wallets.md), [Pay network fees for users](pay-network-fees.md), [Spending limits and session keys](spending-limits-and-session-keys.md), [Recovering a lost device](recover-a-lost-device.md)
+- [Company sign-in (SAML)](saml.md), [User syncing (SCIM)](scim.md), [Sign users into your other apps](oidc-provider.md), [Audit log drains](log-drains.md), [Security watch](security-watch.md), [User data export and deletion](privacy.md)
+- [The dashboard](dashboard.md), [Projects and keys](projects-and-keys.md), [Usage and plans](usage-and-plans.md): the hosted dashboard
+- [Protect pages and API routes](protect-routes.md), [Going live checklist](going-live.md), [Troubleshooting](troubleshooting.md)
+- [llms.txt](llms.md), [Using KingsAuth with coding agents](coding-agents.md)
 - [Configuration](config.md): every option of kingsAuth({ ... }), mailers, OAuth providers, adapters
 - [Routes](routes.md): every route with request body, responses and redirects
 - [Error codes](errors.md): every error code, its status, and what to do
-- [Organizations and permissions](permissions.md): organizations with nested units, roles from the auth file, auth.can, policy functions and API keys, walked through
-- [Wallets](wallets.md): testnet wallets with split keys, kingsauth/client, limits, backups and recovery, tokens, smart accounts
-- [Sign in with KingsChat](kingschat.md): client ID, redirect address, tokens, profile
-- [Packages](packages.md): the core package and the optional enterprise add-on, sizes, licences
 - [Command line](cli.md): init, migrate, generate, doctor, secret and all their flags
-- [Use KingsAuth in Next.js](nextjs.md): the auth file, the route file, reading the session on the server, deploying to Vercel; a complete example is apps/next/web
+- [Glossary](glossary.md), [FAQ](faq.md), [Packages](packages.md): words, questions, and the two npm packages
 
 ## Optional
 
-- [Overview](README.md): what KingsAuth is and the short version of setup
+- [Introduction](README.md): what KingsAuth is and the short version of setup
 
 Privacy (privacy: enabled, deleteGraceDays, consentPurposes): GET /privacy/export (step-up), POST /privacy/delete (grace period, then auth.maintain() deletes), POST /privacy/delete/cancel, GET and POST /privacy/consents; see config.md#privacy.
 Sentinel (sentinel: enabled, credentialStuffing, impossibleTravel, sessionHijack, geo, trustedIps): each signal answers "off", "step_up" or "block"; 403 sentinel_blocked; GET /session shows session.risk; see config.md#sentinel.

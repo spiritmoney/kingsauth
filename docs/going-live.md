@@ -1,0 +1,41 @@
+# Going live checklist
+
+Work through this list before real people use your app. Each item takes a minute or two.
+
+```sh
+npx kingsauth doctor --strict
+```
+
+## What you'll build
+
+An app that is ready for real people.
+
+## Before you start
+
+A working app and a Postgres database for production. Use a separate database from the one you used to build.
+
+## Steps
+
+1. **Set the three values** in your production environment: `DATABASE_URL`, `KINGSAUTH_SECRET` (make one with `npx kingsauth secret`) and `KINGSAUTH_URL` (the address people visit, with `https`).
+2. **Run the migrations** against the production database: `npx kingsauth migrate`.
+3. **Check `trustedOrigins`.** It must list exactly the addresses your screens post from, using `https`.
+4. **Bring a real mailer.** Replace `consoleMailer()` with Resend or SMTP, and send yourself a code to test it.
+5. **Keep secrets out of the browser.** `npx kingsauth doctor` checks your built files for your secret, wallet key and OAuth secrets.
+6. **Run maintenance.** On a server that stays up, it runs by itself every hour. On serverless platforms, set `maintenance: false` and call `auth.maintain()` from a schedule.
+7. **Back up your database.** User data lives only there.
+8. **Wallets only:** use test networks only until the audit is done, keep `KINGSAUTH_WALLET_KEY` apart from the secret, and back it up like your database.
+9. **Turn on what protects people:** [passkeys](passkeys.md), [two-step verification](two-step-verification.md), and [user data tools](privacy.md) if your people expect them.
+
+## Test it
+
+Run `npx kingsauth doctor --strict` against the production environment. It exits with `0` when every check passes. Then sign up with a real address, sign out and sign in again.
+
+## Behind the scenes
+
+KingsAuth refuses to start without a database, a secret of at least 32 characters, and (with wallets on) a wallet key. These checks stop the common mistakes before a request is served.
+
+## Next steps
+
+- [Troubleshooting](troubleshooting.md): when something does not work.
+- [Security model](security-model.md): what KingsAuth protects.
+- [CLI](cli.md#doctor): every `doctor` check.

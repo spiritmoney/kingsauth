@@ -1,8 +1,20 @@
-# Use KingsAuth in Next.js
+# Next.js
 
-KingsAuth runs on your app's server, so it fits a Next.js app with the App Router: one file that makes `auth`, and one route file that hands every request under `/api/auth` to it. This page shows both, how to read who is signed in on the server, and what to check before you deploy to Vercel.
+Use KingsAuth in a Next.js app with the App Router. You need one file that makes `auth`, and one route file that hands every request under `/api/auth` to it.
+
+```sh
+npx kingsauth init --yes --framework next
+```
+
+## What you'll build
+
+A Next.js app with KingsAuth mounted at `/api/auth`, a page that shows who is signed in, and settings that work on Vercel.
 
 A complete app that does all of this is in the repository: `apps/next/web`. It holds KingsAuth's own landing page, docs and developer dashboard as one Next.js app, and the dashboard signs its people in with KingsAuth itself. Read `apps/next/web/lib/auth.ts` and `apps/next/web/app/api/auth/[...all]/route.ts` first; together they are short.
+
+## Before you start
+
+A Next.js app on version 14 or later, Node 22.6 or later and a Postgres database ([Installation](installation.md)).
 
 ## 1. The quick way
 
@@ -77,3 +89,17 @@ A page that reads the session is rendered for each request. Next.js does that by
 - **Set the three values.** `DATABASE_URL`, `KINGSAUTH_SECRET` (`npx kingsauth secret` makes one) and `KINGSAUTH_URL`.
 
 The example app lives inside this repository, where `kingsauth` is a linked workspace package rather than an installed one. Its `next.config.ts` has one extra step for that case, with a comment saying why. An app that installs `kingsauth` from npm does not need it.
+
+## Test it
+
+Start your app and open `/api/auth/ok`. It answers with a small JSON note that KingsAuth is running. Then sign up with the `curl` command in the [Quickstart](setup.md#5-test-it-sign-up-and-sign-in).
+
+## Behind the scenes
+
+Next.js route handlers already take a web `Request` and return a `Response`, which is exactly what `auth.handler` does. Nothing needs wrapping. The `nodejs` runtime is needed because KingsAuth hashes passwords on the host and talks to Postgres.
+
+## Next steps
+
+- [Protect pages and API routes](protect-routes.md): keep signed-out people out.
+- [Going live checklist](going-live.md): before you launch.
+- [Prisma](prisma.md): use your own Prisma client.

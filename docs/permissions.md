@@ -1,6 +1,25 @@
-# Organizations and permissions
+# Teams and permissions
 
-KingsAuth can answer "who may do what" for your app, as well as "who is this". This guide walks through it with a church app: a zone with groups, groups with cells, leaders who look after their own part, and a reporting script that reads attendance. Every option is in [config.md](config.md#organizations) and every route in [routes.md](routes.md#organizations). There are no screens: you build them on these routes.
+KingsAuth answers "who may do what" as well as "who is this". You group people into organizations, give them roles, and ask KingsAuth before you allow an action.
+
+```js
+if (!(await auth.can(user, "attendance:write", { orgId, unitId }))) return forbidden();
+```
+
+## What you'll build
+
+A church app: a zone with groups, groups with cells, leaders who look after their own part, and a reporting script that reads attendance. Every option is in [config.md](config.md#organizations) and every route in [routes.md](routes.md#organizations). There are no screens: you build them on these routes.
+
+## Before you start
+
+You need a working app ([Quickstart](setup.md)) and a mailer, because invitations go out by email. A **mailer** is the code that sends your email; see [Email](config.md#email).
+
+## The words
+
+- An **organization** is a group of people, such as a church zone or a company.
+- A **unit** is a part inside an organization, such as a group or a cell. Units nest.
+- A **role** is a name for a set of permissions, such as `leader`.
+- A **permission** is one thing a person may do, written `resource:action`, such as `attendance:write`.
 
 ## 1. Name your roles
 
@@ -80,3 +99,13 @@ The key keeps working when the leader moves on, can do only what is on its list,
 - A role on a unit counts in every unit below it. App-wide roles do not reach into organizations.
 - Your policy function can allow or deny anything, except that it cannot let in a banned user or reach past an API key's list. If it throws, the answer is no.
 - Every change to organizations, members, invitations and keys, and every policy decision, is in the audit log.
+
+## Behind the scenes
+
+KingsAuth stores organizations, units, members and invitations in your database. The roles come from your auth file, so you can change what a role may do without touching the data. A role on a unit counts in every unit below it.
+
+## Next steps
+
+- [Protect pages and API routes](protect-routes.md): use `auth.can` in your own code.
+- [User syncing (SCIM)](scim.md): let a company keep its people in step.
+- [Config](config.md#permissions): every permissions option.
