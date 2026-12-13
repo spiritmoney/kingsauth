@@ -4,7 +4,8 @@
   "workspaces": [
     "packages/kingsauth",
     "packages/kingsauth-enterprise",
-    "apps/dashboard"
+    "apps/dashboard",
+    "apps/docs"
   ],
   "engines": {
     "node": ">=22.6"

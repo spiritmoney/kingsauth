@@ -1,0 +1,23 @@
+{
+  "name": "kingsauth-docs",
+  "version": "0.1.0-phase1",
+  "private": true,
+  "description": "The docs website. Built from docs/*.md, the single source, into plain static files that any host can serve.",
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "build": "node src/build.ts",
+    "check-links": "node src/check-links.ts",
+    "serve": "node src/serve.ts",
+    "test": "node src/build.ts && node src/check-links.ts && node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "marked": "^16.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "playwright": "1.63.0"
+  }
+}
