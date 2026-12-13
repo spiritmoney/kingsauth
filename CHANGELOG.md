@@ -18,11 +18,19 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 - Package names live in `packages/names.json`, with a check that every place agrees.
 - Continuous checks (GitHub Actions): Go vet and race tests, package tests against Postgres, wallet service tests, docs drift, installed size and `npm pack`.
 - Licence files: Apache-2.0 for the code, the engine licence for the engine files.
+- **Developer dashboard** (`apps/dashboard`) for what KingsAuth hosts: projects, API keys, usage against the free 1,000 transactions, plan and entitlement status, a kill switch per project and a team per project. Signs people in with KingsAuth itself. Payments are marked "not live".
+- **Docs website** (`apps/docs`), built from `docs/` as static files: search, copy buttons, a Markdown copy of every page, `llms.txt` and `llms-full.txt`, and a broken-link check in CI.
+- `npm run dev` starts Postgres, the wallet service, the dashboard and the docs website on your machine.
+- Wallet service routes for the dashboard: rename and delete a project, several keys per project, an owner kill switch, entitlement status, and a trusted-dashboard door (`DASHBOARD_TOKEN`).
+- Error code `user_has_no_email`: an admin-assisted reset is refused for a person who has no email.
+- `docs/release/mvp-report.md`: what is done and what waits on the project owner.
 
 ### Changed
 
 - The core package no longer carries `engine-enterprise.wasm`. It stays under 15 MB installed; its size and the add-on's are reported by `node scripts/size-check.mjs`.
 - Mail to a person with no email address is skipped instead of failing.
+- People with no email address now work everywhere: the OpenID Connect provider leaves out the email claims, SCIM leaves out `emails`, passkey and two-step labels fall back to the name, and the retention warning is skipped.
+- CI installs Foundry, so the smart account tests run instead of skipping.
 
 ### Removed
 
