@@ -1,0 +1,35 @@
+{
+  "name": "kingsauth-next-web",
+  "version": "0.1.0-phase1",
+  "private": true,
+  "description": "KingsAuth as one Next.js app: the landing page at /, the docs at /docs (built from docs/*.md), the dashboard at /dashboard and KingsAuth itself at /api/auth. One Vercel project.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "prepare-content": "node scripts/prepare.ts",
+    "dev": "node scripts/prepare.ts && next dev --webpack -p 3110",
+    "build": "node ../../../scripts/design-system.mjs check && node scripts/build-engine.mjs && node scripts/prepare.ts && next build --webpack",
+    "start": "next start -p 3110",
+    "check-links": "node scripts/check-links.ts",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "kingsauth": "*",
+    "marked": "^16.0.0",
+    "next": "^16.5.1",
+    "pg": "^8.23.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "playwright": "1.63.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -2,7 +2,7 @@
 
 KingsAuth runs on your app's server, so it fits a Next.js app with the App Router: one file that makes `auth`, and one route file that hands every request under `/api/auth` to it. This page shows both, how to read who is signed in on the server, and what to check before you deploy to Vercel.
 
-A complete app that does all of this is in the repository: `apps/next/dashboard`. It is the developer dashboard for what KingsAuth hosts, and it signs its people in with KingsAuth itself. Read `apps/next/dashboard/lib/auth.ts` and `apps/next/dashboard/app/api/auth/[...all]/route.ts` first; together they are short.
+A complete app that does all of this is in the repository: `apps/next/web`. It holds KingsAuth's own landing page, docs and developer dashboard as one Next.js app, and the dashboard signs its people in with KingsAuth itself. Read `apps/next/web/lib/auth.ts` and `apps/next/web/app/api/auth/[...all]/route.ts` first; together they are short.
 
 ## 1. The quick way
 

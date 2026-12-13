@@ -1,0 +1,31 @@
+/* The landing page's layout. Everything else comes from the design system. */
+.landing { max-width: 72rem; margin: 0 auto; padding: var(--space-16) var(--space-14) var(--space-16); }
+.landing section { margin-bottom: var(--space-16); }
+.hero-brand { display: flex; align-items: center; gap: var(--space-5); margin-bottom: var(--space-12); }
+.hero-word { font: 500 clamp(32px, 9vw, 76px)/1 var(--font-mono); }
+.landing .display { font: var(--text-display); margin: 0 0 var(--space-5); }
+.landing .lede { font: var(--text-body); color: var(--muted); max-width: 40rem; margin: 0 0 var(--space-8); }
+.landing .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-12); }
+.landing .ka-code { max-width: 40rem; }
+.landing .ka-code pre { overflow-x: auto; }
+.landing h2.ka-label { margin: 0 0 var(--space-4); font-weight: 400; }
+.landing .ka-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: var(--hairline) solid var(--line); border-left: var(--hairline) solid var(--line); }
+.landing .ka-cell { border: 0; border-right: var(--hairline) solid var(--line); border-bottom: var(--hairline) solid var(--line); }
+.landing .ka-cell + .ka-cell { border-left: 0; }
+.landing .plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.landing .plans .ka-card { gap: var(--space-3); }
+.landing .price { font: var(--text-title); margin: 0; }
+.landing .ka-hint { margin: 0; }
+.landing-foot { border-top: var(--hairline) solid var(--line); padding-top: var(--space-4); }
+.landing-foot nav { display: flex; flex-wrap: wrap; gap: var(--space-6); font: var(--text-button); }
+.landing-foot a { color: var(--muted); display: inline-flex; align-items: center; min-height: var(--control-height); }
+.landing-foot a:hover { color: var(--fg); }
+@media (max-width: 860px) {
+  .landing { padding: var(--space-8) var(--space-4) var(--space-12); }
+  .landing .ka-features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .landing .display { font: var(--text-heading); }
+}
+@media (max-width: 560px) {
+  .landing .ka-features, .landing .plans { grid-template-columns: minmax(0, 1fr); }
+  .landing .actions .ka-btn { width: 100%; }
+}

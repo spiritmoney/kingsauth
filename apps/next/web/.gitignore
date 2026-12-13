@@ -1,0 +1,8 @@
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
+# written by `npm run prepare-content` from docs/ (the single source)
+/public/docs/
+/public/llms.txt
+/public/llms-full.txt

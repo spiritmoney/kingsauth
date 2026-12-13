@@ -24,8 +24,7 @@ export const files = {
 // Where the committed copies live.
 export const copies = [
   join(root, "apps/dashboard/public/ds"),
-  join(root, "apps/next/docs/public/ds"),
-  join(root, "apps/next/dashboard/public/ds"),
+  join(root, "apps/next/web/public/ds"),
 ];
 
 export function copyInto(dir) {

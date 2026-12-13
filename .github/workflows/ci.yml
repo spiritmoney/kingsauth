@@ -147,29 +147,8 @@ jobs:
       - name: Site tests (search, copy buttons, phone layout)
         run: npm test -w kingsauth-docs
 
-  next-docs:
-    name: Next.js docs (build, broken links, design rules, browser)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Type check
-        run: npm run typecheck -w kingsauth-next-docs
-      - name: Build the static site from docs/
-        run: npm run build -w kingsauth-next-docs
-      - name: Broken links and anchors
-        run: npm run check-links -w kingsauth-next-docs
-      - name: Install the browser
-        run: npx playwright install --with-deps chromium
-      - name: Site tests (design rules on a desktop and a phone, both themes, keyboard, search, copy buttons)
-        run: npm test -w kingsauth-next-docs
-
-  next-dashboard:
-    name: Next.js dashboard (build, demo mode, real mode with Postgres, design rules)
+  next-web:
+    name: Next.js app (landing, docs and dashboard; build, links, demo and real mode, design rules)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -196,18 +175,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Build with no settings at all (the engine, then the app)
-        run: npm run build -w kingsauth-next-dashboard
+      - name: Build with no settings at all (the engine, the docs files, then the app)
+        run: npm run build -w kingsauth-next-web
       - name: Type check
-        run: npm run typecheck -w kingsauth-next-dashboard
+        run: npm run typecheck -w kingsauth-next-web
+      - name: Broken links and anchors over the whole site
+        run: npm run check-links -w kingsauth-next-web
+        env:
+          KINGSAUTH_DEMO: "1"
+          KINGSAUTH_DEMO_ALLOW: "1"
       - name: Install the browser
         run: npx playwright install --with-deps chromium
-      - name: Tests (the engine is in the function, demo mode, real mode, design rules)
-        run: npm test -w kingsauth-next-dashboard
+      - name: Tests (the site, the engine in the function, demo mode, real mode, design rules on a desktop and a phone, keyboard paths)
+        run: npm test -w kingsauth-next-web
       - name: Demo mode needs both settings to be built for production
         run: |
-          if KINGSAUTH_DEMO=1 npm run build -w kingsauth-next-dashboard; then echo "the build accepted demo mode without KINGSAUTH_DEMO_ALLOW"; exit 1; fi
-          KINGSAUTH_DEMO=1 KINGSAUTH_DEMO_ALLOW=1 npm run build -w kingsauth-next-dashboard
+          if KINGSAUTH_DEMO=1 npm run build -w kingsauth-next-web; then echo "the build accepted demo mode without KINGSAUTH_DEMO_ALLOW"; exit 1; fi
+          KINGSAUTH_DEMO=1 KINGSAUTH_DEMO_ALLOW=1 npm run build -w kingsauth-next-web
 
   docs-drift:
     name: Docs match the code
