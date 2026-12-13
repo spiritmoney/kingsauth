@@ -341,6 +341,25 @@ export const schema: Record<string, Model> = {
       updatedAt: f("updated_at", "timestamp"),
     },
   },
+  log_outbox: {
+    table: "log_outbox",
+    fields: {
+      id: f("id", "string"),
+      payload: f("payload", "string"),
+      createdAt: f("created_at", "timestamp"),
+    },
+  },
+  log_drain: {
+    table: "log_drain",
+    fields: {
+      id: f("id", "string"),
+      attempts: f("attempts", "integer"),
+      nextAt: f("next_at", "timestamp", true),
+      lastError: f("last_error", "string"),
+      lastSuccessAt: f("last_success_at", "timestamp", true),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

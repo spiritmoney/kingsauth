@@ -17,7 +17,10 @@ func (e *Engine) checkEnterpriseConfig() error {
 	if err := e.checkSCIMConfig(); err != nil {
 		return err
 	}
-	return e.checkOIDCConfig()
+	if err := e.checkOIDCConfig(); err != nil {
+		return err
+	}
+	return e.checkDrainConfig()
 }
 
 func (e *Engine) enterpriseRoute(ctx context.Context, req Request, method, route string, q url.Values) (Response, bool) {

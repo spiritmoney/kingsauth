@@ -81,7 +81,7 @@ func TestDocsCoverPermissions(t *testing.T) {
 			t.Errorf("docs/config.md does not name the built-in role %s", role)
 		}
 	}
-	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}, SAMLProvider{}, SCIMConfig{}, OIDCProviderConfig{}, OIDCClient{}} {
+	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}, SAMLProvider{}, SCIMConfig{}, OIDCProviderConfig{}, OIDCClient{}, LogDrainConfig{}} {
 		ty := reflect.TypeOf(v)
 		for i := 0; i < ty.NumField(); i++ {
 			tag := strings.Split(ty.Field(i).Tag.Get("json"), ",")[0]

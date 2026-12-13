@@ -57,6 +57,11 @@ export interface KingsAuthConfig {
    * directory. Needs organizations. Tokens are made per organization.
    */
   oidcProvider?: OIDCProviderConfig;
+  /**
+   * Sends the audit log to your own HTTP endpoint: signed, batched and
+   * retried. Needs the enterprise engine, which loads by itself.
+   */
+  logDrains?: { enabled: boolean; url: string; secret: string; batchSize?: number; maxDelaySeconds?: number; keepDays?: number };
   scim?: { enabled: boolean; defaultRole?: string; allowedDomains?: string[] };
   /**
    * Passkeys (WebAuthn): sign-in with a fingerprint, face or device PIN.
@@ -194,6 +199,15 @@ export interface WalletsConfig {
   entitlementUrl?: string;
 }
 
+export interface DrainReport {
+  sent: number;
+  batches: number;
+  pending: number;
+  dropped: number;
+  failing: boolean;
+  error?: string;
+}
+
 export interface OIDCClientConfig {
   id: string;
   name?: string;
@@ -264,6 +278,12 @@ export interface KingsAuth {
   getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
   /** Runs work that is due now (see `maintenance`). Safe to call from several servers. */
   maintain(): Promise<MaintainReport>;
+  /**
+   * Posts waiting audit events to the log drain's endpoint (logDrains). The
+   * package does this every 15 seconds by itself; call it from a scheduled
+   * job on platforms without long-running servers.
+   */
+  drainLogs(): Promise<DrainReport>;
   /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
   setRole(userId: string, role: string | null): Promise<void>;
   /**
@@ -443,7 +463,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   };
 
   let engine: Promise<EngineInstance> | undefined;
-  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled || config.oidcProvider?.enabled)).then((mod) => {
+  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled || config.oidcProvider?.enabled || config.logDrains?.enabled)).then((mod) => {
     const made = mod.create(JSON.stringify({
       baseURL: config.baseURL,
       secret: config.secret,
@@ -466,6 +486,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       saml: config.saml ?? {},
       scim: config.scim ?? {},
       oidcProvider: config.oidcProvider ?? {},
+      logDrains: config.logDrains ?? {},
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,
@@ -515,6 +536,11 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return socketAddresses.get(request) ?? "";
   }
 
+  async function drainLogs(): Promise<DrainReport> {
+    const e = await ready();
+    return JSON.parse(await e.drain());
+  }
+
   async function maintain(): Promise<MaintainReport> {
     const e = await ready();
     return JSON.parse(await e.maintain());
@@ -523,13 +549,21 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   // The hourly run starts with the first request, so importing auth.ts in
   // a script or the CLI schedules nothing. unref() lets the process exit.
   let timer: ReturnType<typeof setInterval> | undefined;
+  let drainTimer: ReturnType<typeof setInterval> | undefined;
   function schedule() {
-    if (timer || config.maintenance === false) return;
-    const seconds = Math.max(60, config.maintenance?.intervalSeconds ?? 3600);
-    timer = setInterval(() => {
-      maintain().catch((err) => log("error", "maintenance failed", { error: String(err) }));
-    }, seconds * 1000);
-    timer.unref?.();
+    if (!timer && config.maintenance !== false) {
+      const seconds = Math.max(60, config.maintenance?.intervalSeconds ?? 3600);
+      timer = setInterval(() => {
+        maintain().catch((err) => log("error", "maintenance failed", { error: String(err) }));
+      }, seconds * 1000);
+      timer.unref?.();
+    }
+    if (!drainTimer && config.logDrains?.enabled) {
+      drainTimer = setInterval(() => {
+        drainLogs().catch((err) => log("error", "the log drain failed", { error: String(err) }));
+      }, 15_000);
+      drainTimer.unref?.();
+    }
   }
 
   /** Gives a user a role, such as "admin", or removes it with null. Server-side only. */
@@ -593,7 +627,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return info ? { ...info, expiresAt: info.expiresAt ?? null } : null;
   }
 
-  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, options };
+  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and
   // from JSON; nothing is sent anywhere.

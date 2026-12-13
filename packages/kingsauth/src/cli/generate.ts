@@ -65,6 +65,7 @@ const indexes: Record<string, { name: string; fields: string[] }[]> = {
   org_unit: [{ name: "org_unit_org_id_idx", fields: ["orgId"] }],
   org_member: [{ name: "org_member_user_id_idx", fields: ["userId"] }],
   org_invitation: [{ name: "org_invitation_org_id_idx", fields: ["orgId"] }, { name: "org_invitation_expires_at_idx", fields: ["expiresAt"] }],
+  log_outbox: [{ name: "log_outbox_created_at_idx", fields: ["createdAt"] }],
   oidc_token: [{ name: "oidc_token_user_id_idx", fields: ["userId"] }, { name: "oidc_token_expires_at_idx", fields: ["expiresAt"] }],
   scim_token: [{ name: "scim_token_org_id_idx", fields: ["orgId"] }],
   scim_link: [{ name: "scim_link_external_idx", fields: ["orgId", "kind", "externalId"] }],

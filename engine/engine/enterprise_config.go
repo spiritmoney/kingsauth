@@ -91,3 +91,31 @@ type OIDCClient struct {
 	// FirstParty skips the consent screen, for the developer's own apps.
 	FirstParty bool `json:"firstParty"`
 }
+
+// LogDrainConfig sends the audit log to the developer's own HTTP endpoint,
+// in signed batches, so it can live in their own log store or SIEM.
+type LogDrainConfig struct {
+	Enabled bool `json:"enabled"`
+	// URL receives POSTs of JSON. https, or http for localhost.
+	URL string `json:"url"`
+	// Secret signs every batch (at least 32 characters).
+	Secret string `json:"secret"`
+	// BatchSize is the most events in one POST. Default 100, at most 500.
+	BatchSize int `json:"batchSize"`
+	// MaxDelaySeconds is how long a small batch waits for company before
+	// it is sent anyway. Default 30.
+	MaxDelaySeconds int `json:"maxDelaySeconds"`
+	// KeepDays is how long undelivered events are kept while the endpoint
+	// is down. Default 7. After that they are dropped, and counted.
+	KeepDays int `json:"keepDays"`
+}
+
+// DrainReport says what one Drain run did.
+type DrainReport struct {
+	Sent    int    `json:"sent"`
+	Batches int    `json:"batches"`
+	Pending int    `json:"pending"`
+	Dropped int    `json:"dropped"`
+	Failing bool   `json:"failing"`
+	Error   string `json:"error,omitempty"`
+}

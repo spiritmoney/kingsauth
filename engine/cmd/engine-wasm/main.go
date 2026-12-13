@@ -104,6 +104,18 @@ func create(_ js.Value, args []js.Value) any {
 				return string(b), err
 			})
 		}),
+		// drain() -> Promise<report JSON>: posts waiting audit events to the
+		// developer's log endpoint (a no-op in the main build).
+		"drain": js.FuncOf(func(_ js.Value, _ []js.Value) any {
+			return jsbridge.NewPromise(func() (any, error) {
+				rep, err := e.Drain(context.Background())
+				if err != nil {
+					return nil, err
+				}
+				b, err := json.Marshal(rep)
+				return string(b), err
+			})
+		}),
 		"maintain": js.FuncOf(func(_ js.Value, _ []js.Value) any {
 			return jsbridge.NewPromise(func() (any, error) {
 				rep, err := e.Maintain(context.Background())

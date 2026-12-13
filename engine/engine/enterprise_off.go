@@ -21,6 +21,9 @@ func (e *Engine) checkEnterpriseConfig() error {
 	if e.cfg.SCIM.Enabled {
 		return needsEnterprise("scim")
 	}
+	if e.cfg.LogDrains.Enabled {
+		return needsEnterprise("logDrains")
+	}
 	if e.cfg.OIDCProvider.Enabled {
 		return needsEnterprise("oidcProvider")
 	}
@@ -30,3 +33,9 @@ func (e *Engine) checkEnterpriseConfig() error {
 func (e *Engine) enterpriseRoute(_ context.Context, _ Request, _, _ string, _ url.Values) (Response, bool) {
 	return Response{}, false
 }
+
+// Drain sends audit events to the developer's log endpoint. The main build
+// has none, so there is nothing to do.
+func (e *Engine) Drain(_ context.Context) (DrainReport, error) { return DrainReport{}, nil }
+
+func (e *Engine) queueDrain(_ context.Context, _, _, _ string, _ map[string]any, _ float64) {}

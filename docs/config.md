@@ -252,6 +252,42 @@ oidcProvider: {
 
 Changing the app secret changes the signing keys. Apps that cache the keys pick up the new ones from `/oidc/jwks`.
 
+## Log drains
+
+Sends the audit log (every [event type](routes.md#audit-log) KingsAuth records) to your own HTTP endpoint, so it can live in your log store. Needs the [enterprise build](#enterprise-features).
+
+```js
+logDrains: { enabled: true, url: "https://logs.example.com/kingsauth", secret: process.env.LOG_DRAIN_SECRET },
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns it on. |
+| `url` | required | The address that receives the batches. https, or http for localhost. |
+| `secret` | required | At least 32 random characters. Signs every batch. |
+| `batchSize` | `100` | Events in one POST, at most 500. A full batch goes at once. |
+| `maxDelaySeconds` | `30` | A smaller batch is sent when its oldest event has waited this long. |
+| `keepDays` | `7` | How long events wait while your endpoint is down. After that they are dropped, with an error in the server log. |
+
+Each batch is a `POST` of JSON: `{ "batchId": "...", "events": [ { "id", "type", "userId", "metadata", "at" } ] }`. Headers: `x-kingsauth-signature` (`t=<unix seconds>,v1=<hex>`), `x-kingsauth-batch` (the same as `batchId`) and `x-kingsauth-delivery-attempt`. Answer with any 2xx to say you have it.
+
+- **Check the signature.** The `v1` value is the hex HMAC-SHA256, with your `secret`, of `t + "." + the raw body`. Refuse a batch whose `t` is more than a few minutes old.
+- **Expect repeats.** Delivery is at least once. Drop events you already have by `id`, or batches by `batchId`. Events from the same millisecond arrive in no fixed order; sort by `at`.
+- **Failures back off:** 30 seconds, doubling, up to an hour. Nothing is lost while the endpoint is down, up to `keepDays`.
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+function checkBatch(rawBody, header, secret) {
+  const t = /t=(\d+)/.exec(header)?.[1], v1 = /v1=([0-9a-f]+)/.exec(header)?.[1];
+  if (!t || !v1 || Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
+  const given = Buffer.from(v1, "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+```
+
+The package sends every 15 seconds. Where servers do not run for long, call `auth.drainLogs()` from a scheduled job. Events carry the same details as the audit log, such as IP addresses, so your endpoint should be as private as your database.
+
 ## SCIM
 
 Lets a company's identity provider keep an organization's people and units in step with its own directory. Needs [organizations](#organizations).

@@ -40,6 +40,7 @@ Facts an agent needs:
 
 - [Overview](README.md): what KingsAuth is and the short version of setup
 
+Log drains (logDrains: enabled, url, secret, batchSize): the audit log is POSTed to your endpoint in signed batches (x-kingsauth-signature t=...,v1=hmac), retried with backoff, at least once; auth.drainLogs() for scheduled jobs; see config.md#log-drains.
 Sign in with KingsAuth for your own apps (oidcProvider: enabled, loginPage, consentPage, clients[{id, secret, redirectUris, firstParty}]): OpenID Connect with PKCE, ES256 ID tokens, name and email only; see config.md and routes.md#sign-in-with-kingsauth-openid-connect.
 SCIM 2.0 (scim.enabled, defaultRole, allowedDomains; needs organizations): bearer tokens per organization from POST /org/scim/token/create; /scim/v2/Users and /Groups map to members and units; see routes.md#scim-provisioning.
 SAML 2.0 sign-in (saml.providers: id, entityId, ssoUrl, certificates, domains, organization, role): GET /sign-in/saml/{id}, POST /saml/{id}/acs, GET /saml/{id}/metadata. Only signed assertions are accepted. See config.md#saml.

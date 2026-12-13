@@ -187,3 +187,37 @@ test("sign in with KingsAuth: an app gets an ID token signed with the published 
   assert.equal(claims.nonce, "n");
   assert.equal(claims.aud, "own");
 });
+
+test("log drains: audit events reach the endpoint signed, in a batch", async () => {
+  const { createServer } = await import("node:http");
+  const { createHmac } = await import("node:crypto");
+  const received: { body: string; sig: string }[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    received.push({ body, sig: String(req.headers["x-kingsauth-signature"]) });
+    res.writeHead(204).end();
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const secret = "d".repeat(40);
+  try {
+    const auth = kingsAuth({
+      ...config(), saml: undefined, emailAndPassword: { enabled: true },
+      logDrains: { enabled: true, url: `http://127.0.0.1:${(server.address() as any).port}/in`, secret, batchSize: 1 },
+    });
+    const up = await auth.handler(new Request(origin + "/api/auth/sign-up/email", {
+      method: "POST", headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ email: "ruth@example.com", password: "correct horse battery" }),
+    }));
+    assert.equal(up.status, 200);
+    const rep = await auth.drainLogs();
+    assert.ok(rep.sent >= 1 && !rep.failing, JSON.stringify(rep));
+    assert.ok(received.length >= 1);
+    const { body, sig } = received[0];
+    const t = /t=(\d+)/.exec(sig)![1];
+    assert.equal(/v1=([0-9a-f]+)/.exec(sig)![1], createHmac("sha256", secret).update(`${t}.${body}`).digest("hex"));
+    assert.equal(JSON.parse(body).events[0].type, "user.created");
+  } finally {
+    server.close();
+  }
+});

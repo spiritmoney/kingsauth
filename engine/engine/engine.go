@@ -57,6 +57,7 @@ type Config struct {
 	SAML          SAMLConfig          `json:"saml"`
 	SCIM          SCIMConfig          `json:"scim"`
 	OIDCProvider  OIDCProviderConfig  `json:"oidcProvider"`
+	LogDrains     LogDrainConfig      `json:"logDrains"`
 }
 
 type EmailVerificationConfig struct {

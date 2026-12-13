@@ -294,9 +294,12 @@ func publicUser(u hostapi.Row) map[string]any {
 func (e *Engine) audit(ctx context.Context, userID, kind string, meta map[string]any) {
 	id, _ := e.newID()
 	m, _ := json.Marshal(meta)
-	_, _ = e.host.Store().Create(ctx, "audit_event", hostapi.Row{
-		"id": id, "userId": userID, "type": kind, "metadata": string(m), "createdAt": millis(e.host.Now()),
-	})
+	at := millis(e.host.Now())
+	if _, err := e.host.Store().Create(ctx, "audit_event", hostapi.Row{
+		"id": id, "userId": userID, "type": kind, "metadata": string(m), "createdAt": at,
+	}); err == nil {
+		e.queueDrain(ctx, id, userID, kind, meta, at)
+	}
 }
 
 func (e *Engine) storeError(err error) Response {
