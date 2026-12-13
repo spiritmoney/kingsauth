@@ -1,0 +1,58 @@
+body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--fg); }
+
+.ka-row { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: var(--space-5); }
+.ka-stack { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); }
+
+/* Button */
+.ka-btn { font-family: var(--font-mono); font-size: 13px; height: var(--control-height); padding: 0 var(--space-5); border: var(--hairline) solid var(--fg); border-radius: var(--radius-none); background: var(--fg); color: var(--on-fg); cursor: pointer; white-space: nowrap; }
+.ka-btn-secondary { background: transparent; color: var(--fg); border-color: var(--line); }
+.ka-btn-outline { background: transparent; color: var(--fg); border-color: var(--fg); }
+.ka-btn-block { width: 100%; }
+.ka-btn:hover { opacity: .88; }
+.ka-btn:focus-visible, .ka-input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.ka-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Label */
+.ka-label { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+/* Text field */
+.ka-field { display: flex; flex-direction: column; gap: var(--space-2); }
+.ka-input { height: var(--control-height); box-sizing: border-box; padding: 0 14px; background: var(--surface); border: var(--hairline) solid var(--line); border-radius: var(--radius-input); color: var(--fg); font-family: var(--font-mono); font-size: 13px; width: 100%; }
+.ka-input::placeholder { color: var(--muted); }
+.ka-hint { font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* Logo */
+.ka-logo { display: inline-flex; align-items: center; gap: var(--space-4); color: var(--fg); }
+.ka-logo svg { display: block; fill: currentColor; }
+.ka-logo-word { font-family: var(--font-mono); font-weight: 500; }
+
+/* Section label */
+.ka-section { display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* Feature grid */
+.ka-features { display: flex; }
+.ka-cell { flex: 1; border: var(--hairline) solid var(--line); padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); background: var(--surface); min-width: 0; }
+.ka-cell + .ka-cell { border-left: 0; }
+.ka-cell-num { font-family: var(--font-mono); font-size: 12px; color: var(--fg); }
+.ka-cell-title { font-family: var(--font-mono); font-size: 14px; color: var(--fg); }
+.ka-cell-text { font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+/* Card and sign-in card */
+.ka-card { border: var(--hairline) solid var(--line); background: var(--surface); padding: var(--space-7); display: flex; flex-direction: column; gap: var(--space-5); align-items: flex-start; box-sizing: border-box; }
+.ka-card-title { font-family: var(--font-mono); font-size: 20px; margin: 0; color: var(--fg); font-weight: 400; }
+.ka-card-text { font-size: 14px; line-height: 1.5; color: var(--muted); margin: 0; }
+.ka-divider { display: flex; align-items: center; gap: var(--space-3); width: 100%; }
+.ka-divider::before, .ka-divider::after { content: ""; flex: 1; height: var(--hairline); background: var(--line); }
+.ka-card .ka-field { width: 100%; }
+.ka-card .ka-input { background: var(--bg); }
+
+/* Code panel */
+.ka-code { border: var(--hairline) solid var(--line); background: var(--surface); padding: var(--space-5); }
+.ka-code .ka-label { display: block; margin-bottom: var(--space-3); }
+.ka-code pre { margin: 0; font-family: var(--font-mono); font-size: 12px; line-height: 1.7; color: var(--fg); white-space: pre; overflow-x: auto; }
+
+/* Top bar */
+.ka-topbar { height: var(--nav-height); box-sizing: border-box; border-bottom: var(--hairline) solid var(--line); padding: 0 var(--space-14); display: flex; align-items: center; justify-content: space-between; background: var(--bg); }
+.ka-topbar nav { display: flex; gap: var(--space-7); font-family: var(--font-mono); font-size: 13px; }
+.ka-topbar a { color: var(--muted); text-decoration: none; }
+.ka-topbar a:hover, .ka-topbar a[aria-current="page"] { color: var(--fg); }

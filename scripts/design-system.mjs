@@ -2,7 +2,7 @@
 // design-system/ is the one source for tokens, fonts, logos and component CSS.
 // The apps hold copies and never edit them.
 //
-//   node scripts/design-system.mjs sync    copy the source into the dashboard (docs copies it when it builds)
+//   node scripts/design-system.mjs sync    copy the source into the dashboard and the Next.js apps (docs copies it when it builds)
 //   node scripts/design-system.mjs check   fail when a copy differs from the source (CI runs this)
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -22,7 +22,11 @@ export const files = {
   "logos/kingsauth-mark-white.svg": "logos/kingsauth-mark-white.svg",
 };
 // Where the committed copies live.
-export const copies = [join(root, "apps/dashboard/public/ds")];
+export const copies = [
+  join(root, "apps/dashboard/public/ds"),
+  join(root, "apps/next/docs/public/ds"),
+  join(root, "apps/next/dashboard/public/ds"),
+];
 
 export function copyInto(dir) {
   rmSync(dir, { recursive: true, force: true });
