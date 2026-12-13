@@ -94,7 +94,7 @@ function render(src: string): Page {
     const id = slug(text);
     headings.push({ depth, text, id });
     const inner = this.parser.parseInline(tokens);
-    return depth === 1 ? `<h1 id="${id}">${inner}</h1>\n` : `<h${depth} id="${id}">${inner} <a class="anchor" href="#${id}" aria-label="Link to this section">#</a></h${depth}>\n`;
+    return depth === 1 ? `<h1 id="${id}">${inner}</h1>\n` : `<h${depth} id="${id}"${depth === 2 && /^\d+[.)]\s/.test(text) ? ' class="numbered"' : ""}>${inner} <a class="anchor" href="#${id}" aria-label="Link to this section">#</a></h${depth}>\n`;
   };
   renderer.code = ({ text, lang }) => {
     const l = (lang ?? "").split(/\s/)[0];

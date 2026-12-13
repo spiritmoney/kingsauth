@@ -24,7 +24,7 @@ let inner: (r: Request) => Promise<Response> = async () => new Response("", { st
 const dash = createServer(toNodeHandler((r) => inner(r)));
 await new Promise<void>((ok) => dash.listen(0, "127.0.0.1", ok));
 const dashURL = `http://127.0.0.1:${(dash.address() as { port: number }).port}`;
-inner = stack({ baseURL: dashURL }).handler;
+inner = stack({ baseURL: dashURL, kingschat: true }).handler;
 
 const browser = await chromium.launch();
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } } as const;

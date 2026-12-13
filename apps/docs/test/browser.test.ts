@@ -49,6 +49,14 @@ test("search finds a page by a word, with the keyboard, and copy puts the code o
   await keyboardPath(page);
   await bothThemes(page, "the docs home");
   await page.goto(base + "/setup.html");
+  // One level of numbering in the sidebar, and no prefix on a heading that is already numbered.
+  const labels = await page.locator(".nav h2").allInnerTexts();
+  assert.ok(labels.length >= 4 && labels.every((t, i) => t.replace(/\s+/g, " ").toLowerCase().startsWith(`0${i + 1} / `) && !/^0\d \/ 0\d/.test(t)), `sidebar labels: ${labels}`);
+  const numbered = page.locator("article h2.numbered").first();
+  assert.match(await numbered.innerText(), /^1\. /);
+  assert.equal(await numbered.evaluate((el) => getComputedStyle(el, "::before").content), "none");
+  const plain = page.locator("article h2:not(.numbered)").first();
+  if (await plain.count()) assert.match(await plain.evaluate((el) => getComputedStyle(el, "::before").content), /^counter\(sec/);
   await designRules(page, "a docs page");
   await bothThemes(page, "a docs page");
 

@@ -18,6 +18,43 @@ try {
 }
 const skip = launchError && !process.env.CI ? `no browser here: ${launchError}` : false;
 
+test("sign-in card: KingsChat is the first, primary button, and only when it is set up", { skip }, async () => {
+  const off = await serve();
+  const on = await (async () => {
+    let inner: (r: Request) => Promise<Response> = async () => new Response("", { status: 503 });
+    const server = createServer(toNodeHandler((r) => inner(r)));
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    const baseURL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    inner = stack({ baseURL, kingschat: true }).handler;
+    return { baseURL, close: () => new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); }) };
+  })();
+  const browser = await chromium!.launch();
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
+    await page.goto(off.baseURL + "/");
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Continue with KingsChat" }).count(), 0, "no client ID, no button");
+
+    await page.goto(on.baseURL + "/");
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+    const buttons = page.locator(".ka-card button");
+    assert.equal((await buttons.first().textContent()), "Continue with KingsChat", "it is the first button");
+    assert.equal(await buttons.first().getAttribute("class"), "ka-btn ka-btn-block", "primary style: filled, no secondary or outline class");
+    assert.equal(await page.locator(".ka-card .ka-btn:not(.ka-btn-secondary):not(.ka-btn-outline)").count(), 1, "one primary action on the card");
+    await designRules(page, "the sign-in card with KingsChat");
+    await keyboardPath(page);
+    const [request] = await Promise.all([
+      page.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/sign-in/kingschat"),
+      page.getByRole("button", { name: "Continue with KingsChat" }).click(),
+    ]);
+    assert.equal(new URL(request.url()).searchParams.get("callbackURL"), "/");
+  } finally {
+    await browser.close();
+    await off.close();
+    await on.close();
+  }
+});
+
 async function serve() {
   let inner: (r: Request) => Promise<Response> = async () => new Response("starting", { status: 503 });
   const server = createServer(toNodeHandler((r) => inner(r)));

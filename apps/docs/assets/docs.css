@@ -46,8 +46,9 @@ main:focus { outline: none; }
 .ka-features { margin: 0 0 var(--space-12); }
 article { max-width: 50rem; overflow-wrap: break-word; counter-reset: sec; }
 h1 { font: var(--text-heading); margin: 0 0 var(--space-6); }
-article h2 { font: var(--text-title); counter-increment: sec; margin: var(--space-12) 0 var(--space-4); padding-top: var(--space-4); border-top: var(--hairline) solid var(--line); }
-article h2::before { content: counter(sec, decimal-leading-zero) " / "; color: var(--muted); }
+article h2 { font: var(--text-title); margin: var(--space-12) 0 var(--space-4); padding-top: var(--space-4); border-top: var(--hairline) solid var(--line); }
+article h2:not(.numbered) { counter-increment: sec; }
+article h2:not(.numbered)::before { content: counter(sec, decimal-leading-zero) " / "; color: var(--muted); }
 article h3 { font: var(--text-title); color: var(--muted); margin: var(--space-8) 0 var(--space-3); }
 h4 { font: var(--text-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--muted); margin: var(--space-6) 0 var(--space-2); }
 .anchor { margin-left: var(--space-2); text-decoration: none; opacity: 0; color: var(--muted); }

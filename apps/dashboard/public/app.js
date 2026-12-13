@@ -142,7 +142,7 @@ function signInPage() {
       field("Email", h("input", { type: "email", name: "email", autocomplete: "email", placeholder: "user@email.com", required: true })),
       field("Password", h("input", { type: "password", name: "password", autocomplete: mode === "up" ? "new-password" : "current-password", required: true, minlength: "8" }),
         mode === "up" ? "At least 8 characters." : null),
-      h("button", { type: "submit", class: "primary block" }, mode === "up" ? "Create account" : "Sign in"));
+      h("button", { type: "submit", class: (state.config.kingschat ? "" : "primary ") + "block" }, mode === "up" ? "Create account" : "Sign in"));
     submit(form, err, async (fd) => {
       const email = String(fd.get("email")).trim();
       const password = String(fd.get("password"));
@@ -160,10 +160,10 @@ function signInPage() {
         mark(32),
         h("h1", { class: "ka-card-title" }, mode === "up" ? "Sign up" : "Sign in"),
         h("p", { class: "ka-card-text" }, "Projects, keys, usage and plans for what KingsAuth hosts."),
+        kc ? h("button", { type: "button", class: "primary block", id: "kingschat", onclick: () => { location.href = "/api/auth/sign-in/kingschat?callbackURL=/"; } }, "Continue with KingsChat") : null,
+        kc ? h("div", { class: "ka-divider" }, h("span", { class: "ka-label" }, "or")) : null,
         h("div", { class: "tabs", role: "tablist", "aria-label": "Sign in or sign up" }, tab("in", "Sign in"), tab("up", "Sign up")),
         err,
-        kc ? h("button", { type: "button", class: "outline block", onclick: () => { location.href = "/api/auth/sign-in/kingschat?callbackURL=/"; } }, "Continue with KingsChat") : null,
-        kc ? h("div", { class: "ka-divider" }, h("span", { class: "ka-label" }, "or")) : null,
         form,
         pk ? h("button", { type: "button", class: "block", onclick: () => passkeySignIn(err) }, "Sign in with a passkey") : null,
         h("span", { class: "ka-hint" }, "After you sign up we email a link to confirm your address. You can use the dashboard before you do; joining a team by invitation needs it.")));
