@@ -148,7 +148,7 @@ jobs:
         run: npm test -w kingsauth-docs
 
   next-web:
-    name: Next.js app (landing, docs, dashboard: build, links, demo and real mode, design rules)
+    name: Next.js app (landing, docs and dashboard; build, links, demo and real mode, design rules)
     runs-on: ubuntu-latest
     services:
       postgres:
