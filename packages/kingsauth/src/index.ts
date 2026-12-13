@@ -21,6 +21,8 @@ export interface KingsAuthConfig {
   /** Your mailer. KingsAuth never sends email itself. */
   email?: {
     mailer: Mailer;
+    /** Hosts that stop work when the answer is sent (such as serverless platforms) pass their waitUntil here, so a send can finish after the answer. */
+    waitUntil?: (promise: Promise<unknown>) => void;
     /** Shown in emails. Defaults to your baseURL's host. */
     appName?: string;
     /** Replace the wording or design of any email, by kind. */
@@ -493,7 +495,18 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       if (!mail) throw new Error("no mailer configured");
       const msg = JSON.parse(json) as EmailMessage;
       const custom = mail.templates?.[msg.kind]?.(msg.data ?? {}, msg);
-      await mail.mailer.send({ ...msg, ...custom });
+      // The send is never awaited here: waiting for the mail provider would
+      // make the answer slower for people who have an account than for people
+      // who do not, which reveals who has one. A failure is logged instead.
+      let sending: Promise<unknown>;
+      try {
+        sending = Promise.resolve(mail.mailer.send({ ...msg, ...custom }));
+      } catch (e) {
+        sending = Promise.reject(e);
+      }
+      const done = sending.catch((e) => log("error", "the mailer could not send an email", { kind: msg.kind, error: String((e as Error)?.message ?? e) }));
+      // On hosts that stop work when the answer is sent, pass their waitUntil so the send can finish.
+      mail.waitUntil?.(done);
     },
     passwordHash: (pw: string) => hashPassword(pw),
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
