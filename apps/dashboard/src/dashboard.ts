@@ -22,7 +22,6 @@ export interface DashboardOptions {
   baseURL: string;
   basePath?: string;
   publicDir: string;
-  fontsDir: string[];
   features: { kingschat: boolean };
 }
 
@@ -269,7 +268,8 @@ export function createDashboard(opts: DashboardOptions) {
   async function asset(path: string): Promise<Response | null> {
     const clean = normalize(decodeURIComponent(path)).replace(/^([/\\])+/, "");
     if (clean.split(sep).includes("..")) return null;
-    const roots = clean.startsWith("fonts" + sep) || clean.startsWith("fonts/") ? opts.fontsDir.map((d) => join(d, clean.slice(6))) : [join(opts.publicDir, clean || "index.html")];
+    // Everything served is in public/: the screens, and ds/, the copy of design-system/.
+    const roots = [join(opts.publicDir, clean || "index.html")];
     for (const file of roots) {
       try {
         const bytes = await readFile(file);

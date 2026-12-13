@@ -164,6 +164,8 @@ jobs:
         run: go test -run 'Docs' ./engine
       - name: Package names
         run: node scripts/apply-names.mjs --check
+      - name: App copies of the design system match design-system/
+        run: node scripts/design-system.mjs check
 
   size:
     name: Installed size and npm pack

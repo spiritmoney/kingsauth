@@ -6,6 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "../src/serve.ts";
+// @ts-ignore plain JavaScript shared with the dashboard tests
+import { bothThemes, designRules, keyboardPath } from "../../../scripts/design-rules.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = mkdtempSync(join(tmpdir(), "docs-browser-"));
@@ -41,6 +43,15 @@ test("search finds a page by a word, with the keyboard, and copy puts the code o
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
 
+  // The home page and a docs page follow the design system, in both themes, with a keyboard path.
+  await page.goto(base + "/index.html");
+  await designRules(page, "the docs home");
+  await keyboardPath(page);
+  await bothThemes(page, "the docs home");
+  await page.goto(base + "/setup.html");
+  await designRules(page, "a docs page");
+  await bothThemes(page, "a docs page");
+
   await page.goto(base + "/index.html");
   await page.keyboard.press("/");
   await page.getByRole("searchbox", { name: "Search the docs" }).fill("step-up");
@@ -51,7 +62,7 @@ test("search finds a page by a word, with the keyboard, and copy puts the code o
   await page.getByRole("heading", { level: 1 }).waitFor();
 
   await page.goto(base + "/setup.html");
-  const first = page.locator(".code").first();
+  const first = page.locator(".ka-code").first();
   const shown = await first.locator("code").textContent();
   await first.getByRole("button", { name: "Copy" }).click();
   await first.getByRole("button", { name: "Copied" }).waitFor();
@@ -78,5 +89,9 @@ test("on a phone the menu opens, nothing spills sideways, and wide tables scroll
     const spill = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(spill <= 1, `${path} spills ${spill}px sideways`);
   }
+  await page.goto(base + "/index.html");
+  await designRules(page, "the docs home on a phone");
+  await page.goto(base + "/setup.html");
+  await designRules(page, "a docs page on a phone");
   await ctx.close();
 });

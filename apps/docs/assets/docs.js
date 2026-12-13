@@ -6,13 +6,13 @@
   for (const btn of document.querySelectorAll("button.copy")) {
     btn.hidden = false;
     btn.addEventListener("click", async () => {
-      const code = btn.closest(".code").querySelector("code").textContent;
+      const code = btn.closest(".ka-code").querySelector("code").textContent;
       try {
         await navigator.clipboard.writeText(code);
         btn.textContent = "Copied";
       } catch {
         const range = document.createRange();
-        range.selectNodeContents(btn.closest(".code").querySelector("code"));
+        range.selectNodeContents(btn.closest(".ka-code").querySelector("code"));
         getSelection().removeAllRanges();
         getSelection().addRange(range);
         btn.textContent = "Press Ctrl+C";

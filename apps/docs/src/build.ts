@@ -4,15 +4,15 @@
 // there are llms.txt, llms-full.txt and a search index.
 import { marked } from "marked";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+// @ts-ignore plain JavaScript shared with the dashboard
+import { copyInto } from "../../../scripts/design-system.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const docsDir = resolve(root, "../../docs");
 const out = resolve(root, process.env.DOCS_OUT ?? "dist");
-const require = createRequire(import.meta.url);
 
 // The order and grouping of the menu. Any Markdown page not listed here is
 // still built, and goes under "More", so nothing in docs/ is ever left out.
@@ -98,7 +98,7 @@ function render(src: string): Page {
   };
   renderer.code = ({ text, lang }) => {
     const l = (lang ?? "").split(/\s/)[0];
-    return `<div class="code"><div class="code-bar"><span class="lang">${escapeHTML(l || "text")}</span><button class="copy" type="button" hidden>Copy</button></div><pre><code${l ? ` class="language-${escapeHTML(l)}"` : ""}>${escapeHTML(text)}</code></pre></div>\n`;
+    return `<div class="ka-code"><div class="code-bar"><span class="ka-label">${escapeHTML(l || "text")}</span><button class="copy ka-btn ka-btn-secondary" type="button" hidden>Copy</button></div><pre><code${l ? ` class="language-${escapeHTML(l)}"` : ""}>${escapeHTML(text)}</code></pre></div>\n`;
   };
   renderer.link = function ({ href, title, tokens }) {
     const to = rewriteHref(href, src);
@@ -141,14 +141,27 @@ const nav = [...groups, ...(more.length ? [{ name: "More", pages: more }] : [])]
   .filter((g) => g.pages.length);
 const pages = new Map(allSources.map((s) => [s, render(s)]));
 
+const MARK = '<svg viewBox="0 0 76 84" width="18" height="20" fill="currentColor" aria-hidden="true"><rect x="0" y="0" width="24" height="40"/><rect x="0" y="44" width="24" height="40"/><rect x="28" y="16" width="24" height="24"/><rect x="52" y="0" width="24" height="24"/><rect x="28" y="44" width="24" height="24"/><rect x="52" y="60" width="24" height="24"/></svg>';
+const two = (n: number) => String(n).padStart(2, "0");
+
+// The home page opens with the tagline and the system's feature grid.
+const features = [
+  ["Sign-in", "Email, passkeys, KingsChat and company sign-in."],
+  ["Permissions", "Organizations, roles and API keys you define."],
+  ["Sessions", "Every device listed, with step-up and revoke."],
+  ["Wallets", "Split-key wallets that facilitate Espees transactions."],
+];
+const hero = `<p class="display">Authentication for the kingdom.</p>
+<div class="ka-features" role="list">${features.map(([t, d], i) => `<div class="ka-cell" role="listitem"><span class="ka-cell-num">${two(i + 1)}</span><span class="ka-cell-title">${t}</span><span class="ka-cell-text">${d}</span></div>`).join("")}</div>
+`;
+
 function shell(page: Page): string {
   const toRoot = posix.relative(posix.dirname(page.html), ".") || ".";
   const rel = (p: string) => posix.join(toRoot, p);
-  const here = page.html;
   const menu = nav
     .map(
-      (g) =>
-        `<div class="nav-group"><h2 class="nav-title">${escapeHTML(g.name)}</h2><ul>${g.pages
+      (g, gi) =>
+        `<div class="nav-group"><h2 class="ka-label">${two(gi + 1)} / ${escapeHTML(g.name)}</h2><ul>${g.pages
           .map((p) => {
             const pg = pages.get(p)!;
             const current = p === page.src;
@@ -158,40 +171,52 @@ function shell(page: Page): string {
     )
     .join("");
   const toc = page.headings.filter((h) => h.depth === 2);
-  const tocHTML = toc.length > 2 ? `<nav class="toc" aria-label="On this page"><h2 class="nav-title">On this page</h2><ul>${toc.map((h) => `<li><a href="#${h.id}">${escapeHTML(h.text)}</a></li>`).join("")}</ul></nav>` : "";
+  const tocHTML = toc.length > 2 ? `<nav class="toc" aria-label="On this page"><h2 class="ka-label">On this page</h2><ul>${toc.map((h) => `<li><a href="#${h.id}">${escapeHTML(h.text)}</a></li>`).join("")}</ul></nav>` : "";
   const mdName = basename(page.src);
+  const home = page.src === "README.md";
   return `<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHTML(page.title)} | KingsAuth docs</title>
 <meta name="description" content="${escapeHTML(page.sections[0]?.text.slice(0, 160) ?? "KingsAuth documentation")}">
-<link rel="stylesheet" href="${rel("assets/tokens.css")}">
+<link rel="icon" type="image/svg+xml" href="${rel("assets/ds/logos/kingsauth-mark-white.svg")}" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="${rel("assets/ds/logos/kingsauth-mark-black.svg")}" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="${rel("assets/ds/tokens.css")}">
+<link rel="stylesheet" href="${rel("assets/ds/components.css")}">
 <link rel="stylesheet" href="${rel("assets/docs.css")}">
+<link rel="preload" href="${rel("assets/ds/fonts/Inter-Latin.woff2")}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${rel("assets/ds/fonts/JetBrainsMono-Latin.woff2")}" as="font" type="font/woff2" crossorigin>
 <link rel="alternate" type="text/markdown" href="${mdName}">
-<noscript><style>.nav{display:block !important}.menu-button,.search{display:none}</style></noscript>
+<script src="${rel("assets/theme.js")}"></script>
+<noscript><style>.nav{display:block !important}.menu-button,.search,#theme{display:none}</style></noscript>
 </head>
 <body data-root="${toRoot}">
 <a class="skip" href="#content">Skip to the page</a>
-<header class="top">
-  <button class="menu-button" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-  <a class="brand" href="${rel("index.html")}">KingsAuth <span>docs</span></a>
+<header class="ka-topbar">
+  <a class="ka-logo" href="${rel("index.html")}" aria-label="kingsauth docs, start">${MARK}<span class="ka-logo-word">kingsauth</span></a>
   <div class="search" role="search">
-    <label class="visually-hidden" for="q">Search the docs</label>
-    <input id="q" type="search" placeholder="Search the docs   (press /)" autocomplete="off" aria-controls="results" aria-expanded="false">
+    <label class="ka-label visually-hidden" for="q">Search the docs</label>
+    <input id="q" class="ka-input" type="search" placeholder="Search the docs   (press /)" autocomplete="off" aria-controls="results" aria-expanded="false">
     <ul id="results" class="results" role="listbox" hidden></ul>
   </div>
+  <nav aria-label="Site">
+    <button class="menu-button navlink" type="button" aria-expanded="false" aria-controls="nav">menu</button>
+    <a href="${rel("index.html")}"${home ? ' aria-current="page"' : ""}>docs</a>
+    <a href="${rel("llms.txt")}">llms.txt</a>
+    <button type="button" class="navlink" id="theme" aria-label="Switch to the light theme">light</button>
+  </nav>
 </header>
 <div class="layout">
   <nav class="nav" id="nav" aria-label="Documentation">${menu}</nav>
   <main id="content" tabindex="-1">
-    <article>
+    ${home ? hero : ""}<article>
 ${page.body}
     </article>
     <footer class="page-foot">
       <a href="${mdName}">View this page as Markdown</a>
-      <span aria-hidden="true">·</span>
+      <span aria-hidden="true">/</span>
       <a href="${rel("llms.txt")}">llms.txt</a>
     </footer>
   </main>
@@ -204,7 +229,7 @@ ${page.body}
 }
 
 rmSync(out, { recursive: true, force: true });
-mkdirSync(join(out, "assets", "fonts"), { recursive: true });
+mkdirSync(join(out, "assets"), { recursive: true });
 
 const index: { p: string; t: string; h: string; id: string; x: string }[] = [];
 for (const page of pages.values()) {
@@ -224,20 +249,13 @@ writeFileSync(
   order.map((p) => `<!-- File: ${p} -->\n\n${pages.get(p)!.markdown.trim()}\n`).join("\n---\n\n"),
 );
 
-// Assets: the shared design tokens (fonts become relative), our own css and js.
-const tokens = readFileSync(resolve(root, "../dashboard/public/tokens.css"), "utf8").replace(/url\("\/fonts\//g, 'url("fonts/');
-writeFileSync(join(out, "assets", "tokens.css"), tokens);
+// Assets: the design system is copied from design-system/ (never edited here), then our own css and js.
+copyInto(join(out, "assets", "ds"));
 cpSync(join(root, "assets", "docs.css"), join(out, "assets", "docs.css"));
 cpSync(join(root, "assets", "docs.js"), join(out, "assets", "docs.js"));
-for (const [pkg, files] of [
-  ["@fontsource/inter", ["inter-latin-400-normal", "inter-latin-500-normal", "inter-latin-600-normal", "inter-latin-700-normal"]],
-  ["@fontsource/jetbrains-mono", ["jetbrains-mono-latin-400-normal", "jetbrains-mono-latin-500-normal"]],
-] as const) {
-  const dir = join(dirname(require.resolve(`${pkg}/package.json`)), "files");
-  for (const f of files) cpSync(join(dir, `${f}.woff2`), join(out, "assets", "fonts", `${f}.woff2`));
-}
+cpSync(join(root, "assets", "theme.js"), join(out, "assets", "theme.js"));
 writeFileSync(
   join(out, "404.html"),
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | KingsAuth docs</title><link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/docs.css"></head><body><main style="padding:2rem;max-width:40rem;margin:auto"><h1>That page is not here</h1><p>Try the <a href="/index.html">start of the docs</a>.</p></main></body></html>\n`,
+  `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | KingsAuth docs</title><link rel="stylesheet" href="/assets/ds/tokens.css"><link rel="stylesheet" href="/assets/ds/components.css"><link rel="stylesheet" href="/assets/docs.css"></head><body><main class="notfound"><h1>That page is not here</h1><p>Try the <a href="/index.html">start of the docs</a>.</p></main></body></html>\n`,
 );
 console.log(`docs: ${pages.size} pages, ${index.length} search sections, written to ${relative(process.cwd(), out) || "."}`);

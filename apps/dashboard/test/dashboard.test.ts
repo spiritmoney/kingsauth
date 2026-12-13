@@ -26,11 +26,16 @@ test("every dashboard route needs a signed-in person; the screens and fonts are 
   assert.match(page.text, /<html lang="en"/);
   assert.match(page.headers.get("content-security-policy")!, /default-src 'self'/);
   assert.equal((await b.call("GET", "/projects/prj1234")).status, 200, "a route of the screens answers with the page");
-  const font = await b.call("GET", "/fonts/inter-latin-400-normal.woff2");
+  const font = await b.call("GET", "/ds/fonts/Inter-Latin.woff2");
   assert.equal(font.status, 200);
   assert.equal(font.headers.get("content-type"), "font/woff2");
+  const tokens = await b.call("GET", "/ds/tokens.css");
+  assert.equal(tokens.status, 200);
+  assert.match(tokens.text, /--bg:#0a0a0a/);
+  assert.equal((await b.call("GET", "/tokens.css")).status, 404, "there is one copy of the tokens, under /ds");
+  assert.equal((await b.call("GET", "/ds/logos/kingsauth-mark-white.svg")).headers.get("content-type"), "image/svg+xml");
   assert.equal((await b.call("GET", "/../package.json")).status, 404);
-  assert.equal((await b.call("GET", "/fonts/../../package.json")).status, 404);
+  assert.equal((await b.call("GET", "/ds/../../package.json")).status, 404);
 });
 
 test("posts must come from the dashboard's own origin", async () => {

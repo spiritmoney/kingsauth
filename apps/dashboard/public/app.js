@@ -3,9 +3,36 @@
 const $main = document.getElementById("main");
 const $nav = document.getElementById("nav");
 const $status = document.getElementById("status");
+const $theme = document.getElementById("theme");
 
 // ----- small helpers -----
+const NS = "http://www.w3.org/2000/svg";
+/** The KingsAuth mark: six blocks, two per stroke, on a 76 x 84 grid. */
+function mark(width) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 76 84");
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(Math.round(width * 84 / 76)));
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "KingsAuth logo");
+  for (const [x, y, w, hh] of [[0, 0, 24, 40], [0, 44, 24, 40], [28, 16, 24, 24], [52, 0, 24, 24], [28, 44, 24, 24], [52, 60, 24, 24]]) {
+    const r = document.createElementNS(NS, "rect");
+    for (const [k, v] of Object.entries({ x, y, width: w, height: hh })) r.setAttribute(k, String(v));
+    svg.append(r);
+  }
+  return svg;
+}
+// Elements get the design system's classes here, so the screens below stay plain.
+function styled(tag, attrs) {
+  const c = attrs?.class ?? "";
+  if (tag === "button" && !/\bnavlink\b/.test(c)) return { ...attrs, class: "ka-btn" + (/\bprimary\b/.test(c) ? "" : /\boutline\b/.test(c) ? " ka-btn-outline" : " ka-btn-secondary") + (/\bblock\b/.test(c) ? " ka-btn-block" : "") };
+  if (tag === "a" && /\bbutton\b/.test(c)) return { ...attrs, class: "ka-btn" + (/\bprimary\b/.test(c) ? "" : " ka-btn-secondary") };
+  if (tag === "input" || tag === "select") return { ...attrs, class: "ka-input" };
+  return attrs;
+}
 function h(tag, attrs, ...kids) {
+  attrs = styled(tag, attrs);
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs ?? {})) {
     if (v === false || v == null) continue;
@@ -71,10 +98,11 @@ function show(page) {
 
 function renderNav() {
   $nav.replaceChildren(...(state.me ? [
-    h("span", { class: "muted small" }, state.me.name || state.me.email || "Signed in"),
-    state.config.passkeys && window.PublicKeyCredential ? h("button", { type: "button", onclick: addPasskey }, "Add a passkey") : null,
-    h("button", { type: "button", onclick: signOut }, "Sign out"),
-  ] : []));
+    h("span", { class: "who" }, state.me.name || state.me.email || "Signed in"),
+    h("a", { class: "navlink", href: "/", "data-link": true, "aria-current": location.pathname === "/" ? "page" : null }, "projects"),
+    state.config.passkeys && window.PublicKeyCredential ? h("button", { type: "button", class: "navlink", onclick: addPasskey }, "add a passkey") : null,
+    h("button", { type: "button", class: "navlink", onclick: signOut }, "sign out"),
+  ] : []), $theme);
 }
 async function signOut() {
   await api("POST", "/api/auth/sign-out").catch(() => {});
@@ -89,7 +117,7 @@ function field(label, input, hint) {
   const id = "f" + Math.random().toString(36).slice(2, 8);
   input.id = id;
   if (hint) input.setAttribute("aria-describedby", id + "-hint");
-  return h("div", { class: "field" }, h("label", { for: id }, label), input, hint ? h("p", { class: "muted small", id: id + "-hint" }, hint) : null);
+  return h("div", { class: "field" }, h("label", { for: id, class: "ka-label" }, label), input, hint ? h("p", { class: "ka-hint", id: id + "-hint" }, hint) : null);
 }
 /** Runs an async action from a form, with the button disabled and errors shown. */
 function submit(form, box, work) {
@@ -105,16 +133,16 @@ function submit(form, box, work) {
 // ----- sign in and sign up -----
 function signInPage() {
   let mode = "in";
-  const root = h("div", { class: "auth", "data-title": "Sign in" });
+  const root = h("div", { class: "auth" });
   root.dataset.title = "Sign in";
   const draw = () => {
     const err = errorBox("auth-error");
     const form = h("form", { novalidate: false },
       mode === "up" ? field("Your name", h("input", { type: "text", name: "name", autocomplete: "name", required: true })) : null,
-      field("Email", h("input", { type: "email", name: "email", autocomplete: "email", required: true })),
+      field("Email", h("input", { type: "email", name: "email", autocomplete: "email", placeholder: "user@email.com", required: true })),
       field("Password", h("input", { type: "password", name: "password", autocomplete: mode === "up" ? "new-password" : "current-password", required: true, minlength: "8" }),
         mode === "up" ? "At least 8 characters." : null),
-      h("button", { type: "submit", class: "primary" }, mode === "up" ? "Create account" : "Sign in"));
+      h("button", { type: "submit", class: "primary block" }, mode === "up" ? "Create account" : "Sign in"));
     submit(form, err, async (fd) => {
       const email = String(fd.get("email")).trim();
       const password = String(fd.get("password"));
@@ -125,17 +153,20 @@ function signInPage() {
       go("/", true);
     });
     const tab = (id, label) => h("button", { type: "button", role: "tab", "aria-selected": String(mode === id), onclick: () => { mode = id; draw(); } }, label);
+    const kc = state.config.kingschat;
+    const pk = state.config.passkeys && window.PublicKeyCredential;
     root.replaceChildren(
-      h("h1", {}, "KingsAuth dashboard"),
-      h("p", { class: "muted" }, "Projects, keys, usage and plans for what KingsAuth hosts."),
-      h("div", { class: "card" },
+      h("div", { class: "ka-card" },
+        mark(32),
+        h("h1", { class: "ka-card-title" }, mode === "up" ? "Sign up" : "Sign in"),
+        h("p", { class: "ka-card-text" }, "Projects, keys, usage and plans for what KingsAuth hosts."),
         h("div", { class: "tabs", role: "tablist", "aria-label": "Sign in or sign up" }, tab("in", "Sign in"), tab("up", "Sign up")),
-        err, form,
-        h("hr"),
-        h("div", { class: "stack" },
-          state.config.passkeys && window.PublicKeyCredential ? h("button", { type: "button", onclick: () => passkeySignIn(err) }, "Sign in with a passkey") : null,
-          state.config.kingschat ? h("button", { type: "button", onclick: () => { location.href = "/api/auth/sign-in/kingschat?callbackURL=/"; } }, "Sign in with KingsChat") : null)),
-      h("p", { class: "muted small" }, "After you sign up we email a link to confirm your address. You can use the dashboard before you do; joining a team by invitation needs it."));
+        err,
+        kc ? h("button", { type: "button", class: "outline block", onclick: () => { location.href = "/api/auth/sign-in/kingschat?callbackURL=/"; } }, "Continue with KingsChat") : null,
+        kc ? h("div", { class: "ka-divider" }, h("span", { class: "ka-label" }, "or")) : null,
+        form,
+        pk ? h("button", { type: "button", class: "block", onclick: () => passkeySignIn(err) }, "Sign in with a passkey") : null,
+        h("span", { class: "ka-hint" }, "After you sign up we email a link to confirm your address. You can use the dashboard before you do; joining a team by invitation needs it.")));
   };
   draw();
   return root;
@@ -176,7 +207,7 @@ async function projectsPage() {
   });
   const page = h("div", {},
     h("h1", {}, "Your projects"),
-    h("p", { class: "muted" }, "A project is one app that uses KingsAuth wallets. It has its own keys, usage, plan and team."),
+    h("p", { class: "lede" }, "A project is one app that uses KingsAuth wallets. It has its own keys, usage, plan and team."),
     h("div", { class: "card" }, h("h2", {}, "New project"), err, form),
     projects.length
       ? h("ul", { class: "grid", role: "list" }, ...projects.map(projectCard))
@@ -187,7 +218,7 @@ async function projectsPage() {
 function projectCard(p) {
   return h("li", {}, h("a", { class: "card", href: "/projects/" + p.id, "data-link": true },
     h("h3", {}, p.name),
-    h("p", { class: "small" }, h("span", { class: "badge" + (p.plan === "pro" ? " ok" : "") }, p.plan === "pro" ? "Pro" : "Free"), " ", p.disabled ? h("span", { class: "badge bad" }, "Switched off") : null),
+    h("p", { class: "small" }, h("span", { class: "tag" + (p.plan === "pro" ? " solid" : "") }, p.plan === "pro" ? "Pro" : "Free"), " ", p.disabled ? h("span", { class: "tag solid" }, "Switched off") : null),
     h("p", { class: "muted small" }, `${fmtNum(p.usage.count)} of ${fmtNum(p.usage.included)} transactions in ${p.usage.month}`),
     h("p", { class: "muted small" }, "Your role: " + p.role)));
 }
@@ -204,7 +235,7 @@ async function projectPage(id) {
   page.dataset.title = p.name;
 
   page.append(h("p", {}, h("a", { href: "/", "data-link": true }, "All projects")),
-    h("div", { class: "row" }, h("h1", {}, p.name), h("span", { class: "badge" }, "Your role: " + p.role)));
+    h("div", { class: "row" }, h("h1", {}, p.name), h("span", { class: "tag quiet" }, "Your role: " + p.role)));
 
   // The key shown once, right after it is made.
   if (state.reveal?.projectId === id) {
@@ -242,9 +273,9 @@ async function projectPage(id) {
   const note = h("div", { class: "notice", id: "payment-note", hidden: true, role: "status" });
   page.append(h("section", { class: "card", "aria-labelledby": "plan-h" },
     h("h2", { id: "plan-h" }, "Plan"),
-    h("p", {}, h("span", { class: "badge" + (p.plan === "pro" ? " ok" : "") , id: "plan-badge" }, p.plan === "pro" ? "Pro" : "Free"),
+    h("p", {}, h("span", { class: "tag" + (p.plan === "pro" ? " solid" : ""), id: "plan-badge" }, p.plan === "pro" ? "Pro" : "Free"),
       p.paidUntil ? ` paid until ${fmtDate(p.paidUntil)}${p.cancelAtEnd ? ", then back to Free" : ""}` : ""),
-    ent ? h("p", { id: "entitlement" }, "Entitlement: ", h("span", { class: "badge " + (ent.blocked ? "bad" : ent.reason === "disabled" ? "warn" : "ok") },
+    ent ? h("p", { id: "entitlement" }, "Entitlement: ", h("span", { class: "tag" + (ent.blocked || ent.reason === "disabled" ? " solid" : "") },
       ent.blocked ? "sends blocked (free quota used)" : ent.reason === "disabled" ? "switched off" : "current"), ` · signed for ${ent.plan === "pro" ? "Pro features" : "the Free plan"}, renews by ${fmtDate(ent.expiresAt)}`)
       : h("p", { class: "muted" }, "The entitlement could not be read just now."),
     h("p", { class: "notice warn", id: "payments-not-live" }, h("strong", {}, "Payments not live. "), "Pro costs US$29 a month for each project. The checkout below is a stand-in until a payment provider is connected."),
@@ -280,7 +311,7 @@ async function projectPage(id) {
   const operator = off && p.disabledBy === "operator";
   page.append(h("section", { class: "card", "aria-labelledby": "kill-h" },
     h("h2", { id: "kill-h" }, "Kill switch"),
-    h("p", {}, off ? h("span", { class: "badge bad", id: "kill-state" }, operator ? "Switched off by the service operator" : "Switched off") : h("span", { class: "badge ok", id: "kill-state" }, "On")),
+    h("p", {}, off ? h("span", { class: "tag solid", id: "kill-state" }, operator ? "Switched off by the service operator" : "Switched off") : h("span", { class: "tag", id: "kill-state" }, "On")),
     h("p", { class: "muted" }, "Switching a project off turns its Pro features off at once. Plain sends and your users' wallets are never held hostage: nothing is frozen."),
     operator ? h("p", { class: "notice warn" }, "The operator switched this project off. Only they can switch it back on.") : null,
     killErr,

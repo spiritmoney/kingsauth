@@ -11,7 +11,6 @@
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { createRequire } from "node:module";
 import pg from "pg";
 import { migrate, toNodeHandler } from "kingsauth";
 import { pgAdapter } from "kingsauth/adapters";
@@ -23,8 +22,6 @@ import { linksSQL, pgLinks } from "./links.ts";
 const env = process.env;
 const need = (name: string) => { const v = env[name]; if (!v) { console.error(`${name} is not set.`); process.exit(1); } return v; };
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-const fontDir = (name: string) => join(dirname(require.resolve(`${name}/package.json`)), "files");
 
 const baseURL = env.DASHBOARD_URL ?? "http://localhost:3100";
 const pool = new pg.Pool({ connectionString: need("DATABASE_URL"), max: 10 });
@@ -43,7 +40,6 @@ const handler = createDashboard({
   auth, links: pgLinks(pool), baseURL,
   wallet: { url: env.WALLET_SERVICE_URL ?? "http://localhost:8080", token: need("DASHBOARD_TOKEN") },
   publicDir: join(here, "..", "public"),
-  fontsDir: [fontDir("@fontsource/inter"), fontDir("@fontsource/jetbrains-mono")],
   features: { kingschat: !!env.KINGSCHAT_CLIENT_ID },
 });
 

@@ -12,8 +12,6 @@
     "test": "node src/build.ts && node src/check-links.ts && node --test test/*.test.ts"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.2.5",
-    "@fontsource/jetbrains-mono": "^5.2.5",
     "marked": "^16.0.0"
   },
   "devDependencies": {

@@ -6,13 +6,12 @@
   "type": "module",
   "engines": { "node": ">=22.6" },
   "scripts": {
+    "build": "node ../../scripts/design-system.mjs sync",
     "start": "node src/main.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.2.5",
-    "@fontsource/jetbrains-mono": "^5.2.5",
     "kingsauth": "*",
     "pg": "^8.23.1"
   },

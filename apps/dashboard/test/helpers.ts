@@ -2,7 +2,6 @@
 // wallet service on its in-memory store, and the dashboard in front.
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { createRequire } from "node:module";
 import { memoryAdapter, type StoreAdapter } from "kingsauth";
 import type { Mailer } from "kingsauth/plugins";
 import { createApp } from "../../../services/wallet/src/app.ts";
@@ -14,8 +13,6 @@ import { createDashboard } from "../src/dashboard.ts";
 import { memoryLinks } from "../src/links.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-const fontDir = (name: string) => join(dirname(require.resolve(`${name}/package.json`)), "files");
 
 export const defaultBaseURL = "http://localhost:3100";
 export const baseURL = defaultBaseURL;
@@ -37,7 +34,6 @@ export function stack(opts: { kingschat?: boolean; baseURL?: string } = {}) {
     auth, links, baseURL,
     wallet: { url: "http://wallet.test", token: "dash-token", fetch: (url, init) => wallet(new Request(url as string, init)) },
     publicDir: join(here, "..", "public"),
-    fontsDir: [fontDir("@fontsource/inter"), fontDir("@fontsource/jetbrains-mono")],
     features: { kingschat: !!opts.kingschat },
   });
   return { handler, auth, database, mails, walletStore, wallet, links };
