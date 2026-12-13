@@ -25,6 +25,7 @@ function fakeChain() {
     const call = JSON.parse(String(init?.body));
     const hex = (n: bigint | number) => "0x" + n.toString(16);
     const results: Record<string, unknown> = {
+      eth_chainId: "0x14a34",
       eth_getTransactionCount: hex(chain.nonce),
       eth_getBlockByNumber: { baseFeePerGas: hex(10n ** 9n) },
       eth_maxPriorityFeePerGas: hex(10n ** 8n),
@@ -374,6 +375,7 @@ test("wallets: a smart account through the developer's bundler", async () => {
     }
     if (String(input) !== rpcUrl) throw new Error(`unexpected outbound call to ${input}`);
     const results: Record<string, unknown> = {
+      eth_chainId: "0x14a34",
       eth_getCode: code.get(String(call.params[0]).toLowerCase()) ?? "0x",
       eth_call: "0x" + "0".repeat(64), // the EntryPoint's nonce for the account
       eth_getBlockByNumber: { baseFeePerGas: hex(10n ** 9n) },
@@ -453,6 +455,7 @@ test("wallets: session keys (Pro) send without the device, within their limit", 
     }
     if (call.method === "eth_sendRawTransaction") { raw.push(call.params[0]); return answer("0x" + "ef".repeat(32)); }
     const r: Record<string, unknown> = {
+      eth_chainId: "0xaa36a7",
       eth_getCode: code.get(String(call.params[0]).toLowerCase()) ?? "0x",
       eth_getBlockByNumber: { baseFeePerGas: hex(10n ** 9n) }, eth_maxPriorityFeePerGas: hex(10n ** 8n),
       eth_getBalance: hex(10n ** 18n), eth_getTransactionCount: "0x0", eth_estimateGas: hex(80000),

@@ -106,6 +106,10 @@ Send `docs/phase-4/audit-scope.md`, together with the Phase 2 and Phase 3 scopes
 - **SAML and SCIM against a real identity provider** (Okta, Entra or similar). The tests use our own signed responses.
 - **Where the backup party runs** during wallet creation and recovery. The threat model says what is left of the window.
 
+### 11. Wallets on live test networks
+
+Wallets work on a local chain with the real contract code. To prove them on the six test networks, follow [Run the live test network suite](../hosting/live-testnets.md): make a test-only key, fund it from the faucets, add `TESTNET_FUNDER_KEY` and the RPC addresses as repository secrets, and run the `live-testnets` workflow. The report is [Wallets report](wallets-report.md). To run the wallet service itself, see [Hosting the wallet service](../hosting/wallet-service.md).
+
 ## Honest limits
 
 - The dashboard and the docs website are tested in a real browser here, but only in Chromium.

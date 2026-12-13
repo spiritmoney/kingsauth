@@ -19,14 +19,14 @@ const out = resolve(root, process.env.DOCS_OUT ?? "dist");
 const groups: { name: string; pages: string[] }[] = [
   { name: "Start here", pages: ["README.md", "setup.md"] },
   { name: "Reference", pages: ["config.md", "routes.md", "errors.md", "permissions.md", "cli.md"] },
-  { name: "Guides", pages: ["kingschat.md", "wallets.md", "packages.md"] },
-  { name: "Hosted wallet service", pages: ["wallet-service/README.md", "wallet-service/runbook.md", "hosting/wallet-service.md"] },
+  { name: "Guides", pages: ["kingschat.md", "wallets-quickstart.md", "wallet-networks.md", "wallets.md", "bundlers-and-paymasters.md", "wallet-troubleshooting.md", "packages.md"] },
+  { name: "Hosted wallet service", pages: ["wallet-service/README.md", "wallet-service/runbook.md", "hosting/wallet-service.md", "hosting/live-testnets.md"] },
   {
     name: "Reports",
     pages: [
       "phase-0/report.md", "phase-0/key-splitting.md", "phase-0/threat-model.md",
       "phase-1/report.md", "phase-2/report.md", "phase-2/audit-scope.md",
-      "phase-3/report.md", "phase-3/audit-scope.md", "phase-4/report.md", "phase-4/audit-scope.md", "release/mvp-report.md",
+      "phase-3/report.md", "phase-3/audit-scope.md", "phase-4/report.md", "phase-4/audit-scope.md", "release/mvp-report.md", "release/wallets-report.md", "release/testnet-runs.md",
     ],
   },
 ];
