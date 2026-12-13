@@ -254,7 +254,7 @@ func tableRows(h *fakeHost, model string) []hostapi.Row {
 	return append([]hostapi.Row(nil), h.data[model]...)
 }
 
-func errorOf(t *testing.T, r Response) string {
+func kcErrorOf(t *testing.T, r Response) string {
 	t.Helper()
 	var b struct{ Error struct{ Code string } }
 	if err := json.Unmarshal([]byte(r.Body), &b); err != nil {

@@ -216,7 +216,8 @@ test("log drains: audit events reach the endpoint signed, in a batch", async () 
     const { body, sig } = received[0];
     const t = /t=(\d+)/.exec(sig)![1];
     assert.equal(/v1=([0-9a-f]+)/.exec(sig)![1], createHmac("sha256", secret).update(`${t}.${body}`).digest("hex"));
-    assert.equal(JSON.parse(body).events[0].type, "user.created");
+    // Events from the same millisecond can arrive in either order.
+    assert.ok(received.flatMap((r) => JSON.parse(r.body).events).some((e: { type: string }) => e.type === "user.created"));
   } finally {
     server.close();
   }

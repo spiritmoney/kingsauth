@@ -233,7 +233,7 @@ Register `{baseURL}/api/auth/callback/kingschat` as the redirect address in the 
 
 ## Enterprise features
 
-SAML, SCIM and the other enterprise features (listed below as they arrive) live in a second build of the engine, `engine-enterprise.wasm`. KingsAuth loads it on its own, instead of `engine.wasm`, when you set one of them; apps that do not use them keep the smaller main engine. Nothing else changes: same routes, same database. `GET /ok` says `"enterprise": true` when it is the one running.
+SAML, SCIM and the other enterprise features (listed below as they arrive) live in a second build of the engine, `engine-enterprise.wasm`, which comes in its own add-on package (`npm install @kingsauth/enterprise`; see [packages.md](packages.md)). KingsAuth loads it on its own, instead of `engine.wasm`, when you set one of them; apps that do not use them keep the smaller main engine. If you set one without installing the add-on, start-up stops and names the package. Nothing else changes: same routes, same database. `GET /ok` says `"enterprise": true` when it is the one running.
 
 ## Sign in with KingsAuth
 

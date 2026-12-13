@@ -374,7 +374,7 @@ describe("generate", { skip: skipWithoutPostgres }, () => {
     try {
       writeFileSync(join(dir, "schema.prisma"), `datasource db {\n  provider = "postgresql"\n}\n\n${generateSchema("prisma")}`);
       writeFileSync(join(dir, "prisma.config.ts"), `export default { schema: "schema.prisma", datasource: { url: ${JSON.stringify(db.url)} } };\n`);
-      const diff = execFileSync(join(root, "node_modules/.bin/prisma"), ["migrate", "diff", "--from-config-datasource", "--to-schema", "schema.prisma", "--script"], { cwd: dir, encoding: "utf8" });
+      const diff = execFileSync(join(root, "../../node_modules/.bin/prisma"), ["migrate", "diff", "--from-config-datasource", "--to-schema", "schema.prisma", "--script"], { cwd: dir, encoding: "utf8" });
       assert.equal(diff.replace(/^--.*$/gm, "").trim(), "", `Prisma wants changes:\n${diff}`);
 
       // TypeORM: load the generated EntitySchema and ask what it would change.

@@ -18,7 +18,7 @@ Phase 1 can start on sign-in now. The key-splitting gate stays open until a tran
 - **WebAssembly bridge.** The engine runs inside the package and calls back into JavaScript for every piece of I/O.
 - **The `kingsauth` package.** `kingsAuth()` returns a standard `(Request) => Response` handler that any framework can mount at `/api/auth/*`, plus `getSession()` for server code, an adapter for Node's built-in HTTP server, and an in-memory store for tests.
 - **Engine checksum.** The package refuses to load an engine file that differs from the one released.
-- **Key-splitting crate.** The Rust contract for key generation, signing and refresh across the device, app and backup shares.
+- **Key-splitting crate.** (Since removed: `engine/wallet/mpc` replaced it.) The Rust contract for key generation, signing and refresh across the device, app and backup shares.
 - **Threat model v0.** See [threat-model.md](threat-model.md).
 - **Split-key signing.** `engine/wallet/mpc` creates a wallet as three shares (device, app, backup) with distributed key generation, and any two of them sign. Every signature is checked by recovering its sender with the engine's own code before it can be used. The library choice and its limits are in [key-splitting.md](key-splitting.md).
 - **Testnet script.** `engine/cmd/testnet-send` creates a split-key wallet, waits for test funds, signs with two shares, broadcasts and prints the explorer link.

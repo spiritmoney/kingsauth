@@ -35,7 +35,7 @@ func TestKingsChatStart(t *testing.T) {
 	if _, r2 := kcBegin(t, e, ""); strings.Contains(r2.Headers["location"], "forceLogin") {
 		t.Fatal("forceLogin was added without being asked for")
 	}
-	if r := get(e, "/api/auth/sign-in/kingschat?callbackURL=https://evil.example", ""); r.Status != 400 || errorOf(t, r) != "invalid_callback_url" {
+	if r := get(e, "/api/auth/sign-in/kingschat?callbackURL=https://evil.example", ""); r.Status != 400 || kcErrorOf(t, r) != "invalid_callback_url" {
 		t.Fatalf("an outside callbackURL was accepted: %d %s", r.Status, r.Body)
 	}
 }
@@ -64,7 +64,7 @@ func TestKingsChatSignInEndToEnd(t *testing.T) {
 	if len(tableRows(h, "user")) != 1 || len(tableRows(h, "account")) != 1 {
 		t.Fatal("expected one user and one account")
 	}
-	if got := errorOf(t, kcCallback(e, k.newCode("kc-1"), state, state)); got != "state_mismatch" {
+	if got := kcErrorOf(t, kcCallback(e, k.newCode("kc-1"), state, state)); got != "state_mismatch" {
 		t.Fatalf("a used state was accepted: %s", got)
 	}
 	kcSignIn(t, e, k, "kc-1")
@@ -135,7 +135,7 @@ func TestKingsChatRedirectTest(t *testing.T) {
 	e, h, k := kcEngine(t, "")
 	for _, code := range []string{"", "abc"} {
 		r := kcCallback(e, code, "kingschat-redirect-url-test", "")
-		if r.Status != 400 || errorOf(t, r) != "kingschat_redirect_test" {
+		if r.Status != 400 || kcErrorOf(t, r) != "kingschat_redirect_test" {
 			t.Fatalf("got %d %s", r.Status, r.Body)
 		}
 	}
@@ -155,7 +155,7 @@ func TestKingsChatStateChecks(t *testing.T) {
 		{"missing origin", "c", "", state, "kingschat_bad_callback"},
 	} {
 		r := kcCallback(e, c.code, c.origin, c.cookie)
-		if r.Status != 400 || errorOf(t, r) != c.want {
+		if r.Status != 400 || kcErrorOf(t, r) != c.want {
 			t.Errorf("%s: %d %s", c.name, r.Status, r.Body)
 		}
 		if !strings.Contains(strings.Join(r.Cookies, ""), "Max-Age=0") {
@@ -163,7 +163,7 @@ func TestKingsChatStateChecks(t *testing.T) {
 		}
 	}
 	h.now = h.now.Add(10*time.Minute + time.Second)
-	if got := errorOf(t, kcCallback(e, k.newCode("u"), state, state)); got != "state_mismatch" {
+	if got := kcErrorOf(t, kcCallback(e, k.newCode("u"), state, state)); got != "state_mismatch" {
 		t.Fatalf("expired: %s", got)
 	}
 	if _, _, tokens := k.counts(); tokens != 0 {
@@ -311,7 +311,7 @@ func TestKingsChatExchangeErrors(t *testing.T) {
 	t.Run("rejected code keeps KingsChat's message on the mobile route", func(t *testing.T) {
 		e, _, _ := kcEngine(t, "")
 		r := e.Handle(context.Background(), Request{Method: "POST", URL: origin + "/api/auth/kingschat/code", Body: `{"code":"nope"}`})
-		if r.Status != 401 || errorOf(t, r) != "kingschat_code_rejected" || !strings.Contains(r.Body, "That sign-in code has expired.") {
+		if r.Status != 401 || kcErrorOf(t, r) != "kingschat_code_rejected" || !strings.Contains(r.Body, "That sign-in code has expired.") {
 			t.Fatalf("%d %s", r.Status, r.Body)
 		}
 	})
@@ -502,11 +502,11 @@ func TestKingsChatMobileCode(t *testing.T) {
 	if r := send(`{"code":"`+k.newCode("m2")+`"}`, origin); r.Status != 200 {
 		t.Fatalf("trusted origin: %d %s", r.Status, r.Body)
 	}
-	if r := send(`{"code":"`+k.newCode("m3")+`"}`, "https://evil.example"); r.Status != 403 || errorOf(t, r) != "origin_not_trusted" {
+	if r := send(`{"code":"`+k.newCode("m3")+`"}`, "https://evil.example"); r.Status != 403 || kcErrorOf(t, r) != "origin_not_trusted" {
 		t.Fatalf("a browser from another site must be refused: %d %s", r.Status, r.Body)
 	}
 	for _, bad := range []string{``, `{}`, `{"code":""}`, `{"code":5}`, `not json`} {
-		if r := send(bad, ""); r.Status != 400 || errorOf(t, r) != "bad_request" {
+		if r := send(bad, ""); r.Status != 400 || kcErrorOf(t, r) != "bad_request" {
 			t.Errorf("%q: %d %s", bad, r.Status, r.Body)
 		}
 	}

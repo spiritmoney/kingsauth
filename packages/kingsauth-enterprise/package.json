@@ -1,0 +1,38 @@
+{
+  "name": "@kingsauth/enterprise",
+  "version": "0.1.0-phase1",
+  "description": "Optional enterprise engine for KingsAuth: SAML, SCIM, OpenID Connect provider, log drains and Sentinel. Install it next to the core package; KingsAuth loads it when you configure one of those features.",
+  "type": "module",
+  "license": "(Apache-2.0 AND LicenseRef-KingsAuth-Engine)",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "dist",
+    "LICENSE",
+    "LICENSE-ENGINE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
+  "peerDependencies": {
+    "kingsauth": "*"
+  },
+  "scripts": {
+    "build:engine": "./scripts/build-engine.sh",
+    "build": "./scripts/build-engine.sh && tsc -p .",
+    "prepack": "npm run build",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2"
+  }
+}

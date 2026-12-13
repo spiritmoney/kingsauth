@@ -35,6 +35,7 @@ Facts an agent needs:
 - [Organizations and permissions](permissions.md): organizations with nested units, roles from the auth file, auth.can, policy functions and API keys, walked through
 - [Wallets](wallets.md): testnet wallets with split keys, kingsauth/client, limits, backups and recovery, tokens, smart accounts
 - [Sign in with KingsChat](kingschat.md): client ID, redirect address, tokens, profile
+- [Packages](packages.md): the core package and the optional enterprise add-on, sizes, licences
 - [Command line](cli.md): init, migrate, generate, doctor, secret and all their flags
 
 ## Optional
@@ -43,6 +44,7 @@ Facts an agent needs:
 
 Privacy (privacy: enabled, deleteGraceDays, consentPurposes): GET /privacy/export (step-up), POST /privacy/delete (grace period, then auth.maintain() deletes), POST /privacy/delete/cancel, GET and POST /privacy/consents; see config.md#privacy.
 Sentinel (sentinel: enabled, credentialStuffing, impossibleTravel, sessionHijack, geo, trustedIps): each signal answers "off", "step_up" or "block"; 403 sentinel_blocked; GET /session shows session.risk; see config.md#sentinel.
+Enterprise features (saml, scim, oidcProvider, logDrains, sentinel) need the add-on package: `npm install @kingsauth/enterprise` (placeholder name; see packages.md). Without it, start-up stops and names the package.
 Log drains (logDrains: enabled, url, secret, batchSize): the audit log is POSTed to your endpoint in signed batches (x-kingsauth-signature t=...,v1=hmac), retried with backoff, at least once; auth.drainLogs() for scheduled jobs; see config.md#log-drains.
 Sign in with KingsAuth for your own apps (oidcProvider: enabled, loginPage, consentPage, clients[{id, secret, redirectUris, firstParty}]): OpenID Connect with PKCE, ES256 ID tokens, name and email only; see config.md and routes.md#sign-in-with-kingsauth-openid-connect.
 SCIM 2.0 (scim.enabled, defaultRole, allowedDomains; needs organizations): bearer tokens per organization from POST /org/scim/token/create; /scim/v2/Users and /Groups map to members and units; see routes.md#scim-provisioning.

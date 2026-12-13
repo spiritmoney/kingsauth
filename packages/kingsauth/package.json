@@ -3,7 +3,7 @@
   "version": "0.1.0-phase1",
   "description": "Framework-agnostic authentication and authorization.",
   "type": "module",
-  "license": "SEE LICENSE IN LICENSE.md",
+  "license": "(Apache-2.0 AND LicenseRef-KingsAuth-Engine)",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
@@ -28,6 +28,8 @@
     "dist",
     "docs",
     "migrations",
+    "LICENSE",
+    "LICENSE-ENGINE",
     "README.md"
   ],
   "engines": {

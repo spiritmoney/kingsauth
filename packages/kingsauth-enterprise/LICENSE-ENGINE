@@ -1,0 +1,28 @@
+KingsAuth Engine Licence
+
+The KingsAuth engine is the compiled program that ships as engine.wasm,
+engine-enterprise.wasm and wallet.wasm, and the Go source it is built from.
+
+You may:
+
+  1. Use the engine, without charge, in any app, for any purpose, including
+     commercial apps, and run it on as many servers as you need.
+  2. Install it through the packages it is published in, and ship it unchanged
+     inside your own app.
+
+You may not:
+
+  1. Copy or share the engine on its own, or publish it anywhere other than
+     through the official KingsAuth packages.
+  2. Change it, or build another program from its source or from the
+     compiled file.
+  3. Sell it, rent it, or offer it as a service of its own.
+  4. Remove or hide this licence.
+
+The engine comes as it is, with no promise that it fits any particular need.
+To the extent the law allows, the authors are not liable for loss that comes
+from using it.
+
+The SDK that surrounds the engine (the TypeScript code in packages/) is a
+separate work under the Apache License 2.0. See LICENSE.md at the top of the
+repository for which parts fall under which licence.

@@ -28,7 +28,7 @@ const sqlAdapters: Record<string, Factory> = {
   prisma: async (url) => {
     const client = join(here, "prisma", "client", "client.ts");
     if (!existsSync(client)) {
-      execFileSync(join(here, "..", "node_modules", ".bin", "prisma"), ["generate", "--schema", join(here, "prisma", "schema.prisma")], { stdio: "ignore" });
+      execFileSync(join(here, "..", "..", "..", "node_modules", ".bin", "prisma"), ["generate", "--schema", join(here, "prisma", "schema.prisma")], { stdio: "ignore" });
     }
     const { PrismaClient } = await import(client);
     const { PrismaPg } = await import("@prisma/adapter-pg");
