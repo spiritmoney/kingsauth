@@ -109,6 +109,35 @@ describe("init", () => {
     assert.equal(parseEnv(read(dir, ".env")).KINGSAUTH_SECRET, env.KINGSAUTH_SECRET);
   });
 
+  test("wallets: a wallet key apart from the secret, an RPC variable per chain, a commented block, never overwritten", async () => {
+    const dir = app({ "package.json": pkg({ next: "15.0.0", typescript: "5" }), "tsconfig.json": "{}", "src/app/page.tsx": "" });
+    const r = await run(dir, "init", "--yes", "--wallet-chains", "base-sepolia,ethereum-sepolia");
+    assert.equal(r.code, 0, r.text);
+    const env = parseEnv(read(dir, ".env"));
+    assert.ok(env.KINGSAUTH_WALLET_KEY.length >= 32);
+    assert.notEqual(env.KINGSAUTH_WALLET_KEY, env.KINGSAUTH_SECRET);
+    assert.ok("BASE_SEPOLIA_RPC_URL" in env && "ETHEREUM_SEPOLIA_RPC_URL" in env, "a placeholder per chain");
+    assert.equal(env.BASE_SEPOLIA_RPC_URL, "", "no address is invented");
+    const auth = read(dir, "src/lib/auth.ts");
+    assert.match(auth, /\/\/ wallets: \{/);
+    assert.match(auth, /\/\/\s+walletKey: process\.env\.KINGSAUTH_WALLET_KEY,/);
+    assert.match(auth, /\/\/\s+"base-sepolia": \{ rpcUrl: process\.env\.BASE_SEPOLIA_RPC_URL \},/);
+    assert.doesNotMatch(auth, /https?:\/\/[a-z.]*(rpc|node)/i, "no built-in address");
+    assert.match(read(dir, ".gitignore"), /^\.env$/m);
+    assert.match(r.text, /BASE_SEPOLIA_RPC_URL, ETHEREUM_SEPOLIA_RPC_URL/);
+    // Run again: nothing is overwritten.
+    const again = await run(dir, "init", "--yes", "--wallet-chains", "base-sepolia");
+    assert.equal(parseEnv(read(dir, ".env")).KINGSAUTH_WALLET_KEY, env.KINGSAUTH_WALLET_KEY);
+    assert.equal(again.code, 0);
+    // A main network or a typo is refused with the list.
+    const bad = await run(dir, "init", "--yes", "--wallet-chains", "base");
+    assert.equal(bad.code, 2);
+    assert.match(bad.text, /main network[\s\S]*base-sepolia/);
+    const typo = await run(dir, "init", "--yes", "--wallet-chains", "nowhere");
+    assert.equal(typo.code, 2);
+    assert.match(typo.text, /not a supported chain/);
+  });
+
   test("KingsChat flags: auth file block, env values, redirect address", async () => {
     const dir = app({ "package.json": pkg({ next: "15.0.0" }), "src/app/page.js": "" });
     const r = await run(dir, "init", "--yes", "--base-url", "https://app.example.com",

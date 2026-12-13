@@ -33,6 +33,7 @@ Flags
   --base-url <url>       init: your app's URL (default: http://localhost:<framework port>)
   --install / --no-install   init: install kingsauth and pg if missing (asks when neither is given)
   --kingschat-client-id <id>   init: turn on KingsChat sign-in
+  --wallet-chains <list> init: prepare wallets: KINGSAUTH_WALLET_KEY, an RPC env var per chain and a commented wallets block
   --kingschat-api-key <key>    init: KingsChat API key (needs --kingschat-client-id)
   --dry-run              migrate: list what would be applied
   --print                migrate: print the SQL instead of running it
@@ -66,6 +67,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
         "no-install": { type: "boolean" },
         "kingschat-client-id": { type: "string" },
         "kingschat-api-key": { type: "string" },
+        "wallet-chains": { type: "string" },
         "dry-run": { type: "boolean" },
         print: { type: "boolean" },
         orm: { type: "string" },
@@ -94,7 +96,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
     switch (command) {
       case "init":
         return await initCommand(ctx, {
-          kingschatClientId: v["kingschat-client-id"], kingschatApiKey: v["kingschat-api-key"],
+          kingschatClientId: v["kingschat-client-id"], kingschatApiKey: v["kingschat-api-key"], walletChains: v["wallet-chains"],
           framework: v.framework, dbUrl: v["db-url"], baseUrl: v["base-url"],
           install: v["no-install"] ? false : v.install ?? (ctx.yes ? true : undefined),
         });

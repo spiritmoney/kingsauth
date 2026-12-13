@@ -22,8 +22,11 @@ Run `doctor` first. It checks your wallet settings for each network and prints o
 | `step_up_required` | The action needs a fresh confirmation. | Ask for a password with [`POST /step-up`](routes.md#step-up), then try again. |
 | `plan_required` | A Pro feature was used without a current Pro entitlement. | Check the plan, `projectKey` and `entitlementUrl`. |
 | `device_share_missing` (in the browser) | This device does not hold the wallet's key piece. | Recover the wallet on this device with the backup file. |
-| `wallet_wasm_missing` | The browser could not load `wallet.wasm`. | Serve `node_modules/kingsauth/dist/wallet.wasm` and pass its address as `walletWasm`. |
-| KingsAuth will not start | A wallet setting is missing. | It names the setting. `KINGSAUTH_WALLET_KEY` is needed whenever `wallets` is set. |
+| `wallet_wasm_missing` | The browser could not load `wallet.wasm`. | Your handler serves it at `/api/auth/wallet.wasm`. Check wallets are on in auth.ts, and that your route passes `GET` requests to the handler. |
+| `backup_unavailable` | The device has no passkey that can hold a backup, and no passphrase file is set up. | Give `createClient({ backup: { passphrase, saveFile } })`. A wallet is never made without a backup. |
+| `chain_required` | You named no chain, and your app has more than one turned on. | Pass `chain`. |
+| "cannot start" with "schema is behind" | Production never changes the database by itself. | Run `npx kingsauth migrate` in your deploy step. |
+| KingsAuth will not start | A wallet setting is missing or wrong: the key, no chains, an unknown chain, a missing `rpcUrl`, or an `rpcUrl` for another network. | The message names the chain and the setting. `walletKey: process.env.KINGSAUTH_WALLET_KEY` must be written in the wallets block, and differ from the secret. |
 | A send waits | A smart wallet send is waiting for the bundler. | Read `GET /wallet/transactions`. A smart wallet send shows `userOpHash` first and the hash once it is on the network. |
 
 ## Network-specific notes

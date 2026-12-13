@@ -625,13 +625,14 @@ One wallet per person, per chain, in your app, with the key split three ways. Te
 
 ```js
 wallets: {
-  chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC } },
+  walletKey: process.env.KINGSAUTH_WALLET_KEY,
+  chains: { "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL } },
 },
 ```
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `chains` | none | The chains to turn on, by key, each with your own `rpcUrl`, and the `tokens` and `contracts` wallets may use there ([wallets.md](wallets.md#tokens-and-contracts)). Testnets only. The contracts that run smart accounts may not be listed ([wallets.md](wallets.md#contracts-and-upgrades)). |
+| `chains` | none (required) | The chains to turn on, by key, chosen by you: there is no default chain and no built-in address. Each needs your own `rpcUrl` (checked at start-up: it must answer with the chain's real id), and may have and the `tokens` and `contracts` wallets may use there ([wallets.md](wallets.md#tokens-and-contracts)). Testnets only. The contracts that run smart accounts may not be listed ([wallets.md](wallets.md#contracts-and-upgrades)). |
 | `chains.<key>.account` | `"eoa"` | `"safe"` gives new wallets on this chain a Safe smart account owned by the split key ([wallets.md](wallets.md#smart-accounts)). |
 | `chains.<key>.bundlerUrl` | none | Your ERC-4337 bundler for this chain (EntryPoint v0.7). Needed with `account: "safe"`; refused without it. |
 | `plan` | none | `"pro"` asks for the [Pro features](wallets.md#pro-features) below. They work only while your project has a current Pro entitlement from the wallet service, so this needs `projectKey` and `entitlementUrl`. |
@@ -640,13 +641,13 @@ wallets: {
 | `chains.<key>.paymasterUrl` | none | The short form of `paymaster: { url }`. Use `paymaster` instead when you need `context`, `feeToken` or `maxFee`. Setting both with different addresses stops every request. |
 | `chains.<key>.paymaster` | none | Pro. `{ url, context?, feeToken?, maxFee? }`: your ERC-7677 paymaster service pays the fees, or with `feeToken` (a listed token) and `maxFee` (its units) fees are paid in that token. Smart accounts only. |
 | `chains.<key>.sessionKeys` | none | Pro. `{ enabled: true, maxSeconds?, gasFloat? }`: session keys, where Safe's AllowanceModule is deployed (Ethereum Sepolia among the testnets). `maxSeconds` default 7 days, at most 30; `gasFloat` default `"0.002"`. |
-| `walletKey` | `process.env.KINGSAUTH_WALLET_KEY` | Seals your server's piece of each key. At least 32 characters, different from `secret`. Required. Back it up: without it, your server's pieces cannot be opened. |
+| `walletKey` | none (required) | Seals your server's piece of each key. Write it in your auth file: `walletKey: process.env.KINGSAUTH_WALLET_KEY`. At least 32 characters, different from `secret`. KingsAuth does not start without it. Back it up: without it, your server's pieces cannot be opened. |
 | `walletKeyPrevious` | `process.env.KINGSAUTH_WALLET_KEY_PREVIOUS` | Only while changing the wallet key: the old key (or several, comma separated). It opens pieces sealed before the change; new seals use `walletKey`. See [wallets.md](wallets.md#changing-the-wallet-key). |
 | `perTransactionLimit` | `"0.1"` | Sending more than this, in native units, needs a fresh step-up. |
 | `dailyLimit` | `"1"` | The most one wallet sends in any 24 hours, in native units. |
 | `confirmNewRecipients` | `true` | A fresh step-up before the first send to an address. |
 
-Wallets live in `wallet.wasm`, loaded only when `wallets` is set. Wallet RPC calls go through the `fetch` option like every other outbound call.
+Wallets live in `wallet.wasm`, loaded only when `wallets` is set. Your handler serves it to browsers at `{basePath}/wallet.wasm`. Start-up refuses a missing or short `walletKey`, one equal to `secret`, no chains, an unsupported chain, a missing `rpcUrl`, and an `rpcUrl` that does not answer or serves another chain id. Wallet RPC calls go through the `fetch` option like every other outbound call.
 
 ## Keeping user data
 

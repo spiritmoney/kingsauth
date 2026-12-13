@@ -131,7 +131,9 @@ From the `/wallet` routes, and from `kingsauth/client` as `KingsAuthError` with 
 | `weak_passphrase` | client | A file backup passphrase is shorter than 12 characters. | Ask for a longer one. |
 | `cancelled` | client | `confirm` returned false. | Nothing to do. |
 | `run_timeout` | client | A wallet step took longer than 3 minutes. | Try again. |
-| `wallet_wasm_missing`, `wallet_wasm_mismatch` | client | `wallet.wasm` could not be loaded, or is not the file this release shipped. | Serve the file from the same package version, and pass its address as `walletWasm`. |
+| `wallet_wasm_missing`, `wallet_wasm_mismatch` | client | `wallet.wasm` could not be loaded, or is not the file this release shipped. | Check that wallets are on in auth.ts and that `/api/auth/wallet.wasm` reaches your handler. Only if you pass `walletWasm` yourself: serve the file from the same package version. |
+| `backup_unavailable` | client | The device cannot keep the backup in a passkey, and no passphrase file is set up, so no wallet is made. | Give `createClient({ backup: { passphrase, saveFile } })`. |
+| `chain_required` | client | The call named no chain, and your app has more than one turned on. | Pass `chain`. The message lists the chains. |
 
 ## Redirect errors
 

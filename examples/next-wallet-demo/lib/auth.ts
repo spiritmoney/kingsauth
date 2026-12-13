@@ -3,7 +3,7 @@
 // app/api/auth/[...all]/route.ts hands every request under /api/auth to `auth.handler`
 // (a web Request in, a Response out). It is made on first use, never while the app is
 // being built, so `next build` needs no database.
-import { kingsAuth, memoryAdapter, migrate, type KingsAuth } from "kingsauth";
+import { kingsAuth, memoryAdapter, type KingsAuth } from "kingsauth";
 import { pgAdapter } from "kingsauth/adapters";
 import pg from "pg";
 import { enabledChains, envName } from "./chains.ts";
@@ -33,10 +33,9 @@ async function start(): Promise<KingsAuth> {
   if (env.KINGSAUTH_DEMO_MEMORY === "1") {
     database = memoryAdapter();
   } else {
-    const pool = new pg.Pool({ connectionString: need("DATABASE_URL"), max: 3 });
-    const c = await pool.connect();
-    try { await migrate(c); } finally { c.release(); }
-    database = pgAdapter(pool);
+    // In development KingsAuth makes its own tables. In production it never changes the
+    // database by itself: `npm run build` runs scripts/migrate.mjs, which is the deploy step.
+    database = pgAdapter(new pg.Pool({ connectionString: need("DATABASE_URL"), max: 3 }));
   }
 
   const origin = new URL(baseURL()).origin;

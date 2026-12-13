@@ -6,8 +6,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import { listMigrations, migrationStatus } from "../migrate.ts";
-import { schema } from "../schema.ts";
+import { listMigrations, schemaState } from "../migrate.ts";
 import { checkWallets, type WalletCheckOptions } from "./wallet-checks.ts";
 import { databaseURL, envFiles, loadEnv, parseEnv, redactURL, withClient, type Ctx } from "./util.ts";
 
@@ -54,14 +53,8 @@ async function checkDatabase(ctx: Ctx, url: string | undefined): Promise<Check[]
   try {
     return await withClient(ctx, url, async (client) => {
       const out: Check[] = [{ name: "database", status: "pass", message: `Connected to ${redactURL(url)}.` }];
-      const s = await migrationStatus(client);
-      const missing: string[] = [];
-      for (const m of Object.values(schema)) {
-        const { rows } = await client.query(
-          `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`, [m.table]);
-        const have = new Set(rows.map((r: any) => r.column_name));
-        for (const fd of Object.values(m.fields)) if (!have.has(fd.column)) missing.push(`${m.table}.${fd.column}`);
-      }
+      const s = await schemaState(client);
+      const missing = s.missing;
       if (s.changed.length) {
         out.push({ name: "migrations", status: "fail", message: `Migration ${s.changed.join(", ")} was edited after it was applied.`, fix: "Restore the original file; add changes as a new migration." });
       } else if (s.pending.length && missing.length) {
@@ -80,7 +73,7 @@ async function checkDatabase(ctx: Ctx, url: string | undefined): Promise<Check[]
   }
 }
 
-type Loaded = { file?: string; options?: any; error?: string; secrets?: { name: string; value: string }[] };
+export type Loaded = { file?: string; options?: any; error?: string; secrets?: { name: string; value: string }[] };
 
 async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<Loaded> {
   const file = configPath ?? authCandidates.find((f) => existsSync(join(ctx.cwd, f)));
@@ -111,7 +104,7 @@ function originOf(s: string): string | undefined {
   }
 }
 
-function checkOrigins(loaded: { file?: string; options?: any; error?: string }, env: Record<string, string>): Check[] {
+export function checkOrigins(loaded: { file?: string; options?: any; error?: string }, env: Record<string, string>): Check[] {
   const out: Check[] = [];
   let origins: string[];
   let baseURL: string | undefined;
@@ -153,7 +146,7 @@ function checkOrigins(loaded: { file?: string; options?: any; error?: string }, 
   return out;
 }
 
-function checkKingsChat(loaded: Loaded): Check[] {
+export function checkKingsChat(loaded: Loaded): Check[] {
   const kc = loaded.options?.kingschat;
   if (!kc) return [];
   const out: Check[] = [];

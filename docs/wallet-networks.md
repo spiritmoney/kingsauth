@@ -13,7 +13,7 @@ Main networks are refused. KingsAuth wallets wait for an outside audit before th
 
 ## What you will set up
 
-One entry per network in `wallets.chains`, each with an RPC address. Add a bundler address to turn on smart wallets.
+One entry per network in `wallets.chains`, each with an RPC address you chose. Add a bundler address to turn on smart wallets.
 
 ## The six networks
 
@@ -30,7 +30,7 @@ A smart wallet needs a bundler, and the Safe contracts at their published addres
 
 ## Names to use
 
-Every network has the same three settings, named from its key in capitals with underscores. `npx kingsauth doctor` reads these names from the environment.
+Every network has the same three settings, named from its key in capitals with underscores. `npx kingsauth init` writes these names, and the start-up messages use them.
 
 | Setting | Name for Base Sepolia | What it does |
 | --- | --- | --- |
@@ -40,22 +40,21 @@ Every network has the same three settings, named from its key in capitals with u
 
 Your own code decides where these go. In the config they are `rpcUrl`, `bundlerUrl` and `paymasterUrl`.
 
-## RPC addresses
+## What an RPC address is
 
-Any provider that serves the network works. Take a free plan, then copy the address for the network. Many addresses contain a key, so keep them out of Git and out of logs. KingsAuth never prints them: errors say which setting is wrong, not what it holds.
+An RPC address is the web address of a node: a computer that is connected to a blockchain and answers questions about it, such as a balance, and accepts transactions to send. Your server uses it every time it reads a balance or sends a payment.
 
-Free public addresses need no sign-up. They are shared, so they slow down or refuse when busy:
+Each network has its own nodes, so each network you turn on needs its own address. An address for one network does not work for another, and KingsAuth checks this when it starts: the node must answer with the chain id of the network you named, or your app does not start.
 
-| Network | A public address |
-| --- | --- |
-| Ethereum Sepolia | `https://ethereum-sepolia-rpc.publicnode.com` |
-| Base Sepolia | `https://base-sepolia-rpc.publicnode.com` |
-| Arbitrum Sepolia | `https://arbitrum-sepolia-rpc.publicnode.com` |
-| OP Sepolia | `https://optimism-sepolia-rpc.publicnode.com` |
-| Polygon Amoy | `https://polygon-amoy-bor-rpc.publicnode.com` |
-| BNB Chain Testnet | `https://bsc-testnet-rpc.publicnode.com` |
+KingsAuth ships no addresses and picks no default. You choose the networks, and you choose where the address comes from.
 
-KingsAuth checks the first time it uses an address that the network answers with the chain id you named. If you paste the Base address under Arbitrum, the first request says so.
+## Where to get one
+
+Several companies run nodes and give out addresses, many with a free plan that covers test networks. Sign up with one, make a project, choose the network, and copy the address it gives you. You can run your own node instead. Use a separate address for each network.
+
+Many addresses contain a secret key. Keep them in environment variables, out of Git and out of logs. KingsAuth never prints them: its messages show the host only.
+
+Pick the provider yourself, and check that it lists the network you want. The page for [bundlers and paymasters](bundlers-and-paymasters.md) shows one free setup, step by step.
 
 ## Free test coins
 

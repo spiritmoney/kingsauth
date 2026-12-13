@@ -4,10 +4,12 @@
   "private": true,
   "description": "A small Next.js app: sign in, pick a test network, make a wallet, fund it from a faucet, send, and recover on a new device.",
   "type": "module",
-  "engines": { "node": ">=22.6" },
+  "engines": {
+    "node": ">=22.6"
+  },
   "scripts": {
-    "dev": "node scripts/prepare.mjs && next dev --webpack -p 3300",
-    "build": "node ../../scripts/design-system.mjs check && node scripts/build-engine.mjs && node scripts/prepare.mjs && next build --webpack",
+    "dev": "next dev --webpack -p 3300",
+    "build": "node ../../scripts/design-system.mjs check && node scripts/build-engine.mjs && node scripts/migrate.mjs && next build --webpack",
     "start": "next start -p 3300",
     "typecheck": "tsc -p . --noEmit",
     "test": "node --test test/*.test.ts"

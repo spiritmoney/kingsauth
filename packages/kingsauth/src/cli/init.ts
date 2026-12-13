@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, sep } from "node:path";
+import { CHAINS, envName } from "./wallet-checks.ts";
 import {
   ask, confirm, ignoreEnvFiles, loadEnv, newSecret, readPackageJson, setEnv, UsageError, type Ctx,
 } from "./util.ts";
@@ -71,7 +72,22 @@ function envAccess(p: Plan): { head: string; get: (k: string) => string } {
   }
 }
 
-export function authFileContent(p: Plan, kc?: { apiKey: boolean }): string {
+/** The commented wallets block: nothing turns on until the developer removes the marks and sets each RPC address. */
+export function walletsBlock(p: Plan, chains: string[]): string {
+  const env = envAccess(p);
+  const lines = [
+    "  // Wallets: remove the comment marks, then set each chain's RPC address in your env file.",
+    "  // wallets: {",
+    `  //   walletKey: ${env.get("KINGSAUTH_WALLET_KEY")}, // seals your server's piece of every wallet key`,
+    "  //   chains: {",
+    ...chains.map((c) => `  //     "${c}": { rpcUrl: ${env.get(envName(c, "RPC_URL"))} },`),
+    "  //   },",
+    "  // },",
+  ];
+  return "\n" + lines.join("\n");
+}
+
+export function authFileContent(p: Plan, kc?: { apiKey: boolean }, walletChains: string[] = []): string {
   const env = envAccess(p);
   const bang = p.ts ? "!" : "";
   return `// KingsAuth configuration. Every option: node_modules/kingsauth/docs/config.md
@@ -90,7 +106,7 @@ export const auth = kingsAuth({
   kingschat: {
     clientId: ${env.get("KINGSCHAT_CLIENT_ID")}${bang},${kc.apiKey ? `
     apiKey: ${env.get("KINGSCHAT_API_KEY")}, // server only; never give it a public prefix` : ""}
-  },` : ""}
+  },` : ""}${walletChains.length ? walletsBlock(p, walletChains) : ""}
 });
 `;
 }
@@ -264,11 +280,20 @@ export interface InitOptions {
   install?: boolean;
   kingschatClientId?: string;
   kingschatApiKey?: string;
+  /** Chains to prepare wallets for, comma separated: "base-sepolia,ethereum-sepolia". */
+  walletChains?: string;
 }
 
 export async function initCommand(ctx: Ctx, opts: InitOptions) {
   if (opts.kingschatApiKey && !opts.kingschatClientId) {
     throw new UsageError("--kingschat-api-key needs --kingschat-client-id.");
+  }
+  const walletChains = (opts.walletChains ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+  for (const c of walletChains) {
+    if (!CHAINS[c]) {
+      const main = ["ethereum", "base", "arbitrum", "optimism", "polygon", "bnb"].includes(c) ? ` "${c}" is a main network, and wallets run on test networks only until the audit.` : ` "${c}" is not a supported chain.`;
+      throw new UsageError(`--wallet-chains:${main} Use: ${Object.keys(CHAINS).join(", ")}.`);
+    }
   }
   const pkg = readPackageJson(ctx.cwd);
   if (!pkg) throw new UsageError("No package.json here. Run this in your app's folder (or run `npm init -y` first).");
@@ -303,7 +328,7 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
     written.push(file);
   };
 
-  write(plan.authFile, authFileContent(plan, opts.kingschatClientId ? { apiKey: !!opts.kingschatApiKey } : undefined));
+  write(plan.authFile, authFileContent(plan, opts.kingschatClientId ? { apiKey: !!opts.kingschatApiKey } : undefined, walletChains));
   const mount = planMount(ctx.cwd, pkg, plan);
   if (mount.file && mount.content) write(mount.file, mount.content);
   if (mount.edit) {
@@ -327,6 +352,9 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
   const dbUrl = opts.dbUrl ?? env.DATABASE_URL ?? (await ask(ctx, "Postgres URL (leave empty to add later)", ""));
   const envSet: string[] = [];
   if (setEnv(ctx.cwd, "KINGSAUTH_SECRET", newSecret())) envSet.push("KINGSAUTH_SECRET");
+  // Kept apart from the secret, never overwritten. It seals your server's piece of each wallet key.
+  if (setEnv(ctx.cwd, "KINGSAUTH_WALLET_KEY", newSecret())) envSet.push("KINGSAUTH_WALLET_KEY");
+  for (const c of walletChains) if (setEnv(ctx.cwd, envName(c, "RPC_URL"), "")) envSet.push(envName(c, "RPC_URL"));
   if (setEnv(ctx.cwd, "KINGSAUTH_URL", baseURL)) envSet.push("KINGSAUTH_URL");
   if (dbUrl && setEnv(ctx.cwd, "DATABASE_URL", dbUrl)) envSet.push("DATABASE_URL");
   if (opts.kingschatClientId && setEnv(ctx.cwd, "KINGSCHAT_CLIENT_ID", opts.kingschatClientId)) envSet.push("KINGSCHAT_CLIENT_ID");
@@ -368,7 +396,12 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
   ctx.out("Next:");
   if (missing.length && !installed) ctx.out(`  npm install ${missing.join(" ")}`);
   if (!dbUrl) ctx.out("  Add DATABASE_URL=postgres://... to your env file");
-  ctx.out("  npx kingsauth migrate");
-  ctx.out("  npx kingsauth doctor");
+  if (walletChains.length) {
+    ctx.out(`  Wallets: set ${walletChains.map((c) => envName(c, "RPC_URL")).join(", ")} in your env file (an address from a node provider, one per network),`);
+    ctx.out("  then remove the comment marks from the wallets block in " + plan.authFile);
+  }
+  ctx.out("  Start your app. In development it creates its own tables.");
+  ctx.out("  Put `npx kingsauth migrate` in your deploy step: production never changes the database by itself.");
+  ctx.out("  npx kingsauth doctor   (the same checks run when your app starts; this one is for CI)");
   return 0;
 }

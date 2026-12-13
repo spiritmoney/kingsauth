@@ -25,7 +25,10 @@ npx kingsauth init --yes
 | `--install`, `--no-install` | Install `kingsauth` and `pg` if they are missing, or not. |
 | `--kingschat-client-id <id>` | Turns on KingsChat sign-in: writes `KINGSCHAT_CLIENT_ID` and a `kingschat` block in the auth file, and prints the redirect address to register. |
 | `--kingschat-api-key <key>` | Writes `KINGSCHAT_API_KEY` (server only). Needs `--kingschat-client-id`. |
+| `--wallet-chains <list>` | Prepares wallets for the chains you choose, comma separated (for example `base-sepolia,ethereum-sepolia`). Adds a commented `wallets` block to the auth file with `walletKey` and one `rpcUrl` line per chain, and an empty `<CHAIN>_RPC_URL=` line per chain to the env file. Main network keys and unknown keys are refused, and the message lists the supported ones. |
 | `--cwd <dir>` | Run in another folder. |
+
+Every run also writes `KINGSAUTH_SECRET` and `KINGSAUTH_WALLET_KEY` (two different random values) into your env file, each only when it is not already there, and adds `.env` and `.env.local` to `.gitignore`. There is no separate command to run for either. `init` invents no RPC address: you paste the one your provider gave you, then remove the comment marks from the block.
 
 What it writes:
 
@@ -56,7 +59,7 @@ npx kingsauth migrate
 | `--dry-run` | Lists the migrations that would be applied, and changes nothing. |
 | `--print` | Prints the SQL instead of running it, for your own migration tool. |
 
-Migrations are plain SQL files, numbered (`0001_init.sql`, ...). Each runs in its own transaction and is recorded with a checksum in `kingsauth_migrations`. Two servers starting at once are safe: a database lock lets one migrate at a time. A file edited after it was applied is refused.
+In development your app runs these itself at start-up (with the `pg` adapter), using the same lock. In production it never does: if the tables are behind, start-up stops and prints this command, so put it in your deploy step. Migrations are plain SQL files, numbered (`0001_init.sql`, ...). Each runs in its own transaction and is recorded with a checksum in `kingsauth_migrations`. Two servers starting at once are safe: a database lock lets one migrate at a time. A file edited after it was applied is refused.
 
 ## generate
 
@@ -89,7 +92,7 @@ npx kingsauth doctor
 | config | Your auth file loads. |
 | trustedOrigins | It is not empty, lists exact origins, includes `baseURL`, and uses `https` outside localhost. |
 | client bundles | Neither the secret, the wallet key (`KINGSAUTH_WALLET_KEY`) nor any OAuth client secret appears in your built client files, and no env name meant for the browser (such as `NEXT_PUBLIC_` or `VITE_`) holds one. Client secrets are read from your auth file's `oauthProviders` and from env names containing `CLIENT_SECRET` or `OAUTH_SECRET`. |
-| wallets: key | When your auth file sets `wallets`: `KINGSAUTH_WALLET_KEY` is set, at least 32 characters, and not the same as `KINGSAUTH_SECRET`. |
+| wallets: key | When your auth file sets `wallets`: `walletKey` is written there (from `KINGSAUTH_WALLET_KEY`), at least 32 characters, and not the same as `KINGSAUTH_SECRET`. |
 | wallets `<chain>` RPC | `rpcUrl` is set and `https`, the provider answers, and it serves the chain you named (a Base Sepolia address on an Ethereum Sepolia chain fails). A refused key, a rate limit and an unreachable provider each get their own message. |
 | wallets `<chain>` bundler | With `account: "safe"`: `bundlerUrl` is set, serves the same chain, and serves EntryPoint v0.7. |
 | wallets `<chain>` contracts | With `account: "safe"`: EntryPoint v0.7 is deployed on the chain. |
@@ -105,7 +108,7 @@ npx kingsauth doctor
 | `--strict` | Treat warnings as failures. |
 | `--offline` | Do not call your RPC, bundler or paymaster. Their checks then warn that they were not asked. |
 
-Provider addresses usually hold an API key, so doctor prints only the host (`https://rpc.example/...`), never the full address.
+The same checks (except the client bundle scan, which needs your built files) run when your app starts. An error stops start-up with the fix, and a warning prints once. Keep the command for CI. Provider addresses usually hold an API key, so doctor prints only the host (`https://rpc.example/...`), never the full address.
 
 Exits with `1` when a check fails (or warns, with `--strict`), so it fits in CI after your production build.
 
