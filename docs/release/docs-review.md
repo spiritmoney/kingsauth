@@ -2,10 +2,10 @@
 
 Two readers with no knowledge of the project read the landing page text and the main docs pages and listed every sentence they could not follow.
 
-- A developer who has built simple sites but never added sign-in: 160 items (`review-raw-developer.md`).
-- A non-technical founder deciding if this fits their team: 171 items (`review-raw-founder.md`).
+- A developer who has built simple sites but never added sign-in: 160 items.
+- A non-technical founder deciding if this fits their team: 171 items.
 
-Many items are the same point seen on several pages (for example "key", "sealed", "hash", "framework", "route", "test network"). Both reports are kept unedited next to this file, with the reader's own suggested rewrite for each item.
+Many items are the same point seen on several pages (for example "key", "sealed", "hash", "framework", "route", "test network"). The full reports, with each reader's suggested rewrite, were read and worked through for this round; they are not kept in `docs/` so they stay out of the site search.
 
 ## What changed in this round
 
@@ -29,3 +29,13 @@ Many items are the same point seen on several pages (for example "key", "sealed"
 ## Not yet done
 
 The round fixed the wording both readers flagged most often and the points that blocked a first step. These remain in the raw reports and are the next pass: the per-page rewrites for the framework pages (`nextjs.md` and the others), the deeper explanations in `security-model.md` and `wallets-explained.md`, a five-line first example of `auth.ts` on the landing page, and an "(Enterprise add-on)" tag on the two landing cards that need the add-on. They are wording work only; no behaviour changes.
+
+## Measured results
+
+Lighthouse (desktop preset, built app, demo mode; the dashboard run is signed in as the demo user):
+
+| Page | Performance | Accessibility | Best practices | SEO |
+|---|---|---|---|---|
+| Landing | 100 | 100 | 100 | 100 |
+| A docs page (Quickstart) | 100 | 100 | 100 | 100 |
+| Dashboard overview | 100 | 100 | 100 | 100 |

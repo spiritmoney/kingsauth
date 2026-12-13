@@ -111,7 +111,7 @@ test("the landing page says what KingsAuth is, in the order the owner asked for"
   assert.match(home, /<html lang="en" data-theme="dark"/);
   assert.match(home, /KingsAuth MVP is here\./);
   assert.match(home, /Authentication for the kingdom\./);
-  assert.match(home, /Add sign-in, user accounts, teams and wallets to your app in minutes\. Built first for Loveworld Kingdom developers, open to everyone\./);
+  assert.match(home, /Add sign-in, user accounts and teams to your app in minutes, and give each person a digital wallet if you want to\. Built first for Loveworld Kingdom developers, open to everyone\./);
   assert.match(home, /npx kingsauth init/);
   const order = ["Authentication for the kingdom.", "Everything sign-in needs", "One file. Any framework.", "Works with what you already use", "with no seed phrase to lose", "A hosted dashboard", "Security, in plain words", ">Plans<", "Questions people ask", "Add sign-in and wallets to your app today"];
   let at = 0;
