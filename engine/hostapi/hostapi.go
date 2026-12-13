@@ -15,7 +15,7 @@ import (
 )
 
 // Version is the host interface version this engine expects.
-const Version = "0.9.0"
+const Version = "0.10.0"
 
 // Row is one record, keyed by field name. Values are JSON-compatible:
 // string, float64, bool, nil. Times are stored as Unix milliseconds.
@@ -165,6 +165,20 @@ const (
 	AlgES256 = "ES256"
 	AlgRS256 = "RS256"
 )
+
+// Signer signs with a key the host keeps for the app. A host that has it
+// answers from the same value as Signatures (the engine asks with a type
+// assertion). The key for a label is derived from the app secret, so every
+// server process of the app has the same one and nothing is stored.
+// Added in 0.10.0.
+type Signer interface {
+	// SignES256 signs data (hashed with SHA-256 by the host) with the key
+	// for label, as a 64-byte r||s signature, the form JWTs use.
+	SignES256(ctx context.Context, label string, data []byte) ([]byte, error)
+	// PublicKeyES256 is the key's public half as an uncompressed P-256
+	// point (65 bytes).
+	PublicKeyES256(ctx context.Context, label string) ([]byte, error)
+}
 
 // Policies runs the developer's own policy function, which can allow or
 // deny any action after roles have had their say. Added in 0.8.0.

@@ -135,6 +135,22 @@ func (s signatures) Verify(_ context.Context, alg string, publicKey, data, sig [
 	return v.Bool(), nil
 }
 
+func (s signatures) SignES256(_ context.Context, label string, data []byte) ([]byte, error) {
+	v, err := s.h.call("signES256", label, bytesToJS(data))
+	if err != nil {
+		return nil, err
+	}
+	return jsToBytes(v), nil
+}
+
+func (s signatures) PublicKeyES256(_ context.Context, label string) ([]byte, error) {
+	v, err := s.h.call("publicKeyES256", label)
+	if err != nil {
+		return nil, err
+	}
+	return jsToBytes(v), nil
+}
+
 // Policies runs the developer's policy function through the host's
 // "policy" call, when the host has one.
 func (h *Host) Policies() hostapi.Policies {
@@ -156,6 +172,12 @@ func (p policies) Decide(_ context.Context, q hostapi.PolicyQuery) (hostapi.Poli
 		err = json.Unmarshal([]byte(v.String()), &out)
 	}
 	return out, err
+}
+
+func jsToBytes(v js.Value) []byte {
+	b := make([]byte, v.Get("length").Int())
+	js.CopyBytesToGo(b, v)
+	return b
 }
 
 func bytesToJS(b []byte) js.Value {

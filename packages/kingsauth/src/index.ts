@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { loadEngine, loadWallet, type EngineInstance, type WalletInstance } from "./engine.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
-import { verifySignature } from "./signatures.ts";
+import { publicKeyES256, signES256, verifySignature } from "./signatures.ts";
 
 import type { Row, StoreAdapter } from "./store.ts";
 import type { EmailMessage, Mailer } from "./plugins/mail.ts";
@@ -56,6 +56,7 @@ export interface KingsAuthConfig {
    * organization's people (users) and units (groups) in step with its
    * directory. Needs organizations. Tokens are made per organization.
    */
+  oidcProvider?: OIDCProviderConfig;
   scim?: { enabled: boolean; defaultRole?: string; allowedDomains?: string[] };
   /**
    * Passkeys (WebAuthn): sign-in with a fingerprint, face or device PIN.
@@ -191,6 +192,26 @@ export interface WalletsConfig {
   projectKey?: string;
   /** The address of the wallet service your project is on. */
   entitlementUrl?: string;
+}
+
+export interface OIDCClientConfig {
+  id: string;
+  name?: string;
+  secret?: string;
+  redirectUris: string[];
+  scopes?: ("openid" | "profile" | "email")[];
+  firstParty?: boolean;
+}
+
+export interface OIDCProviderConfig {
+  enabled: boolean;
+  loginPage: string;
+  consentPage: string;
+  clients: OIDCClientConfig[];
+  keyId?: string;
+  previousKeyIds?: string[];
+  codeSeconds?: number;
+  tokenSeconds?: number;
 }
 
 export interface SAMLProviderConfig {
@@ -413,6 +434,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
     verifySignature: async (alg: string, key: Uint8Array, data: Uint8Array, sig: Uint8Array) =>
       verifySignature(alg, key, data, sig),
+    signES256: async (label: string, data: Uint8Array) => signES256(config.secret, label, data),
+    publicKeyES256: async (label: string) => publicKeyES256(config.secret, label),
     ...(config.permissions?.policy ? { policy: async (json: string) => runPolicy(config.permissions!.policy!, json) } : {}),
     now: () => Date.now(),
     randomBytes: (n: number) => new Uint8Array(randomBytes(n)),
@@ -420,7 +443,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   };
 
   let engine: Promise<EngineInstance> | undefined;
-  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled)).then((mod) => {
+  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled || config.oidcProvider?.enabled)).then((mod) => {
     const made = mod.create(JSON.stringify({
       baseURL: config.baseURL,
       secret: config.secret,
@@ -442,6 +465,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       oauthProviders: config.oauthProviders ?? [],
       saml: config.saml ?? {},
       scim: config.scim ?? {},
+      oidcProvider: config.oidcProvider ?? {},
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,

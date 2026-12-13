@@ -88,6 +88,9 @@ func (e *Engine) Maintain(ctx context.Context) (MaintainReport, error) {
 	if e.cfg.Organizations.Enabled {
 		expiring = append(expiring, "org_invitation")
 	}
+	if e.cfg.OIDCProvider.Enabled {
+		expiring = append(expiring, "oidc_token")
+	}
 	for _, m := range expiring {
 		n, err := store.DeleteExpired(ctx, m, now)
 		rep.ExpiredRemoved += n

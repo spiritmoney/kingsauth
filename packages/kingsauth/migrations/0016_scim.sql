@@ -27,5 +27,5 @@ CREATE TABLE "scim_link" (
   "created_at"  timestamptz NOT NULL,
   "updated_at"  timestamptz NOT NULL
 );
-CREATE UNIQUE INDEX "scim_link_resource_idx" ON "scim_link" ("org_id", "kind", "resource_id");
+ALTER TABLE "scim_link" ADD CONSTRAINT "scim_link_org_id_kind_resource_id_key" UNIQUE ("org_id", "kind", "resource_id");
 CREATE INDEX "scim_link_external_idx" ON "scim_link" ("org_id", "kind", "external_id");

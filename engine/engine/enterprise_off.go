@@ -21,6 +21,9 @@ func (e *Engine) checkEnterpriseConfig() error {
 	if e.cfg.SCIM.Enabled {
 		return needsEnterprise("scim")
 	}
+	if e.cfg.OIDCProvider.Enabled {
+		return needsEnterprise("oidcProvider")
+	}
 	return nil
 }
 

@@ -53,3 +53,41 @@ type SCIMConfig struct {
 	// create. Without it, any address may be provisioned.
 	AllowedDomains []string `json:"allowedDomains"`
 }
+
+// OIDCProviderConfig makes KingsAuth the sign-in provider (OpenID Connect)
+// for the developer's own apps. It shares only the name and the email, and
+// nothing without the person's yes, unless the client is first party.
+type OIDCProviderConfig struct {
+	Enabled bool `json:"enabled"`
+	// LoginPage is a page of the developer's where signed-out people sign
+	// in. It gets ?returnTo=<address>; after signing in, send the browser
+	// there.
+	LoginPage string `json:"loginPage"`
+	// ConsentPage is the developer's screen that asks the person to allow
+	// an app. It gets ?request=<id>; read what to show from GET
+	// /oidc/consent and answer with POST /oidc/consent.
+	ConsentPage string       `json:"consentPage"`
+	Clients     []OIDCClient `json:"clients"`
+	// KeyID names the signing key. Change it to rotate; keep the old one
+	// in PreviousKeyIDs for as long as tokens signed with it are valid.
+	KeyID          string   `json:"keyId"`
+	PreviousKeyIDs []string `json:"previousKeyIds"`
+	// CodeSeconds (default 60) and TokenSeconds (default 3600) are how long
+	// a code and an access or ID token live.
+	CodeSeconds  int `json:"codeSeconds"`
+	TokenSeconds int `json:"tokenSeconds"`
+}
+
+// OIDCClient is one of the developer's own apps.
+type OIDCClient struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Secret makes the client confidential. Leave it empty for an app that
+	// cannot keep one (a single-page or mobile app); PKCE protects it.
+	Secret       string   `json:"secret"`
+	RedirectURIs []string `json:"redirectUris"`
+	// Scopes this client may ask for. Default: openid, profile, email.
+	Scopes []string `json:"scopes"`
+	// FirstParty skips the consent screen, for the developer's own apps.
+	FirstParty bool `json:"firstParty"`
+}

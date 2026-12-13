@@ -318,6 +318,29 @@ export const schema: Record<string, Model> = {
       updatedAt: f("updated_at", "timestamp"),
     },
   },
+  oidc_token: {
+    table: "oidc_token",
+    fields: {
+      id: f("id", "string"),
+      tokenHash: f("token_hash", "string"),
+      userId: f("user_id", "string"),
+      clientId: f("client_id", "string"),
+      scope: f("scope", "string"),
+      createdAt: f("created_at", "timestamp"),
+      expiresAt: f("expires_at", "timestamp"),
+    },
+  },
+  oidc_consent: {
+    table: "oidc_consent",
+    fields: {
+      id: f("id", "string"),
+      userId: f("user_id", "string"),
+      clientId: f("client_id", "string"),
+      scope: f("scope", "string"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

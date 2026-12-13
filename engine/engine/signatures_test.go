@@ -49,6 +49,34 @@ func (testSignatures) Verify(_ context.Context, alg string, pub, data, sig []byt
 	return false, errors.New("unknown algorithm " + alg)
 }
 
+// SignES256 and PublicKeyES256 are hostapi.Signer for the test host: a key
+// per label, made from the label.
+func testKey(label string) *ecdsa.PrivateKey {
+	d := sha256.Sum256([]byte("test signing key " + label))
+	k, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), d[:])
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+func (testSignatures) SignES256(_ context.Context, label string, data []byte) ([]byte, error) {
+	d := sha256.Sum256(data)
+	r, s, err := ecdsa.Sign(rand.Reader, testKey(label), d[:])
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 64)
+	r.FillBytes(out[:32])
+	s.FillBytes(out[32:])
+	return out, nil
+}
+
+func (testSignatures) PublicKeyES256(_ context.Context, label string) ([]byte, error) {
+	k := testKey(label)
+	return k.PublicKey.Bytes()
+}
+
 // sigVector is one case. Valid is what crypto/ecdsa or crypto/rsa says;
 // KeyError means the host must refuse the key itself.
 type sigVector struct {

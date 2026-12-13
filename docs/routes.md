@@ -30,7 +30,7 @@ A user in a response looks like this:
 Checks that KingsAuth is mounted.
 
 ```json
-200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.9.0" }
+200 { "ok": true, "engine": "0.1.0-phase1", "hostInterface": "0.10.0", "enterprise": false }
 ```
 
 ## Sessions
@@ -429,7 +429,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `oidc.code.issued`, `oidc.token.issued`, `oidc.consent.granted`, `oidc.consent.denied`, `oidc.grant.revoked`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 
@@ -513,6 +513,52 @@ The organizations the caller belongs to, each with the caller's `memberships`.
 ### POST /org/invitation/accept
 
 `{ "token": "..." }`. The signed-in person's email must be the invited one (`403 invitation_email_mismatch`) and verified (`403 email_not_verified`). Works once. Answers `200 { "member": { ... } }`, or `409 already_member` when they already have a membership at that place.
+
+## Sign in with KingsAuth (OpenID Connect)
+
+Needs `oidcProvider.enabled`. KingsAuth is the sign-in provider for your own apps: one signed-in session here signs a person in to all of them. The issuer is `{baseURL}{basePath}`. Apps use the standard authorization code flow with PKCE (`S256`, always required). ID tokens are signed with ES256. The most an app can learn is the person's id (`sub`, the KingsAuth user id), their name (`profile`) and their email (`email`, with `email_verified`). There are no refresh tokens: an app that needs a longer session starts its own.
+
+### GET /.well-known/openid-configuration
+
+The discovery document. Apps that support OpenID Connect need only the issuer address.
+
+### GET /oidc/jwks
+
+The public signing keys (the current one and any in `previousKeyIds`).
+
+### GET /oidc/authorize
+
+Send the browser here with `client_id`, `redirect_uri` (exactly as registered), `response_type=code`, `scope` (must include `openid`; `profile` and `email` are the others), `state`, `nonce`, `code_challenge` and `code_challenge_method=S256`. Also `prompt=none` (answer with an error instead of asking) or `prompt=consent` (ask again).
+
+- An unknown client or an unregistered `redirect_uri` is answered with `400 invalid_client` or `400 invalid_request` and never redirected.
+- Other problems go back to the app as `?error=<code>&state=...`: `invalid_request`, `unsupported_response_type`, `invalid_scope`, `login_required`, `consent_required`, `access_denied`.
+- Signed out: redirects to your `loginPage` with `?returnTo=<this address>`. After signing in, send the browser to `returnTo`.
+- Signed in, and the person has not said yes to this app before (or asked for more): redirects to your `consentPage` with `?request=<id>`. First party apps skip this.
+- Otherwise redirects to the app with `code`, `state` and `iss`. Codes live 60 seconds and work once.
+
+### GET /oidc/consent?request=...
+
+The data for your consent screen, for the signed-in person. `{ "client": { "id", "name", "redirectHost" }, "scopes": [ { "name", "description" } ], "user": { "id", "email", "name" } }`. `404 request_not_found` when the request has expired (15 minutes) or was answered.
+
+### POST /oidc/consent
+
+`{ "request": "...", "approve": true }`. Answers `200 { "redirectTo": "..." }`: send the browser there. Approving remembers the yes for these scopes; denying sends `access_denied` to the app.
+
+### POST /oidc/token
+
+From the app's server, as a form: `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`, and the client's credentials (HTTP Basic, or `client_id` and `client_secret` in the form; public clients send only `client_id`). Answers `{ access_token, token_type: "Bearer", expires_in, id_token, scope }`. Errors follow the standard shape `{ "error", "error_description" }`: `invalid_client` (401), `invalid_grant`, `unsupported_grant_type`, `invalid_request`. There is no origin check on this route and on `/oidc/userinfo`; the credentials and the code stand in for it.
+
+### GET /oidc/userinfo
+
+`Authorization: Bearer <access_token>`. `{ "sub", "name", "email", "email_verified" }`, as far as the scopes allow. `401 invalid_token` when the token is unknown, expired or revoked. Also answers `POST`.
+
+### GET /oidc/grants
+
+The apps the signed-in person has allowed: `{ "grants": [ { "clientId", "name", "scope", "since" } ] }`. Use it for a "connected apps" screen.
+
+### POST /oidc/grants/revoke
+
+`{ "clientId": "..." }`. Forgets the person's yes and ends every token that app holds for them.
 
 ## SCIM tokens
 

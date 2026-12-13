@@ -215,6 +215,43 @@ KingsChat sign-in will be added the same way, as configuration, once its endpoin
 
 SAML, SCIM and the other enterprise features (listed below as they arrive) live in a second build of the engine, `engine-enterprise.wasm`. KingsAuth loads it on its own, instead of `engine.wasm`, when you set one of them; apps that do not use them keep the smaller main engine. Nothing else changes: same routes, same database. `GET /ok` says `"enterprise": true` when it is the one running.
 
+## Sign in with KingsAuth
+
+Makes KingsAuth the sign-in provider (OpenID Connect) for your own apps. Needs the [enterprise build](#enterprise-features). The flow is in [routes.md](routes.md#sign-in-with-kingsauth-openid-connect).
+
+```js
+oidcProvider: {
+  enabled: true,
+  loginPage: "/sign-in",
+  consentPage: "/consent",
+  clients: [{
+    id: "notes", name: "Notes", secret: process.env.NOTES_CLIENT_SECRET,
+    redirectUris: ["https://notes.example.com/callback"],
+  }],
+},
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns on the routes. |
+| `loginPage` | required | Your page where signed-out people sign in. It gets `?returnTo=`. |
+| `consentPage` | required | Your screen that asks "allow this app?". It gets `?request=`. |
+| `clients` | required | Your apps, below. |
+| `keyId` | `"1"` | Names the signing key. The key itself comes from your app secret, so every server has the same one and nothing is stored. Change the name to rotate. |
+| `previousKeyIds` | none | Old key names still listed at `/oidc/jwks`, while tokens signed with them are alive. |
+| `codeSeconds`, `tokenSeconds` | `60`, `3600` | How long a code lives (at most 600) and an access or ID token (at most a day). |
+
+| Client option | Default | What it does |
+| --- | --- | --- |
+| `id` | required | Lowercase letters, digits and dashes. The app's `client_id`. |
+| `name` | `id` | Shown on the consent screen. |
+| `secret` | none | At least 32 random characters. Leave it out for an app that cannot keep one (single-page or mobile); PKCE protects it. |
+| `redirectUris` | required | The exact addresses the app may be sent back to. https, or http for localhost. |
+| `scopes` | `openid profile email` | What this app may ask for. |
+| `firstParty` | `false` | Skips the consent screen. For your own apps only. |
+
+Changing the app secret changes the signing keys. Apps that cache the keys pick up the new ones from `/oidc/jwks`.
+
 ## SCIM
 
 Lets a company's identity provider keep an organization's people and units in step with its own directory. Needs [organizations](#organizations).

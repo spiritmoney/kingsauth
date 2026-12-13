@@ -56,6 +56,7 @@ type Config struct {
 	APIKeys       APIKeysConfig       `json:"apiKeys"`
 	SAML          SAMLConfig          `json:"saml"`
 	SCIM          SCIMConfig          `json:"scim"`
+	OIDCProvider  OIDCProviderConfig  `json:"oidcProvider"`
 }
 
 type EmailVerificationConfig struct {
@@ -221,7 +222,7 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	samlACS := method == "POST" && strings.HasPrefix(route, "/saml/") && strings.HasSuffix(route, "/acs")
 	// SCIM calls come from the identity provider's servers with a bearer
 	// token, never with a browser's cookies, so there is no origin to check.
-	samlACS = samlACS || strings.HasPrefix(route, "/scim/v2/") || route == "/scim/v2"
+	samlACS = samlACS || strings.HasPrefix(route, "/scim/v2/") || route == "/scim/v2" || route == "/oidc/token" || route == "/oidc/userinfo"
 	if method != "GET" && method != "HEAD" && method != "OPTIONS" && !samlACS {
 		if !e.originAllowed(header(req, "origin")) {
 			return errorResponse(403, "origin_not_trusted", "This origin is not in trustedOrigins.")

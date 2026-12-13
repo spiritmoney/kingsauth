@@ -141,3 +141,49 @@ test("without an enterprise option the main engine is loaded", async () => {
   const ok = await (await auth.handler(new Request(origin + "/api/auth/ok"))).json();
   assert.equal(ok.enterprise, false);
 });
+
+test("sign in with KingsAuth: an app gets an ID token signed with the published key", async () => {
+  const { createPublicKey, verify, randomBytes } = await import("node:crypto");
+  const auth = kingsAuth({
+    ...config(),
+    saml: undefined,
+    emailAndPassword: { enabled: true },
+    oidcProvider: {
+      enabled: true, loginPage: "/sign-in", consentPage: "/consent",
+      clients: [{ id: "own", redirectUris: ["https://own.test/cb"], firstParty: true }],
+    },
+  });
+  const call = (path: string, init: RequestInit = {}) => auth.handler(new Request(origin + "/api/auth" + path, { redirect: "manual", ...init }));
+  const up = await call("/sign-up/email", {
+    method: "POST", headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({ email: "ruth@example.com", password: "correct horse battery", name: "Ruth" }),
+  });
+  assert.equal(up.status, 200);
+  const cookie = up.headers.getSetCookie()[0].split(";")[0];
+
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const q = new URLSearchParams({
+    client_id: "own", redirect_uri: "https://own.test/cb", response_type: "code", scope: "openid profile email",
+    state: "s", nonce: "n", code_challenge: challenge, code_challenge_method: "S256",
+  });
+  const authz = await call("/oidc/authorize?" + q, { headers: { cookie } });
+  assert.equal(authz.status, 302);
+  const code = new URL(authz.headers.get("location")!).searchParams.get("code")!;
+  const tokenRes = await call("/oidc/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: "https://own.test/cb", code_verifier: verifier, client_id: "own" }).toString(),
+  });
+  assert.equal(tokenRes.status, 200);
+  const tok = await tokenRes.json();
+  const [h, p, s] = tok.id_token.split(".");
+  const header = JSON.parse(Buffer.from(h, "base64url").toString());
+  const jwks = await (await call("/oidc/jwks")).json();
+  const jwk = jwks.keys.find((k: any) => k.kid === header.kid);
+  assert.ok(verify("sha256", Buffer.from(h + "." + p), { key: createPublicKey({ format: "jwk", key: jwk }), dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url")));
+  const claims = JSON.parse(Buffer.from(p, "base64url").toString());
+  assert.equal(claims.email, "ruth@example.com");
+  assert.equal(claims.name, "Ruth");
+  assert.equal(claims.nonce, "n");
+  assert.equal(claims.aud, "own");
+});

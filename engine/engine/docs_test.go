@@ -34,7 +34,8 @@ func TestDocsCoverEveryRouteAndErrorCode(t *testing.T) {
 
 	routes := regexp.MustCompile(`method == "(GET|POST)" && route == "(/[a-z/-]+)"`).FindAllStringSubmatch(src, -1)
 	routes = append(routes, []string{"", "GET", "/sign-in/oauth/{id}"}, []string{"", "GET", "/callback/{id}"},
-		[]string{"", "GET", "/sign-in/saml/{id}"}, []string{"", "POST", "/saml/{id}/acs"}, []string{"", "GET", "/saml/{id}/metadata"})
+		[]string{"", "GET", "/sign-in/saml/{id}"}, []string{"", "POST", "/saml/{id}/acs"}, []string{"", "GET", "/saml/{id}/metadata"},
+		[]string{"", "GET", "/.well-known/openid-configuration"}, []string{"", "POST", "/org/scim/token/create"})
 	if len(routes) < 15 {
 		t.Fatalf("found only %d routes; the pattern needs updating", len(routes))
 	}
@@ -80,7 +81,7 @@ func TestDocsCoverPermissions(t *testing.T) {
 			t.Errorf("docs/config.md does not name the built-in role %s", role)
 		}
 	}
-	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}, SAMLProvider{}, SCIMConfig{}} {
+	for _, v := range []any{OrganizationsConfig{}, PermissionsConfig{}, APIKeysConfig{}, SAMLProvider{}, SCIMConfig{}, OIDCProviderConfig{}, OIDCClient{}} {
 		ty := reflect.TypeOf(v)
 		for i := 0; i < ty.NumField(); i++ {
 			tag := strings.Split(ty.Field(i).Tag.Get("json"), ",")[0]
