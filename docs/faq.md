@@ -18,7 +18,7 @@ Next.js, Express, NestJS, Hono, SvelteKit, Nuxt, Astro and plain Node. Any serve
 
 ### Where is my user data kept?
 
-In your own Postgres database. KingsAuth never sends user data to us.
+In your own Postgres database. KingsAuth never sends user data to us. Your user data stays in your database. The optional wallet service sees only usage counts, never user data.
 
 ### Does KingsAuth send email?
 
@@ -46,7 +46,7 @@ No. They are off until you turn them on.
 
 ### Can wallets hold real money?
 
-Not yet. Wallets run on test networks only until an outside audit of the key-splitting library is done.
+Not yet. Wallets use practice networks, where coins have no real value, until an independent security review of how wallet keys are split is finished.
 
 ### What if a user loses their phone?
 

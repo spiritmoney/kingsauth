@@ -1,6 +1,6 @@
 # Quickstart
 
-You will take an app from nothing to a working sign-in. A person and an AI agent can both follow these steps.
+You will take an app from nothing to a working sign-in. These steps work for you, or for an AI assistant you ask to do them.
 
 ```sh
 npx kingsauth init --yes
@@ -60,7 +60,7 @@ Or pass it to `init` with `--db-url`, and `init` writes it for you.
 npx kingsauth migrate
 ```
 
-This creates KingsAuth's tables: `user`, `account`, `session`, `verification`, `audit_event`, `rate_limit`, `passkey`, `two_factor`, `backup_code` and `account_reset`. Migrations are plain SQL files in `node_modules/kingsauth/migrations`, applied in order, each in its own transaction, and recorded in `kingsauth_migrations`. Running it again does nothing when everything is applied.
+This creates the tables KingsAuth needs in your database, and it is safe to run again. They are: `user`, `account`, `session`, `verification`, `audit_event`, `rate_limit`, `passkey`, `two_factor`, `backup_code` and `account_reset`. Migrations are plain SQL files in `node_modules/kingsauth/migrations`, applied in order, each in its own transaction, and recorded in `kingsauth_migrations`. Running it again does nothing when everything is applied.
 
 If you manage your schema with Prisma, Drizzle or TypeORM, print KingsAuth's tables for your tool instead, and use the matching adapter in your auth file (see [config.md](config.md#database)):
 
@@ -81,12 +81,12 @@ npx kingsauth doctor
 Start your app (`npm start` for the Node server `init` writes; stop it with Ctrl+C). From your own screens, or with `curl`:
 
 ```sh
-curl -i http://localhost:3000/api/auth/sign-up/email \
+curl -i -c cookies.txt http://localhost:3000/api/auth/sign-up/email \
   -H 'origin: http://localhost:3000' -H 'content-type: application/json' \
   -d '{"email":"ada@example.com","password":"a long passphrase","name":"Ada"}'
 ```
 
-The response sets a `kingsauth.session` cookie and returns the user. Sign in later with `POST /api/auth/sign-in/email`, read the session with `GET /api/auth/session`, and sign out with `POST /api/auth/sign-out`. Every route is in [routes.md](routes.md).
+The response sets a `kingsauth.session` cookie and returns the user. The `-c cookies.txt` part tells `curl` to save that cookie in a file, because `curl` otherwise forgets it. Use `-b cookies.txt` on later calls to send it back. Over plain `http` on your own computer the cookie is named `kingsauth.session`. Sign in later with `POST /api/auth/sign-in/email`, read the session with `GET /api/auth/session`, and sign out with `POST /api/auth/sign-out`. Every route is in [routes.md](routes.md).
 
 Every `POST` needs an `Origin` header listed in `trustedOrigins`. Browsers send it on their own; for `curl` and scripts, add it yourself.
 
@@ -101,7 +101,7 @@ if (!user) return new Response("Please sign in", { status: 401 });
 
 ## Going live
 
-- Set `KINGSAUTH_URL` to your public `https://` address, and list it in `trustedOrigins`. Over `https` the session cookie is named `__Host-kingsauth.session` and is marked `Secure`.
+- Set `KINGSAUTH_URL` to your public `https://` address, and list it in `trustedOrigins`. In production, use an `https` address. KingsAuth then uses a stricter cookie that only travels over a secure connection (it is named `__Host-kingsauth.session`).
 - Use a fresh secret for production: `npx kingsauth secret`.
 - If your app sits behind a proxy or hosting platform, set `ipAddress.headers` so rate limits see each visitor's real address (see [config.md](config.md#ip-addresses)).
 - Run `npx kingsauth doctor --strict` after your production build.

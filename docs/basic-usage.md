@@ -39,7 +39,7 @@ Finish the [Quickstart](setup.md). You need a running app with KingsAuth mounted
    });
    ```
 
-   The browser now holds a session cookie. You do not need to store anything yourself.
+   The browser now keeps a small note (a cookie) that proves the person is signed in, and sends it back on every request by itself. You do not need to store anything yourself.
 
 3. **Read who is signed in, on your server.**
 
@@ -53,19 +53,34 @@ Finish the [Quickstart](setup.md). You need a running app with KingsAuth mounted
 
 5. **Sign people out.** Send `POST /api/auth/sign-out` with an empty body.
 
+## A small helper used on these pages
+
+Several pages call a helper named `post`. It is not part of KingsAuth. It is this small function in your own screen code, which sends JSON and returns the answer:
+
+```js
+async function post(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+```
+
 ## Test it
 
 Sign up, then ask for the session:
 
 ```sh
-curl -i http://localhost:3000/api/auth/session
+curl -i -b cookies.txt http://localhost:3000/api/auth/session
 ```
 
-With the session cookie, you get the user back. Without it, you get nulls.
+With the session cookie, you get the user back. Without it, you get nulls. (`-b cookies.txt` sends the cookie saved by the `-c cookies.txt` option in the [Quickstart](setup.md#5-test-it-sign-up-and-sign-in).)
 
 ## Behind the scenes
 
-KingsAuth stores a random token in an `HttpOnly` cookie. It stores only a hash of that token in your database, so anyone who reads the database cannot sign in as your users.
+KingsAuth keeps a random token in a cookie that your page's JavaScript cannot read, which stops many attacks. It stores only a hash of that token in your database, so anyone who reads the database cannot sign in as your users.
 
 ## Next steps
 

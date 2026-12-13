@@ -1,34 +1,40 @@
 # Security model
 
-This page explains, in plain words, how KingsAuth protects your users. It is the short version of the [threat model](phase-0/threat-model.md).
+This page explains, in plain words, how KingsAuth protects the people who use your app. It is the short version. The long, technical version is the [threat model](phase-0/threat-model.md), the full list of what we protect against and what we do not.
 
 ## What is stored, and how
+
+A **hash** is a scrambled fingerprint of a value. You can check a value against it, but you cannot turn it back into the value. A **keyed hash** is a scrambled version made with a secret that only your server knows, so even a thief who copies your database cannot read what is inside.
 
 | What | How it is kept |
 | --- | --- |
 | Session tokens | Only as a keyed hash. A copy of your database cannot sign anyone in. |
 | Email codes, magic links, reset links | Only as keyed hashes. Each works once and expires. |
-| Passwords | Hashed with argon2id, a slow method built for passwords. |
-| Passkeys | Only the public half. The private half never leaves the person's device. |
+| Passwords | Scrambled with a deliberately slow method, which makes guessing expensive. |
+| Passkeys | Only a public check value. The part that proves who the person is stays on their phone or computer. |
 | Wallet keys | Split in three parts. No part alone can move funds. |
-| Sign-in attempts | Limited per person and per address, stored as keyed hashes. |
+| Sign-in attempts | Limited per person and per address, and stored as keyed hashes. |
 
 ## What KingsAuth checks for you
 
-- **Weak and leaked passwords.** Passwords are checked against known breaches. Only a short, unreadable fragment of the password's hash is sent, never the password.
-- **Forged requests.** Every `POST` must come from an origin you list in `trustedOrigins`.
-- **Account takeover by email.** Providers are never joined to an account because the email matches. People connect them on purpose.
+- **Weak and leaked passwords.** KingsAuth asks a public leak-checking service whether a password is known. It sends only a tiny scrambled piece of the password, never the password itself, and never anything that could reveal it.
+- **Forged requests.** Another website cannot trick a signed-in person's browser into acting on your app. KingsAuth accepts sign-in requests only from websites you have approved (your developer lists them in `trustedOrigins`).
+- **Account takeover by email.** A sign-in provider is never joined to an account just because the email looks the same, since a stranger could use that to take an account over. People connect providers on purpose, while signed in.
 - **Guessing.** Too many tries are slowed down and refused.
 
 ## Your part
 
-- Keep `KINGSAUTH_SECRET` private, and never put it in front-end code. `npx kingsauth doctor` warns you if it reaches a client bundle.
-- Run your database on a private network and keep backups.
-- Use HTTPS in production.
+- Ask your developer to keep `KINGSAUTH_SECRET` private. It is the one master secret for your app. Never put it in code that visitors can see, such as front-end code. `npx kingsauth doctor` warns you if it reaches the browser.
+- Do not open your database to the whole internet. Most database hosts let you allow only your server. Keep backups.
+- Use HTTPS in production, so your site address starts with `https`.
+
+## What can still go wrong
+
+KingsAuth protects sign-in. It cannot protect the rest of your app. Two things to watch: if a page of your app shows text typed by users without cleaning it first, an attacker can sneak in harmful code (this is called cross-site scripting). Ask your developer to confirm this is handled. Also, and a secret copied into a public place, such as a code repository or a chat, is no longer secret. [Going live](going-live.md) has a checklist.
 
 ## Wallets
 
-Wallets run on test networks only until an outside audit of the key-splitting library is done. See [Wallets explained](wallets-explained.md).
+Wallets run on practice networks only (coins with no real value) until independent experts have checked how we split wallet keys. Ask us for the current status of that review. See [Wallets explained](wallets-explained.md).
 
 ## Next steps
 

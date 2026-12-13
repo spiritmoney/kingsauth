@@ -66,7 +66,7 @@ Start your server and open `/api/auth/ok`. Sign up with the `curl` command in th
 
 ## Behind the scenes
 
-Hono already works with web `Request` and `Response` objects, so `c.req.raw` goes straight to KingsAuth with no conversion. KingsAuth needs the Node.js runtime for password hashing and Postgres, so run Hono on Node.
+Hono already works with web `Request` and `Response` objects, so `c.req.raw` goes straight to KingsAuth with no conversion. KingsAuth needs the standard Node.js environment, not an edge or browser worker, to check passwords and reach Postgres, so run Hono on Node.
 
 ## Next steps
 

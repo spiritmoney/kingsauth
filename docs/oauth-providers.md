@@ -1,6 +1,6 @@
 # Other OAuth providers
 
-Let people sign in with any provider that supports OAuth 2.0, such as Google or GitHub. You add the provider as configuration.
+Let people sign in with any provider that supports OAuth 2.0, such as Google or GitHub. OAuth is the standard behind buttons like "Sign in with Google": the person is sent to the provider, approves, and returns to your app signed in. You never see their provider password. You add the provider as configuration.
 
 ```js
 oauthProviders: [{
