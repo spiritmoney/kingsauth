@@ -59,8 +59,8 @@ export async function journey(page: Page, device: string, opts: { project: strin
   await page.locator("#create-key").click();
   await make.getByLabel("Name for the new key").fill("CI");
   await make.getByRole("button", { name: "Create a key" }).click();
-  await takeKey(page);
   await page.locator(".ka-toast", { hasText: "Key created." }).waitFor();
+  await takeKey(page);
   await page.waitForFunction(() => document.querySelectorAll("table tbody tr").length === 2);
   await page.getByRole("button", { name: "Revoke the key CI" }).click();
   await page.getByRole("dialog", { name: "Revoke this key?" }).getByRole("button", { name: "Revoke key" }).click();

@@ -133,7 +133,7 @@ button.ka-chip { cursor: pointer; }
 .ka-tabpanel > .ka-code { border: 0; margin: 0; }
 
 /* Dialog and Drawer and SearchDialog */
-.ka-overlay { position: fixed; inset: 0; z-index: 100; background: color-mix(in srgb, var(--bg) 78%, transparent); display: flex; align-items: center; justify-content: center; padding: var(--space-4); }
+.ka-overlay { margin: 0 !important; position: fixed; inset: 0; z-index: 100; background: color-mix(in srgb, var(--bg) 78%, transparent); display: flex; align-items: center; justify-content: center; padding: var(--space-4); }
 .ka-dialog { width: min(32rem, 100%); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; background: var(--bg); border: var(--hairline) solid var(--fg); display: flex; flex-direction: column; }
 .ka-dialog-head { padding: var(--space-5) var(--space-6) 0; }
 .ka-dialog-title { font-family: var(--font-mono); font-size: 16px; font-weight: 500; margin: 0; color: var(--fg); }
@@ -230,3 +230,22 @@ button.ka-chip { cursor: pointer; }
 .ka-mock-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 28px; border-bottom: var(--hairline) solid var(--line); font-family: var(--font-mono); font-size: 11px; }
 .ka-mock-row:last-child { border-bottom: 0; }
 .ka-mock-row b { font-weight: 500; color: var(--fg); }
+
+/* Phones: dialogs become full-screen sheets, text fields are 16px so iOS does not zoom, tables stack into cards. */
+@media (max-width: 640px) {
+  .ka-overlay { padding: 0; align-items: stretch; }
+  .ka-dialog { width: 100%; max-height: none; height: 100%; border: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .ka-dialog-foot { margin-top: auto; padding-bottom: max(var(--space-5), env(safe-area-inset-bottom)); }
+  .ka-dialog-foot .ka-btn { flex: 1 1 auto; }
+  .ka-searchdialog { width: 100%; max-height: none; height: 100%; margin-top: 0; border: 0; }
+  .ka-input, .ka-searchdialog .ka-input, select.ka-input, textarea.ka-input { font-size: 16px; }
+  .ka-table-wrap.ka-table-stack { border: 0; background: none; overflow: visible; }
+  .ka-table-stack .ka-table, .ka-table-stack .ka-table tbody, .ka-table-stack .ka-table tr, .ka-table-stack .ka-table td { display: block; width: 100%; box-sizing: border-box; }
+  .ka-table-stack .ka-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ka-table-stack .ka-table tr { border: var(--hairline) solid var(--line); background: var(--surface); margin-bottom: var(--space-3); padding: var(--space-2) 0; }
+  .ka-table-stack .ka-table td { border-bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); text-align: right; min-height: var(--control-height); padding: var(--space-1) var(--space-4); }
+  .ka-table-stack .ka-table td::before { content: attr(data-label); font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-align: left; flex: none; }
+  .ka-table-stack .ka-table td.hide-small { display: none; }
+  .ka-table-stack .ka-table td.num { text-align: right; }
+}
+@media (max-width: 640px) { .ka-announce { padding-left: max(var(--space-4), env(safe-area-inset-left)); padding-right: max(var(--space-4), env(safe-area-inset-right)); } }

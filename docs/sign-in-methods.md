@@ -15,7 +15,7 @@ A **mailer** is the small piece of code that sends email. KingsAuth never sends 
 
 ## Which should I choose?
 
-Start with what your people already have. If your app is for the Loveworld Kingdom community, offer KingsChat first. Add email and password or email codes for everyone else. Add passkeys so people who want the safest option can use it.
+Start with what your people already have. If your app is for the Loveworld Kingdom community, offer KingsChat first. Add email and password or email codes for everyone else. Add passkeys so people who want the safest option can use it. If you are unsure, start with email and password. You can add other methods later without losing anyone.
 
 Add [two-step verification](two-step-verification.md) when your app holds anything sensitive.
 

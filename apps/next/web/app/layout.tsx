@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     ],
   },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 // Dark is the default. The saved choice (one for the whole site) is applied
 // before the page paints, so there is no flash of the wrong theme.

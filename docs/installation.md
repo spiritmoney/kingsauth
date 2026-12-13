@@ -12,6 +12,19 @@ npm install kingsauth pg
 - **A Postgres database.** KingsAuth keeps user data in your Postgres and will not start without one. A free database from any provider works, or run one on your computer.
 - **A server.** KingsAuth needs code that runs on a server, such as Node, Next.js or Express. A site made only of static pages cannot use it.
 
+## Get a Postgres database
+
+You can skip this if you already have one. Two easy ways:
+
+- **Rent one.** Many hosting companies offer a small Postgres database for free or a few dollars a month. Create one and copy its connection address.
+- **Run one on your computer** (needs Docker):
+
+  ```sh
+  docker run -d --name kingsauth-db -p 5432:5432 -e POSTGRES_PASSWORD=pw postgres
+  ```
+
+A connection address looks like `postgres://USER:PASSWORD@HOST:5432/DATABASE`. For the Docker command above it is `postgres://postgres:pw@localhost:5432/postgres`. You will paste it into your `.env` file as `DATABASE_URL` in the Quickstart.
+
 ## Steps
 
 1. Add the package. Use your own package manager.

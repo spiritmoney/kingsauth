@@ -39,7 +39,7 @@ test("sign-in card: KingsChat is the first, primary button, and only when it is 
   const off = await dashboard();
   const on = await dashboard({ KINGSCHAT_CLIENT_ID: "test-client" });
   try {
-    const page = await (await browser!.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
+    const page = await (await browser!.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     await page.goto(off.baseURL + "/dashboard");
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Continue with KingsChat" }).count(), 0, "no client ID, no button");
@@ -64,7 +64,7 @@ test("sign-in card: KingsChat is the first, primary button, and only when it is 
   }
 });
 
-for (const [device, viewport] of Object.entries({ desktop: { width: 1100, height: 900 }, phone: { width: 375, height: 700 } })) {
+for (const [device, viewport] of Object.entries({ desktop: { width: 1280, height: 900 }, phone: { width: 375, height: 700 } })) {
   test(`${device}: a developer's whole visit, in a real browser`, { skip }, async () => {
     const app = await dashboard();
     try {

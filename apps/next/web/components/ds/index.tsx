@@ -255,11 +255,11 @@ export function ProjectSwitcher({ projects, current, footer }: { projects: { id:
 
 export function Table({ columns, rows, label, empty }: { columns: { key: string; label: string; num?: boolean; hideSmall?: boolean }[]; rows: Record<string, ReactNode>[]; label: string; empty?: ReactNode }) {
   return (
-    <div className="ka-table-wrap" role="region" tabIndex={0} aria-label={label}>
+    <div className="ka-table-wrap ka-table-stack" role="region" tabIndex={0} aria-label={label}>
       <table className="ka-table">
         <thead><tr>{columns.map((c) => <th key={c.key} scope="col" className={cx(c.num && "num", c.hideSmall && "hide-small")}>{c.label}</th>)}</tr></thead>
         <tbody>
-          {rows.map((r, i) => <tr key={i}>{columns.map((c) => <td key={c.key} className={cx(c.num && "num", c.hideSmall && "hide-small")}>{r[c.key]}</td>)}</tr>)}
+          {rows.map((r, i) => <tr key={i}>{columns.map((c) => <td key={c.key} data-label={c.label} className={cx(c.num && "num", c.hideSmall && "hide-small")}>{r[c.key]}</td>)}</tr>)}
           {!rows.length && empty ? <tr><td colSpan={columns.length}>{empty}</td></tr> : null}
         </tbody>
       </table>

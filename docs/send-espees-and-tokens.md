@@ -6,7 +6,7 @@ A wallet can send the network's own coin, tokens you list, and calls to contract
 await client.wallet.sendToken({ chain: "base-sepolia", token: "USDC", to: "0x...", amount: "12.5" });
 ```
 
-Wallets that facilitate Espees transactions use these same calls once the Espees network's test network is available. Today, wallets run on test networks.
+Wallets that facilitate Espees transactions use these same calls once the Espees network's practice network is available. Today, wallets run on practice networks, where coins have no real value.
 
 ## What you'll build
 

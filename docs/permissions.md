@@ -1,6 +1,6 @@
 # Teams and permissions
 
-KingsAuth answers "who may do what" as well as "who is this". You group people into organizations, give them roles, and ask KingsAuth before you allow an action.
+KingsAuth answers "who may do what" as well as "who is this". Checking who someone is is called authentication. Checking what they may do is called authorization. You group people into organizations, give them roles, and ask KingsAuth before you allow an action.
 
 ```js
 if (!(await auth.can(user, "attendance:write", { orgId, unitId }))) return forbidden();
@@ -92,6 +92,10 @@ if (!(await auth.can({ apiKey: key }, "attendance:read", { orgId }))) return new
 ```
 
 The key keeps working when the leader moves on, can do only what is on its list, and stops the moment someone revokes it.
+
+## Test it
+
+Sign in as a person with a role, then call a route you protected with `auth.can`. A person whose role has the permission gets the normal answer. Everyone else gets `403 forbidden`. Change the person's role with `auth.setRole` and try again to see the answer change.
 
 ## What to remember
 

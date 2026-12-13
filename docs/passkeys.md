@@ -1,6 +1,6 @@
 # Passkeys
 
-A passkey lets a person sign in with a fingerprint, a face or a device PIN. There is no password to type or steal.
+A passkey lets a person sign in with a fingerprint, a face or a device PIN. There is no password to type or steal. The person's phone or laptop makes a secret key tied to your site and unlocks it with their fingerprint, face or PIN. Many devices sync passkeys through the person's own account, so a new phone can use them too.
 
 ```js
 passkey: { enabled: true },
@@ -17,6 +17,8 @@ An "Add a passkey" button on the account page and a "Sign in with a passkey" but
 - Decide your `rpId` once. It is the domain passkeys belong to, such as `example.com`. Changing it later makes every existing passkey stop working.
 
 ## Steps
+
+The code on this page uses a small `post` helper that sends JSON. It is [shown on the Basic usage page](basic-usage.md#a-small-helper-used-on-these-pages).
 
 1. Turn it on.
 

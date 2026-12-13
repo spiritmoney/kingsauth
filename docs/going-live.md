@@ -17,13 +17,13 @@ A working app and a Postgres database for production. Use a separate database fr
 ## Steps
 
 1. **Set the three values** in your production environment: `DATABASE_URL`, `KINGSAUTH_SECRET` (make one with `npx kingsauth secret`) and `KINGSAUTH_URL` (the address people visit, with `https`).
-2. **Run the migrations** against the production database: `npx kingsauth migrate`.
+2. **Run the migrations** against the production database: `npx kingsauth migrate`. This is the one-time command that creates KingsAuth's tables.
 3. **Check `trustedOrigins`.** It must list exactly the addresses your screens post from, using `https`.
 4. **Bring a real mailer.** Replace `consoleMailer()` with Resend or SMTP, and send yourself a code to test it.
 5. **Keep secrets out of the browser.** `npx kingsauth doctor` checks your built files for your secret, wallet key and OAuth secrets.
-6. **Run maintenance.** On a server that stays up, it runs by itself every hour. On serverless platforms, set `maintenance: false` and call `auth.maintain()` from a schedule.
+6. **Run maintenance.** On a server that stays up, it runs by itself every hour. If your host runs your app only when someone visits it (called serverless, as Vercel does), set `maintenance: false` and call `auth.maintain()` from a scheduled job. On Vercel that is a cron job that calls a route of yours once an hour, and the route runs `await auth.maintain()`.
 7. **Back up your database.** User data lives only there.
-8. **Wallets only:** use test networks only until the audit is done, keep `KINGSAUTH_WALLET_KEY` apart from the secret, and back it up like your database.
+8. **Wallets only:** use practice networks only (coins with no real value) until the independent security review is done, keep `KINGSAUTH_WALLET_KEY` apart from the secret, and back it up like your database.
 9. **Turn on what protects people:** [passkeys](passkeys.md), [two-step verification](two-step-verification.md), and [user data tools](privacy.md) if your people expect them.
 
 ## Test it

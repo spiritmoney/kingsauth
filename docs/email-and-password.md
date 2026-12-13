@@ -1,6 +1,6 @@
 # Email and password
 
-People sign up with an email address and a password, then sign in with the same two things. KingsAuth hashes the password, checks it against known leaks, and slows down guessing.
+People sign up with an email address and a password, then sign in with the same two things. KingsAuth stores the password in a scrambled form no one can read back, rejects passwords that appeared in public data leaks, and slows down anyone who keeps guessing.
 
 ```js
 emailAndPassword: { enabled: true },
@@ -16,6 +16,8 @@ A sign-up form, a sign-in form and a "forgot password" flow.
 - A mailer, if you want password reset or email verification. A **mailer** is the code that sends your email. For development, `consoleMailer()` prints emails in your terminal.
 
 ## Steps
+
+The code on this page uses a small `post` helper that sends JSON. It is [shown on the Basic usage page](basic-usage.md#a-small-helper-used-on-these-pages).
 
 1. Turn it on in your auth file, with a mailer.
 
@@ -73,7 +75,7 @@ You get `200` and a session cookie. A password under 8 characters gets `weak_pas
 
 ## Behind the scenes
 
-Passwords are hashed with argon2id on the host, not in WebAssembly, because that is much faster. Sign-in answers the same way for a wrong email and a wrong password, so nobody can find out who has an account. Resetting a password signs the person out everywhere.
+Passwords are hashed with argon2id on the host, not in WebAssembly, because that is much faster. Sign-in answers the same way for a wrong email and a wrong password, so nobody can find out who has an account. Show one message, such as "Wrong email or password", whichever it was. That is on purpose. Resetting a password signs the person out everywhere.
 
 ## Next steps
 

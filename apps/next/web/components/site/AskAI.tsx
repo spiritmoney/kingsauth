@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Drawer } from "../ds/index.tsx";
 import { copyText } from "../docs/copy.ts";
 
@@ -18,9 +18,16 @@ export function AskAIButton({ markdownPath }: { markdownPath?: string }) {
       setNote((await copyText(text)) ? "Copied. Paste it into your assistant." : "Could not copy. Open the Markdown copy and copy it by hand.");
     } catch { setNote("Could not load the page."); }
   }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "i" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) { e.preventDefault(); setNote(""); setOpen(true); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <>
-      <button type="button" className="navlink ask-ai" onClick={() => { setNote(""); setOpen(true); }}>ask ai</button>
+      <button type="button" className="navlink ask-ai" aria-keyshortcuts="Control+I Meta+I" onClick={() => { setNote(""); setOpen(true); }}>ask ai <span className="ka-kbd" aria-hidden="true">⌘I</span></button>
       <Drawer open={open} onClose={() => setOpen(false)} side="right" title="Ask AI">
         <h2 className="drawer-title">Ask your AI assistant</h2>
         <p className="muted">KingsAuth has no assistant of its own. These give the one you already use the whole docs, so it can answer from them.</p>

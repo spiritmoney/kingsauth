@@ -165,6 +165,21 @@ export default function Landing() {
         <p><Link href="/docs/dashboard">Read about the dashboard →</Link></p>
       </section>
 
+      <section id="enterprise" aria-labelledby="org-h" data-reveal="in">
+        <h2 className="sec" id="org-h">For organizations</h2>
+        <p className="sec-lede">Churches, ministries and companies have more people to look after. These parts are for them.</p>
+        <div className="four">
+          {([
+            ["Company sign-in", "Staff sign in with the work account they already have, and their list of people stays up to date. Enterprise add-on.", "/docs/saml"],
+            ["Audit trail", "Sign-ins, role changes and wallet sends are written to a record you can read and send to your own monitoring tools. Log drains are in the enterprise add-on.", "/docs/log-drains"],
+            ["Security watch", "Notice repeated failed sign-ins, trips that could not be real, and stolen sessions as they happen. Enterprise add-on.", "/docs/security-watch"],
+            ["Privacy toolkit", "People can download their user data or ask for their account to be deleted after a waiting time. Included in the core package.", "/docs/privacy"],
+          ] as const).map(([t, d, href]) => (
+            <Link className="four-card" href={href} key={t}><h3>{t}</h3><p>{d}</p></Link>
+          ))}
+        </div>
+      </section>
+
       <section aria-labelledby="sec-h" data-reveal="in">
         <h2 className="sec" id="sec-h">Security, in plain words</h2>
         <div className="sec-grid">
