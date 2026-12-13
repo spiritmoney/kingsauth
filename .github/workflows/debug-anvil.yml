@@ -1,0 +1,24 @@
+name: debug-anvil
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["", "--hardfork cancun", "--hardfork prague", "--hardfork shanghai"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.mod
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: The failing tests only
+        working-directory: engine
+        env:
+          KINGSAUTH_ANVIL_ARGS: ${{ matrix.args }}
+        run: go test -count=1 -v -run 'TestSessionKeyThroughAllowanceModule' ./wallet/safe 2>&1 | tail -30

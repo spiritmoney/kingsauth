@@ -87,6 +87,9 @@ func StartAs(t testing.TB, chainID uint64) *Chain {
 	} else {
 		args = append(args, "--chain-id", fmt.Sprint(chainID), "--base-fee", "1000000000")
 	}
+	// Extra flags for anvil, for trying another hardfork, for example:
+	// KINGSAUTH_ANVIL_ARGS="--hardfork cancun".
+	args = append(args, strings.Fields(os.Getenv("KINGSAUTH_ANVIL_ARGS"))...)
 	cmd := exec.Command(bin, args...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -222,7 +225,16 @@ func (c *Chain) SendOps(ops ...*safe.UserOp) (txHash string, ok bool) {
 		c.t.Logf("handleOps: %v", err)
 		return "", false
 	}
-	return txHash, c.Mined(txHash)
+	if c.Mined(txHash) {
+		return txHash, true
+	}
+	// Say why it failed: replay the call, whose error carries the revert reason.
+	var out string
+	err := c.try("eth_call", &out, map[string]string{
+		"from": Funder, "to": evm.ChecksumAddress(safe.EntryPoint), "data": "0x" + hex.EncodeToString(data), "gas": "0x1e8480",
+	}, "latest")
+	c.t.Logf("handleOps reverted: %v", err)
+	return txHash, false
 }
 
 // Mined waits for a transaction's receipt and reports its status.
