@@ -22,6 +22,33 @@ await wallet.send({ to: "0x...", value: "0.01" });
 
 Wallets run on test networks only for now. The key-splitting library has not been audited yet, and main networks come after that audit. Wallets that facilitate Espees transactions use the same design once the Espees network's test network is available. For the idea in plain words, read [Wallets explained](wallets-explained.md). To go from nothing to a first send, follow the [wallets quickstart](wallets-quickstart.md).
 
+## Already using KingsAuth? Add wallets
+
+```sh
+npx kingsauth add wallets --chains base-sepolia
+```
+
+```txt
+  Changes to lib/auth.ts:
+
+  +    wallets: {
+  +      walletKey: process.env.KINGSAUTH_WALLET_KEY,
+  +      chains: {
+  +        "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL },
+  +      },
+  +    },
+
+  Apply this change? (y/n) y
+  ✓ Updated lib/auth.ts
+
+  Add to your environment:
+
+  KINGSAUTH_WALLET_KEY=<a new random value>
+  BASE_SEPOLIA_RPC_URL=
+```
+
+The command edits your auth file with a code parser, so your formatting and comments stay. It adds only what is missing, makes sure the start-up file exists, refuses main networks, and never touches an env file. What an RPC address is, where to get one, keeping the wallet key safe and adding `migrate` to your deploy step are explained in the [wallets quickstart](wallets-quickstart.md#already-using-kingsauth-add-wallets). Every flag is in [the command line page](cli.md#add).
+
 ## What you'll build
 
 A wallets block in your auth file, and a screen that creates the wallet, shows its balance and sends a payment.
@@ -33,11 +60,11 @@ A wallets block in your auth file, and a screen that creates the wallet, shows i
 
 ## Steps
 
-1. Run `npx kingsauth init --wallet-chains base-sepolia`, or add the pieces yourself. It writes `KINGSAUTH_WALLET_KEY` into your env file (a random value, never over an existing one), an empty `BASE_SEPOLIA_RPC_URL` line, and a commented wallets block into your auth file.
+1. Add the wallets settings. In an app that already uses KingsAuth: `npx kingsauth add wallets --chains base-sepolia` (see [Already using KingsAuth? Add wallets](#already-using-kingsauth-add-wallets)). In a new app: `npx kingsauth init --wallet-chains base-sepolia`.
 
-2. Fill in `BASE_SEPOLIA_RPC_URL` with the address your node provider gave you for that network, then remove the comment marks from the wallets block.
+2. Put the two values the command printed in your environment: the new `KINGSAUTH_WALLET_KEY`, and in `BASE_SEPOLIA_RPC_URL` the address your node provider gave you for that network.
 
-3. Start your app. In development it creates its own tables and checks the wallet settings, including that each RPC address serves the network you named. A mistake stops start-up and says what to change. In production, run `npx kingsauth migrate` in your deploy step ([Going live](going-live.md)).
+3. Start your app. In development it creates its own tables. When it starts it checks the wallet settings, including that each RPC address serves the network you named, and prints `✓ kingsauth ready` or what to change ([Start-up checks](start-up-checks.md)). In production, run `npx kingsauth migrate` in your deploy step ([Going live](going-live.md)).
 
 4. Use it from your screens. `createClient()` needs no arguments on the same origin:
 

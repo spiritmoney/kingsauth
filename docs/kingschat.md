@@ -28,7 +28,7 @@ kingschat: {
 },
 ```
 
-Or let `init` do it: `npx kingsauth init --kingschat-client-id ID --kingschat-api-key KEY`. Run `npx kingsauth doctor` to check it.
+Or let `init` do it: `npx kingsauth init --kingschat-client-id ID --kingschat-api-key KEY` writes the block above and prints the two values to put in your environment. Run `npx kingsauth doctor` to check it.
 
 4. Send people to `/api/auth/sign-in/kingschat?callbackURL=/dashboard`. They sign in at KingsChat and come back signed in.
 

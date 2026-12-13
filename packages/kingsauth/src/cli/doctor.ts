@@ -8,7 +8,8 @@ import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listMigrations, schemaState } from "../migrate.ts";
 import { checkWallets, type WalletCheckOptions } from "./wallet-checks.ts";
-import { databaseURL, envFiles, loadEnv, parseEnv, redactURL, withClient, type Ctx } from "./util.ts";
+import { databaseURL, redactURL, withClient, type Ctx } from "./util.ts";
+import { quiet } from "../startup.ts";
 
 export type Status = "pass" | "warn" | "fail";
 export interface Check {
@@ -78,10 +79,8 @@ export type Loaded = { file?: string; options?: any; error?: string; secrets?: {
 async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<Loaded> {
   const file = configPath ?? authCandidates.find((f) => existsSync(join(ctx.cwd, f)));
   if (!file) return {};
-  // Let the auth file see the env file, as the framework would at runtime,
-  // then put process.env back the way it was.
-  const added = Object.entries(loadEnv(ctx.cwd)).filter(([k]) => process.env[k] === undefined);
-  for (const [k, v] of added) process.env[k] = v;
+  // Loading the auth file starts KingsAuth, which would print its own ready or failure line.
+  quiet();
   try {
     const mod = await import(pathToFileURL(join(ctx.cwd, file)).href);
     const auth = mod.auth ?? mod.default;
@@ -90,8 +89,6 @@ async function loadAuthOptions(ctx: Ctx, configPath?: string): Promise<Loaded> {
     return { file, options: auth.options, secrets: typeof secrets === "function" ? secrets() : [] };
   } catch (err) {
     return { file, error: (err as Error).message.split("\n")[0] };
-  } finally {
-    for (const [k] of added) delete process.env[k];
   }
 }
 
@@ -212,17 +209,13 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
 
   const leaks: { where: string; oauth: boolean; name: string }[] = [];
   // A public prefix makes a value part of the browser bundle.
-  for (const f of envFiles.concat([".env.production", ".env.development"])) {
-    const p = join(ctx.cwd, f);
-    if (!existsSync(p)) continue;
-    for (const [k, v] of Object.entries(parseEnv(readFileSync(p, "utf8")))) {
-      if (!publicPrefixes.some((pre) => k.startsWith(pre))) continue;
-      const known = secrets.find((s) => s.value === v);
-      if (k.includes("KINGSAUTH_SECRET")) leaks.push({ where: `${f}: ${k}`, oauth: false, name: "KINGSAUTH_SECRET" });
-      else if (k.includes("KINGSAUTH_WALLET_KEY")) leaks.push({ where: `${f}: ${k}`, oauth: false, name: "KINGSAUTH_WALLET_KEY" });
-      else if (clientSecretName.test(k)) leaks.push({ where: `${f}: ${k}`, oauth: true, name: k });
-      else if (known) leaks.push({ where: `${f}: ${k}`, oauth: known.oauth, name: known.name });
-    }
+  for (const [k, v] of Object.entries(env)) {
+    if (!publicPrefixes.some((pre) => k.startsWith(pre))) continue;
+    const known = secrets.find((s) => s.value === v);
+    if (k.includes("KINGSAUTH_SECRET")) leaks.push({ where: k, oauth: false, name: "KINGSAUTH_SECRET" });
+    else if (k.includes("KINGSAUTH_WALLET_KEY")) leaks.push({ where: k, oauth: false, name: "KINGSAUTH_WALLET_KEY" });
+    else if (clientSecretName.test(k)) leaks.push({ where: k, oauth: true, name: k });
+    else if (known) leaks.push({ where: k, oauth: known.oauth, name: known.name });
   }
   const dirs = clientDirs.map((d) => join(ctx.cwd, d)).filter((d) => existsSync(d));
   let scanned = 0;
@@ -264,7 +257,7 @@ function checkClientBundles(ctx: Ctx, env: Record<string, string>, loaded: Loade
 }
 
 export async function runChecks(ctx: Ctx, opts: { dbUrl?: string; config?: string; offline?: boolean; wallet?: WalletCheckOptions }): Promise<Check[]> {
-  const env = loadEnv(ctx.cwd);
+  const env = process.env as Record<string, string>;
   const loaded = await loadAuthOptions(ctx, opts.config);
   return [
     checkSecret(env),

@@ -33,11 +33,12 @@ test("a good EOA chain passes and the address key is never printed", async () =>
 });
 
 test("missing, insecure and unreachable RPC addresses are named with the setting", async () => {
-  let cs = await checkWallets({ chains: { "base-sepolia": {} } }, env, {});
-  assert.equal(find(cs, "wallets base-sepolia RPC").status, "fail");
-  assert.match(find(cs, "wallets base-sepolia RPC").fix, /BASE_SEPOLIA_RPC_URL/);
-  cs = await checkWallets({ chains: { "base-sepolia": { rpcUrl: "http://rpc.example" } } }, env, {});
-  assert.match(find(cs, "wallets base-sepolia RPC").message, /https/);
+  let cs = await checkWallets({ walletKey: "k".repeat(40), chains: { "base-sepolia": {} } }, env, {});
+  assert.equal(find(cs, "wallets: settings").status, "fail");
+  assert.equal(find(cs, "wallets: settings").message, "BASE_SEPOLIA_RPC_URL is empty.");
+  assert.equal(find(cs, "wallets: settings").fix, "Wallets on base-sepolia need an RPC address.");
+  cs = await checkWallets({ walletKey: "k".repeat(40), chains: { "base-sepolia": { rpcUrl: "http://rpc.example" } } }, env, {});
+  assert.match(find(cs, "wallets: settings").message, /must start with https/);
   cs = await checkWallets(good(), env, { fetch: fakeFetch({}) });
   assert.match(find(cs, "wallets base-sepolia RPC").message, /could not be reached/);
   assert.ok(!JSON.stringify(cs).includes("KEY123"));
@@ -93,14 +94,15 @@ test("a paymaster must speak ERC-7677 and needs the Pro plan", async () => {
 });
 
 test("main networks, unknown chains and a bad wallet key are refused", async () => {
-  let cs = await checkWallets({ chains: { base: { rpcUrl: "https://x.example" } } }, env, {});
-  assert.match(find(cs, "wallets base").message, /main network/);
-  cs = await checkWallets({ chains: { nowhere: { rpcUrl: "https://x.example" } } }, env, {});
-  assert.match(find(cs, "wallets nowhere").message, /not a supported chain/);
+  let cs = await checkWallets({ walletKey: "k".repeat(40), chains: { base: { rpcUrl: "https://x.example" } } }, env, {});
+  assert.equal(find(cs, "wallets: settings").message, '"base" is a main network.');
+  assert.match(find(cs, "wallets: settings").fix, /test networks until the audit[\s\S]*base-sepolia/);
+  cs = await checkWallets({ walletKey: "k".repeat(40), chains: { nowhere: { rpcUrl: "https://x.example" } } }, env, {});
+  assert.equal(find(cs, "wallets: settings").message, '"nowhere" is not a supported chain.');
   cs = await checkWallets({ ...good(), walletKey: "x".repeat(40) }, { KINGSAUTH_SECRET: "x".repeat(40) }, { offline: true });
-  assert.match(find(cs, "wallets: key").message, /same as KINGSAUTH_SECRET/);
+  assert.match(find(cs, "wallets: settings").message, /same as KINGSAUTH_SECRET/);
   cs = await checkWallets({ ...good(), walletKey: undefined }, env, { offline: true });
-  assert.match(find(cs, "wallets: key").message, /wallets\.walletKey is missing/);
+  assert.match(find(cs, "wallets: settings").message, /wallets\.walletKey is empty/);
 });
 
 test("session keys: only Ethereum Sepolia, and only with a smart account", async () => {

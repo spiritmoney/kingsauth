@@ -18,7 +18,7 @@ Note the exact message or the `code` in the response. It points straight to the 
 | --- | --- | --- |
 | `403 origin_not_trusted` on a `POST` | The request has no `Origin` header, or it is not in `trustedOrigins`. | Add your site's address to `trustedOrigins`. With `curl`, add `-H 'origin: http://localhost:3000'`. |
 | KingsAuth will not start, and mentions a database | No `database` is set, or `DATABASE_URL` is empty. | Set `DATABASE_URL` and run `npx kingsauth migrate`. |
-| It will not start, and mentions the secret | `KINGSAUTH_SECRET` is missing or short. | Make one with `npx kingsauth secret --write`. |
+| It will not start, and mentions the secret | `KINGSAUTH_SECRET` is missing or short. | Make one with `npx kingsauth secret`, and put it in your environment. |
 | It will not start, and mentions a mailer | Email codes, magic links or verification are on with no mailer. | Add `email: { mailer }`. Use `consoleMailer()` while you build. |
 | Signed in, but `session` is empty on the server | The cookie did not reach your server. | Check the browser sends cookies (`credentials: "include"` across origins) and that you pass the request headers to `getSession`. |
 | `429 rate_limited` | Too many tries. | Wait for `retry-after` seconds. |

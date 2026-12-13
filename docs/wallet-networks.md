@@ -30,7 +30,7 @@ A smart wallet needs a bundler, and the Safe contracts at their published addres
 
 ## Names to use
 
-Every network has the same three settings, named from its key in capitals with underscores. `npx kingsauth init` writes these names, and the start-up messages use them.
+Every network has the same three settings, named from its key in capitals with underscores. `npx kingsauth add wallets` and `init --wallet-chains` print these names, and the start-up messages use them.
 
 | Setting | Name for Base Sepolia | What it does |
 | --- | --- | --- |

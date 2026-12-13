@@ -17,7 +17,7 @@ A SvelteKit app with KingsAuth mounted at `/api/auth`, and a server route that k
 
 ## Steps
 
-1. Run the setup command. It writes your auth file, mounts KingsAuth and fills `.env`.
+1. Run the setup command. It writes your auth file, mounts KingsAuth and prints the values to put in your environment.
 
    ```sh
    npx kingsauth init --yes --framework sveltekit

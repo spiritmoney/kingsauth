@@ -3,10 +3,49 @@
 Go from nothing to a payment sent from a KingsAuth wallet on a test network, in about fifteen minutes. A test network is a practice copy of a blockchain. Its coins are free and worth nothing.
 
 ```sh
-npx kingsauth init --wallet-chains base-sepolia
+npx kingsauth add wallets --chains base-sepolia
 ```
 
 You choose the network and bring its RPC address. KingsAuth has no default network and no built-in address. If you would rather see it working first, the [wallet demo app](#try-the-demo-app) does every step below on one screen.
+
+## Already using KingsAuth? Add wallets
+
+One command adds the wallets settings to your auth file:
+
+```sh
+npx kingsauth add wallets --chains base-sepolia
+```
+
+```txt
+  Changes to lib/auth.ts:
+
+  +    wallets: {
+  +      walletKey: process.env.KINGSAUTH_WALLET_KEY,
+  +      chains: {
+  +        "base-sepolia": { rpcUrl: process.env.BASE_SEPOLIA_RPC_URL },
+  +      },
+  +    },
+
+  Apply this change? (y/n) y
+  ✓ Updated lib/auth.ts
+
+  Add to your environment:
+
+  KINGSAUTH_WALLET_KEY=<a new random value>
+  BASE_SEPOLIA_RPC_URL=
+```
+
+Put those two values where your app keeps its settings, and start your app. The command never writes an env file. For scripts and coding agents, add `--yes` to skip the question, `--dry-run` to see the change only, or `--json` to get everything, including the new key, as one JSON object. Every flag is in [the command line page](cli.md#add).
+
+If you already have a `wallets` block, the command adds only the chains that are missing and never changes what you wrote. If it cannot edit your file safely, it changes nothing and prints the block to paste.
+
+**What an RPC address is.** Wallets read balances and send payments through a node, a computer on the blockchain. An RPC address is the web address of one. Each network needs its own. KingsAuth has no default network and no built-in address, so you bring one for each chain you choose. [Wallet networks](wallet-networks.md#what-an-rpc-address-is) says where to get one. Many providers give free test network addresses, and the address often holds an API key, so keep it out of git and out of your browser code.
+
+**Keep the wallet key safe.** `KINGSAUTH_WALLET_KEY` seals your server's piece of every wallet key. It must differ from `KINGSAUTH_SECRET`. Store it in your host's secret manager and back it up: without it, your server's pieces cannot be opened. Changing it later has its own steps ([Changing the wallet key](wallets.md#changing-the-wallet-key)).
+
+**Add migrate to your deploy step.** In development KingsAuth creates its own tables when the app starts. In production it never changes your database by itself: if the tables are behind, the app stops with `The database is behind` and the command to run. Put `npx kingsauth migrate` in the step that deploys your app ([Going live](going-live.md)).
+
+**When it checks your settings.** KingsAuth checks the wallet settings when your server starts, not on the first request, and prints `✓ kingsauth ready` or the reason it cannot start with one fix. [Start-up checks](start-up-checks.md) lists every message.
 
 ## What you will build
 
@@ -17,23 +56,20 @@ A server that gives each signed-in person a wallet on a test network, and a page
 - A working sign-in. If you have none, `npx kingsauth init` in your app's folder sets it up ([Quickstart](setup.md), about five minutes).
 - A Postgres database ([Postgres](postgres.md)).
 - Node 22.6 or newer.
-- An RPC address for the network you choose. An RPC address is the web address of a node, a computer on the blockchain that your server asks for balances and sends payments through. Each network needs its own. [Wallet networks](wallet-networks.md#what-an-rpc-address-is) explains it and says where to get one. Many providers give free test network addresses.
+- An RPC address for the network you choose ([explained above](#already-using-kingsauth-add-wallets) and in [Wallet networks](wallet-networks.md#what-an-rpc-address-is)).
 
 ## Steps
 
-1. **Run init for your chain.** It writes `KINGSAUTH_WALLET_KEY` into your env file (a random value, kept apart from `KINGSAUTH_SECRET`, never written over), adds `.env` to `.gitignore`, adds an empty `BASE_SEPOLIA_RPC_URL` line, and puts a commented wallets block in your auth file. The supported chain keys are listed in [Wallet networks](wallet-networks.md#the-six-networks).
+1. **Add the wallets settings.** In a new app, run `npx kingsauth init --wallet-chains base-sepolia`. In an app that already uses KingsAuth, run `npx kingsauth add wallets --chains base-sepolia`. Either way your auth file gets the wallets block shown above, and you get a new `KINGSAUTH_WALLET_KEY` to keep. The supported chain keys are listed in [Wallet networks](wallet-networks.md#the-six-networks).
 
-   ```sh
-   npx kingsauth init --wallet-chains base-sepolia
-   ```
-
-2. **Paste your RPC address.** In your env file:
+2. **Put the values in your environment.** Both are printed by the command. Paste the address your provider gave you for the network:
 
    ```txt
+   KINGSAUTH_WALLET_KEY=<the value the command printed>
    BASE_SEPOLIA_RPC_URL=<the address from your provider>
    ```
 
-3. **Turn the block on.** In your auth file, remove the comment marks from the wallets block. It should read:
+3. **Check the block.** Your auth file should now read:
 
    ```ts
    wallets: {
@@ -50,7 +86,7 @@ A server that gives each signed-in person a wallet on a test network, and a page
    npm run dev
    ```
 
-   Run `npx kingsauth doctor` any time, for example in CI. It makes the same checks.
+   You will see `✓ kingsauth ready` when everything is right. Run `npx kingsauth doctor` any time, for example in CI. It makes the same checks.
 
 5. **Create the wallet from your screen.** There is no file to copy: your handler serves `wallet.wasm`, which runs the device's part of the key, at `/api/auth/wallet.wasm`.
 
@@ -95,7 +131,7 @@ A server that gives each signed-in person a wallet on a test network, and a page
 - `wallet.address` is a normal address, and the network's explorer shows your payment.
 - After recovery, the address is the same, and a new send works.
 - The old backup no longer works.
-- Break a setting on purpose: put the address of a different network in `BASE_SEPOLIA_RPC_URL`. The app refuses to start and says the address serves another network.
+- Break a setting on purpose: put the address of a different network in `BASE_SEPOLIA_RPC_URL`. The app prints `✗ kingsauth can't start` and says the address serves another network.
 
 ## Behind the scenes
 

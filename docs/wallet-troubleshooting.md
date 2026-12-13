@@ -26,7 +26,7 @@ Run `doctor` first. It checks your wallet settings for each network and prints o
 | `backup_unavailable` | The device has no passkey that can hold a backup, and no passphrase file is set up. | Give `createClient({ backup: { passphrase, saveFile } })`. A wallet is never made without a backup. |
 | `chain_required` | You named no chain, and your app has more than one turned on. | Pass `chain`. |
 | "cannot start" with "schema is behind" | Production never changes the database by itself. | Run `npx kingsauth migrate` in your deploy step. |
-| KingsAuth will not start | A wallet setting is missing or wrong: the key, no chains, an unknown chain, a missing `rpcUrl`, or an `rpcUrl` for another network. | The message names the chain and the setting. `walletKey: process.env.KINGSAUTH_WALLET_KEY` must be written in the wallets block, and differ from the secret. |
+| KingsAuth will not start | A wallet setting is missing or wrong: the key, no chains, an unknown chain, a missing `rpcUrl`, or an `rpcUrl` for another network. | The message starts with `✗ kingsauth can't start`, then gives a reason and a fix for each problem ([Start-up checks](start-up-checks.md)). `walletKey: process.env.KINGSAUTH_WALLET_KEY` must be written in the wallets block, and differ from the secret. |
 | A send waits | A smart wallet send is waiting for the bundler. | Read `GET /wallet/transactions`. A smart wallet send shows `userOpHash` first and the hash once it is on the network. |
 
 ## Network-specific notes

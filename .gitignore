@@ -10,3 +10,4 @@ packages/kingsauth/docs/
 packages/kingsauth-enterprise/dist/
 packages/kingsauth-enterprise/lib/
 !.env.example
+/.tmp-next-startup-*

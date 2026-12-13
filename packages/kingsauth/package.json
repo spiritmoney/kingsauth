@@ -64,5 +64,8 @@
   },
   "bin": {
     "kingsauth": "./lib/cli/main.js"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.7"
   }
 }

@@ -1,13 +1,15 @@
 // `kingsauth init`: adds KingsAuth to an app. Detects the framework from
-// package.json, writes the auth file and the /api/auth/* mount, fills in
-// the env file and installs what is missing. Never overwrites a file.
+// package.json, writes the auth file, the /api/auth/* mount and the start-up
+// file, installs what is missing and prints the values to put in your
+// environment. Never overwrites a file and never touches an env file.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, sep } from "node:path";
-import { CHAINS, envName } from "./wallet-checks.ts";
-import {
-  ask, confirm, ignoreEnvFiles, loadEnv, newSecret, readPackageJson, setEnv, UsageError, type Ctx,
-} from "./util.ts";
+import { CHAINS, chainKeyFailure, envName, REASON_MAINNET } from "./wallet-checks.ts";
+import { walletsLines } from "./codemod.ts";
+import { planStartupFile } from "./startup-file.ts";
+import { printEnv } from "./add.ts";
+import { ask, confirm, newSecret, readPackageJson, UsageError, type Ctx } from "./util.ts";
 
 export const frameworks = ["next", "sveltekit", "nuxt", "astro", "hono", "express", "node", "other"] as const;
 export type Framework = (typeof frameworks)[number];
@@ -72,21 +74,6 @@ function envAccess(p: Plan): { head: string; get: (k: string) => string } {
   }
 }
 
-/** The commented wallets block: nothing turns on until the developer removes the marks and sets each RPC address. */
-export function walletsBlock(p: Plan, chains: string[]): string {
-  const env = envAccess(p);
-  const lines = [
-    "  // Wallets: remove the comment marks, then set each chain's RPC address in your env file.",
-    "  // wallets: {",
-    `  //   walletKey: ${env.get("KINGSAUTH_WALLET_KEY")}, // seals your server's piece of every wallet key`,
-    "  //   chains: {",
-    ...chains.map((c) => `  //     "${c}": { rpcUrl: ${env.get(envName(c, "RPC_URL"))} },`),
-    "  //   },",
-    "  // },",
-  ];
-  return "\n" + lines.join("\n");
-}
-
 export function authFileContent(p: Plan, kc?: { apiKey: boolean }, walletChains: string[] = []): string {
   const env = envAccess(p);
   const bang = p.ts ? "!" : "";
@@ -106,7 +93,7 @@ export const auth = kingsAuth({
   kingschat: {
     clientId: ${env.get("KINGSCHAT_CLIENT_ID")}${bang},${kc.apiKey ? `
     apiKey: ${env.get("KINGSCHAT_API_KEY")}, // server only; never give it a public prefix` : ""}
-  },` : ""}${walletChains.length ? walletsBlock(p, walletChains) : ""}
+  },` : ""}${walletChains.length ? "\n" + walletsLines("  ", "  ", walletChains, env.get, '"').join("\n") : ""}
 });
 `;
 }
@@ -290,9 +277,9 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
   }
   const walletChains = (opts.walletChains ?? "").split(",").map((c) => c.trim()).filter(Boolean);
   for (const c of walletChains) {
-    if (!CHAINS[c]) {
-      const main = ["ethereum", "base", "arbitrum", "optimism", "polygon", "bnb"].includes(c) ? ` "${c}" is a main network, and wallets run on test networks only until the audit.` : ` "${c}" is not a supported chain.`;
-      throw new UsageError(`--wallet-chains:${main} Use: ${Object.keys(CHAINS).join(", ")}.`);
+    const bad = chainKeyFailure(c);
+    if (bad) {
+      throw new UsageError(`--wallet-chains: ${bad.message}${bad.message.includes("main network") ? ` ${REASON_MAINNET}` : ""} Use one of: ${Object.keys(CHAINS).join(", ")}.`);
     }
   }
   const pkg = readPackageJson(ctx.cwd);
@@ -306,7 +293,6 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
     framework = (await ask(ctx, `Framework (${frameworks.join(", ")})`, "other")) as Framework;
     if (!frameworks.includes(framework)) throw new UsageError(`Framework must be one of ${frameworks.join(", ")}.`);
   }
-  ctx.out(`Framework: ${framework}${opts.framework ? "" : " (from package.json)"}`);
 
   // A blank Node app becomes an ES module app, so the server we write can use import.
   const src = existsSync(join(ctx.cwd, "src")) ? "src/" : "";
@@ -320,12 +306,13 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
   const plan = makePlan(ctx.cwd, pkg, framework);
   const written: string[] = [];
   const skipped: string[] = [];
+  const notes: string[] = [];
   const write = (file: string, content: string) => {
     const p = join(ctx.cwd, file);
     if (existsSync(p)) return skipped.push(file);
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, content);
-    written.push(file);
+    written.push(`\u2713 Created ${file}`);
   };
 
   write(plan.authFile, authFileContent(plan, opts.kingschatClientId ? { apiKey: !!opts.kingschatApiKey } : undefined, walletChains));
@@ -333,33 +320,26 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
   if (mount.file && mount.content) write(mount.file, mount.content);
   if (mount.edit) {
     writeFileSync(join(ctx.cwd, mount.edit.file), mount.edit.content);
-    written.push(`${mount.edit.file} (added the /api/auth/* mount)`);
+    written.push(`\u2713 Updated ${mount.edit.file}`);
   }
-  let madeRunnable = false;
-  if (blankNode && mount.file && written.includes(mount.file)) {
-    madeRunnable = true;
+  // The file that makes the framework load the auth file when the server starts.
+  const startup = await planStartupFile(ctx.cwd, framework, plan.authFile);
+  if (startup?.action === "created" || startup?.action === "updated") {
+    mkdirSync(dirname(join(ctx.cwd, startup.file)), { recursive: true });
+    writeFileSync(join(ctx.cwd, startup.file), startup.text);
+    written.push(`\u2713 ${startup.action === "created" ? "Created" : "Updated"} ${startup.file}`);
+  } else if (startup?.action === "manual") {
+    notes.push(`! Could not change ${startup.file}. Add: ${startup.paste}`);
+  }
+  if (blankNode && mount.file && written.includes(`\u2713 Created ${mount.file}`)) {
     // Make the new server runnable with `npm start`.
     const fresh = readPackageJson(ctx.cwd);
     fresh.scripts ??= {};
     if (!fresh.scripts.start) fresh.scripts.start = `node ${mount.file}`;
     fresh.type = "module";
     writeFileSync(join(ctx.cwd, "package.json"), JSON.stringify(fresh, null, 2) + "\n");
+    written.push("\u2713 Updated package.json");
   }
-
-  // Env values.
-  const env = loadEnv(ctx.cwd);
-  const baseURL = opts.baseUrl ?? env.KINGSAUTH_URL ?? (await ask(ctx, "Your app's URL", `http://localhost:${ports[framework]}`));
-  const dbUrl = opts.dbUrl ?? env.DATABASE_URL ?? (await ask(ctx, "Postgres URL (leave empty to add later)", ""));
-  const envSet: string[] = [];
-  if (setEnv(ctx.cwd, "KINGSAUTH_SECRET", newSecret())) envSet.push("KINGSAUTH_SECRET");
-  // Kept apart from the secret, never overwritten. It seals your server's piece of each wallet key.
-  if (setEnv(ctx.cwd, "KINGSAUTH_WALLET_KEY", newSecret())) envSet.push("KINGSAUTH_WALLET_KEY");
-  for (const c of walletChains) if (setEnv(ctx.cwd, envName(c, "RPC_URL"), "")) envSet.push(envName(c, "RPC_URL"));
-  if (setEnv(ctx.cwd, "KINGSAUTH_URL", baseURL)) envSet.push("KINGSAUTH_URL");
-  if (dbUrl && setEnv(ctx.cwd, "DATABASE_URL", dbUrl)) envSet.push("DATABASE_URL");
-  if (opts.kingschatClientId && setEnv(ctx.cwd, "KINGSCHAT_CLIENT_ID", opts.kingschatClientId)) envSet.push("KINGSCHAT_CLIENT_ID");
-  if (opts.kingschatApiKey && setEnv(ctx.cwd, "KINGSCHAT_API_KEY", opts.kingschatApiKey)) envSet.push("KINGSCHAT_API_KEY");
-  ignoreEnvFiles(ctx.cwd);
 
   // Dependencies.
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
@@ -369,39 +349,48 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
     const pm = packageManager(ctx.cwd);
     if (opts.install || (await confirm(ctx, `Install ${missing.join(" and ")} with ${pm}?`))) {
       const args = [pm === "npm" ? "install" : "add", ...missing];
-      ctx.out(`Running ${pm} ${args.join(" ")}`);
-      const r = spawnSync(pm, args, { cwd: ctx.cwd, stdio: "inherit", shell: process.platform === "win32" });
-      if (r.status !== 0) throw new Error(`${pm} ${args.join(" ")} failed. Run it yourself, then continue.`);
+      const r = spawnSync(pm, args, { cwd: ctx.cwd, encoding: "utf8", shell: process.platform === "win32" });
+      if (r.status !== 0) throw new Error(`${pm} ${args.join(" ")} failed:\n${String(r.stderr || r.stdout).trim().split("\n").slice(-8).join("\n")}`);
       installed = true;
+      written.push(`\u2713 Installed ${missing.join(", ")}`);
     }
   }
 
-  ctx.out("");
-  for (const f of written) ctx.out(`Wrote   ${f}`);
-  if (madeRunnable) ctx.out(`Changed package.json: "type": "module" and a start script (npm start runs ${mount.file})`);
-  for (const f of skipped) ctx.out(`Kept    ${f} (already there; not changed)`);
-  if (envSet.length) ctx.out(`Set     ${envSet.join(", ")} in your env file`);
-  if (installed) ctx.out(`Added   ${missing.join(", ")}`);
+  const baseURL = opts.baseUrl;
+  const values: Record<string, string> = { KINGSAUTH_SECRET: newSecret() };
+  if (baseURL) values.KINGSAUTH_URL = baseURL;
+  values.DATABASE_URL = opts.dbUrl ?? "";
+  if (opts.kingschatClientId) values.KINGSCHAT_CLIENT_ID = opts.kingschatClientId;
+  if (opts.kingschatApiKey) values.KINGSCHAT_API_KEY = opts.kingschatApiKey;
+  if (walletChains.length) {
+    values.KINGSAUTH_WALLET_KEY = newSecret();
+    for (const c of walletChains) values[envName(c, "RPC_URL")] = "";
+  }
+
+  for (const l of written) ctx.out(`  ${l}`);
+  for (const f of skipped) ctx.out(`  ! Kept ${f}, it was already there`);
+  for (const n of notes) ctx.out(`  ${n}`);
+  if (missing.length && !installed) ctx.out(`  ! Install: ${packageManager(ctx.cwd)} ${packageManager(ctx.cwd) === "npm" ? "install" : "add"} ${missing.join(" ")}`);
   if (mount.manual) {
     ctx.out("");
-    ctx.out("Add these two lines to mount KingsAuth at /api/auth/*:");
+    ctx.out("  Mount KingsAuth at /api/auth/*:");
     for (const l of mount.manual) ctx.out("  " + l);
   }
-  ctx.out("");
   if (opts.kingschatClientId) {
-    ctx.out(`KingsChat: register this redirect address in the KingsChat developer portal:`);
-    ctx.out(`  ${baseURL.replace(/\/+$/, "")}/api/auth/callback/kingschat`);
     ctx.out("");
+    ctx.out("  Register this redirect address in the KingsChat developer portal:");
+    ctx.out(`  ${(baseURL ?? `http://localhost:${ports[framework]}`).replace(/\/+$/, "")}/api/auth/callback/kingschat`);
   }
-  ctx.out("Next:");
-  if (missing.length && !installed) ctx.out(`  npm install ${missing.join(" ")}`);
-  if (!dbUrl) ctx.out("  Add DATABASE_URL=postgres://... to your env file");
-  if (walletChains.length) {
-    ctx.out(`  Wallets: set ${walletChains.map((c) => envName(c, "RPC_URL")).join(", ")} in your env file (an address from a node provider, one per network),`);
-    ctx.out("  then remove the comment marks from the wallets block in " + plan.authFile);
+  printEnv(ctx, values);
+  if (!envIgnored(ctx.cwd)) {
+    ctx.out("");
+    ctx.out("  ! Add .env to .gitignore");
   }
-  ctx.out("  Start your app. In development it creates its own tables.");
-  ctx.out("  Put `npx kingsauth migrate` in your deploy step: production never changes the database by itself.");
-  ctx.out("  npx kingsauth doctor   (the same checks run when your app starts; this one is for CI)");
   return 0;
+}
+
+/** Asks git, which reads only its ignore rules: is a file called .env ignored here? True when this is not a git folder. */
+export function envIgnored(cwd: string): boolean {
+  const r = spawnSync("git", ["check-ignore", "-q", ".env"], { cwd, stdio: "ignore" });
+  return r.status !== 1;
 }

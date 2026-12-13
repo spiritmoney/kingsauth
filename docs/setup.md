@@ -24,12 +24,12 @@ In the folder that holds your app's `package.json`:
 npx kingsauth init --yes
 ```
 
-`init` does four things:
+`init` does four things, then prints what it made:
 
 1. Finds your framework in `package.json`: Next.js, SvelteKit, Nuxt, Astro, Hono, Express, or plain Node. You can name it yourself with `--framework`.
 2. Writes your auth file where your framework expects it: `lib/auth.js` for Next.js, `src/lib/server/auth.js` for SvelteKit, `server/utils/auth.js` for Nuxt, `src/lib/auth.js` for Astro, and `auth.mjs` (or `auth.js` in an ES module app) for the rest. It uses `.ts` when the app uses TypeScript.
 3. Mounts KingsAuth at `/api/auth/*`: a catch-all route file for file-based frameworks, or one line after `express()` or `new Hono()`.
-4. Adds `KINGSAUTH_SECRET` and `KINGSAUTH_URL` to your `.env` file, without touching values you already have, and adds `.env` to `.gitignore`.
+4. Prints the values to put in your environment: a new `KINGSAUTH_SECRET` and an empty `DATABASE_URL=`. It never reads or writes an env file, and never edits `.gitignore`. For Next.js, SvelteKit, Nuxt and Astro it also writes a small start-up file, so KingsAuth checks your settings when the server starts.
 
 With `--yes` it also installs `kingsauth` and `pg`. Add `--no-install` to skip that.
 
@@ -46,13 +46,20 @@ import { auth } from "./auth.mjs";
 
 ## 2. Connect Postgres
 
-Put your database address in `.env`:
+Put the values `init` printed, and your database address, where your app keeps its settings, usually a `.env` file that your framework reads:
 
 ```sh
+KINGSAUTH_SECRET=<the value init printed>
 DATABASE_URL=postgres://user:password@localhost:5432/myapp
 ```
 
-Or pass it to `init` with `--db-url`, and `init` writes it for you.
+Keep `.env` out of git. The `kingsauth` commands below never read it. They read the environment of your shell, so pass the address with a flag, or let Node load the file:
+
+```sh
+node --env-file=.env node_modules/kingsauth/lib/cli/main.js migrate
+```
+
+Both `migrate` and `doctor` accept `--db-url`.
 
 ## 3. Create the tables
 

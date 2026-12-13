@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from "./passwords.ts";
 import { publicKeyES256, signES256, verifySignature } from "./signatures.ts";
 
 import type { Row, StoreAdapter } from "./store.ts";
-import { runStartup, validateWalletSettings } from "./startup.ts";
+import { formatFailures, isQuiet, runStartup, StartupError, validateWalletSettings } from "./startup.ts";
 import type { EmailMessage, Mailer } from "./plugins/mail.ts";
 
 export type { Row, StoreAdapter } from "./store.ts";
@@ -161,7 +161,7 @@ export interface KingsAuthConfig {
 }
 
 export interface WalletChainConfig {
-  rpcUrl: string;
+  rpcUrl?: string;
   /** ERC-20 tokens wallets may send, by symbol. dailyLimit is required, in token units. */
   tokens?: Record<string, { address: string; decimals: number; dailyLimit: string; perTransactionLimit?: string }>;
   /** Contracts wallets may call, by name, and the functions that may be called ("mint(address,uint256)"). */
@@ -465,7 +465,10 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   // one, a short one, one equal to the secret, a missing chain or an
   // unsupported chain stops start-up here.
   const walletKey = config.wallets?.walletKey;
-  if (config.wallets) validateWalletSettings(config.wallets, config.secret);
+  // While `next build` collects pages it loads your auth file without your
+  // runtime settings, so nothing is checked until the server runs.
+  const building = process.env.NEXT_PHASE === "phase-production-build";
+  if (config.wallets && !building) validateWalletSettings(config.wallets, config.secret);
   const previous = config.wallets ? config.wallets.walletKeyPrevious ?? process.env.KINGSAUTH_WALLET_KEY_PREVIOUS : undefined;
   const walletKeysPrevious = (Array.isArray(previous) ? previous : (previous ?? "").split(","))
     .map((k) => k.trim()).filter(Boolean);
@@ -594,6 +597,14 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return made;
   }));
 
+  // One line when ready; when not, the reason and the fix, each printed once.
+  const said = new Set<string>();
+  const say = (level: "info" | "error", text: string) => {
+    if (said.has(text)) return;
+    said.add(text);
+    if (config.logger) config.logger(level, text, {});
+    else if (!isQuiet() && process.env.NODE_ENV !== "test") (level === "error" ? console.error : console.log)(text);
+  };
   // Start-up checks run once, as soon as the app is made, and again from the
   // next request if they failed (a provider can be down for a moment).
   let started: Promise<void> | undefined;
@@ -605,11 +616,17 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
         walletsConfig: config.wallets, walletKey, secret: config.secret, fetch: config.fetch,
         database: db, log,
       });
-      started.catch(() => { setTimeout(() => { started = undefined; }, 5000).unref?.(); });
+      started.then(
+        () => say("info", "\u2713 kingsauth ready"),
+        (err) => {
+          say("error", err instanceof StartupError ? err.message : formatFailures([{ message: String((err as Error).message), fix: "Run `npx kingsauth doctor` for details." }]));
+          setTimeout(() => { started = undefined; }, 5000).unref?.();
+        },
+      );
     }
     return started;
   };
-  start().catch((err) => log("error", String((err as Error).message), {}));
+  if (!building) start();
 
   function isWalletRoute(url: string): boolean {
     const path = new URL(url).pathname.replace(/\/$/, "");

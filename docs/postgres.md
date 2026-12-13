@@ -16,7 +16,7 @@ A Postgres database you can reach, and its address. It looks like `postgres://us
 
 ## Steps
 
-1. Put the address in `.env`.
+1. Put the address in your environment, usually a `.env` file that your framework reads. The `kingsauth` commands do not read that file: pass `--db-url`, or run them with `node --env-file=.env` ([No env files](cli.md#no-env-files)).
 
    ```sh
    DATABASE_URL=postgres://user:password@localhost:5432/myapp

@@ -16,7 +16,7 @@
 // people get the package from the registry and bring their own Postgres.
 // Without --db-url it starts one with scripts/test-db.sh.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,8 +29,8 @@ const { values: opts } = parseArgs({
 });
 const pkgDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const log = (line: string) => { if (!opts.json) process.stdout.write(line + "\n"); };
-const sh = (cmd: string, args: string[], cwd: string) =>
-  execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, npm_config_fund: "false", npm_config_audit: "false", npm_config_update_notifier: "false" } });
+const sh = (cmd: string, args: string[], cwd: string, env: Record<string, string> = {}) =>
+  execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, npm_config_fund: "false", npm_config_audit: "false", npm_config_update_notifier: "false", ...env } });
 
 // ----- Untimed preparation -----
 log("Preparing (not timed): packing kingsauth and creating a throwaway database...");
@@ -68,8 +68,13 @@ try {
   await step("npm install kingsauth", () => sh("npm", ["install", join(work, tarball)], app));
   const initOut = await step("npx kingsauth init --yes --framework node", () =>
     sh("npx", ["kingsauth", "init", "--yes", "--framework", "node", "--db-url", dbURL.toString()], app));
-  await step("npx kingsauth migrate", () => sh("npx", ["kingsauth", "migrate"], app));
-  await step("npx kingsauth doctor", () => sh("npx", ["kingsauth", "doctor"], app));
+  // init writes no env file: it prints the values, and the person puts them where the app reads them.
+  const secret = /KINGSAUTH_SECRET=(\S+)/.exec(initOut)?.[1];
+  if (!secret) throw new Error("init did not print KINGSAUTH_SECRET:\n" + initOut);
+  await step("put the printed values in .env", () => writeFileSync(join(app, ".env"), `KINGSAUTH_SECRET=${secret}\nDATABASE_URL=${dbURL}\n`));
+  const env = { KINGSAUTH_SECRET: secret, DATABASE_URL: dbURL.toString(), KINGSAUTH_URL: "http://localhost:3000" };
+  await step("npx kingsauth migrate", () => sh("npx", ["kingsauth", "migrate"], app, env));
+  await step("npx kingsauth doctor", () => sh("npx", ["kingsauth", "doctor"], app, env));
 
   const port = 3900 + Math.floor(Math.random() * 90);
   const origin = `http://localhost:${port}`;

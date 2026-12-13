@@ -75,6 +75,7 @@ jobs:
       - name: Core package tests
         env:
           KINGSAUTH_REQUIRE_ANVIL: "1"
+          KINGSAUTH_FRAMEWORK_TESTS: "1"
         run: npm test -w kingsauth
       - name: Add-on tests
         run: npm test -w @kingsauth/enterprise

@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,6 @@ import pg from "pg";
 import { main } from "../src/cli/main.ts";
 import { detectFramework } from "../src/cli/init.ts";
 import { generateSchema } from "../src/cli/generate.ts";
-import { parseEnv } from "../src/cli/util.ts";
 import { listMigrations } from "../src/migrate.ts";
 import { schema } from "../src/schema.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
@@ -20,6 +19,19 @@ async function run(cwd: string, ...args: string[]) {
   const lines: string[] = [];
   const code = await main([...args, "--cwd", cwd], { out: (l = "") => lines.push(l), err: (l = "") => lines.push(l) });
   return { code, text: lines.join("\n") };
+}
+
+/** Runs a command with exactly this environment (and PATH), then puts the real one back. */
+async function runEnv(env: Record<string, string>, cwd: string, ...args: string[]) {
+  const saved = { ...process.env };
+  for (const k of Object.keys(process.env)) delete process.env[k];
+  Object.assign(process.env, { PATH: saved.PATH ?? "", HOME: saved.HOME ?? "" }, env);
+  try {
+    return await run(cwd, ...args);
+  } finally {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
 }
 
 function app(files: Record<string, string>): string {
@@ -45,14 +57,11 @@ describe("secret", () => {
     assert.notEqual(a.text, b.text);
   });
 
-  test("--write adds it once and never replaces it", async () => {
-    const dir = app({ ".env": "OTHER=1" });
-    await run(dir, "secret", "--write");
-    const first = parseEnv(read(dir, ".env")).KINGSAUTH_SECRET;
-    assert.equal(first.length, 43);
-    assert.match((await run(dir, "secret", "--write")).text, /already set/);
-    assert.equal(parseEnv(read(dir, ".env")).KINGSAUTH_SECRET, first);
-    assert.equal(parseEnv(read(dir, ".env")).OTHER, "1");
+  test("writes nothing: the value is only printed", async () => {
+    const dir = app({});
+    await run(dir, "secret");
+    assert.deepEqual(readdirSync(dir), []);
+    assert.equal((await run(dir, "secret", "--write")).code, 2, "the old --write flag is gone");
   });
 });
 
@@ -86,49 +95,38 @@ describe("init", () => {
     assert.equal(detectFramework({ dependencies: { koa: "2" } }), "other");
   });
 
-  test("Next.js: auth file, route handler, env, gitignore", async () => {
+  test("Next.js: auth file, route handler, start-up file, values printed, no env file", async () => {
     const dir = app({ "package.json": pkg({ next: "15.0.0", typescript: "5" }), "tsconfig.json": "{}", "src/app/page.tsx": "" });
     const r = await run(dir, "init", "--yes", "--db-url", "postgres://u:p@localhost/db");
     assert.equal(r.code, 0, r.text);
-    assert.match(r.text, /Framework: next \(from package\.json\)/);
     assert.match(read(dir, "src/lib/auth.ts"), /process\.env\.KINGSAUTH_SECRET!/);
     const route = read(dir, "src/app/api/auth/[...all]/route.ts");
     assert.match(route, /from "\.\.\/\.\.\/\.\.\/\.\.\/lib\/auth"/);
     assert.match(route, /export const POST = \(request: Request\) => auth\.handler\(request\)/);
-    const env = parseEnv(read(dir, ".env"));
-    assert.equal(env.KINGSAUTH_SECRET.length, 43);
-    assert.equal(env.KINGSAUTH_URL, "http://localhost:3000");
-    assert.equal(env.DATABASE_URL, "postgres://u:p@localhost/db");
-    assert.match(read(dir, ".gitignore"), /^\.env$/m);
+    assert.match(read(dir, "src/instrumentation.ts"), /await import\("\.\/lib\/auth"\)/);
+    assert.match(r.text, /KINGSAUTH_SECRET=[A-Za-z0-9_-]{43}\n {2}DATABASE_URL=postgres:\/\/u:p@localhost\/db/);
+    assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith(".env") || f === ".gitignore"), [], "no env file, no .gitignore");
 
     // A second run keeps everything as it is.
     writeFileSync(join(dir, "src/lib/auth.ts"), "// mine");
     const again = await run(dir, "init", "--yes");
-    assert.match(again.text, /Kept {4}src\/lib\/auth\.ts/);
+    assert.match(again.text, /! Kept src\/lib\/auth\.ts/);
     assert.equal(read(dir, "src/lib/auth.ts"), "// mine");
-    assert.equal(parseEnv(read(dir, ".env")).KINGSAUTH_SECRET, env.KINGSAUTH_SECRET);
   });
 
-  test("wallets: a wallet key apart from the secret, an RPC variable per chain, a commented block, never overwritten", async () => {
+  test("wallets: the block is written for each chain, with a separate key and no address invented", async () => {
     const dir = app({ "package.json": pkg({ next: "15.0.0", typescript: "5" }), "tsconfig.json": "{}", "src/app/page.tsx": "" });
     const r = await run(dir, "init", "--yes", "--wallet-chains", "base-sepolia,ethereum-sepolia");
     assert.equal(r.code, 0, r.text);
-    const env = parseEnv(read(dir, ".env"));
-    assert.ok(env.KINGSAUTH_WALLET_KEY.length >= 32);
-    assert.notEqual(env.KINGSAUTH_WALLET_KEY, env.KINGSAUTH_SECRET);
-    assert.ok("BASE_SEPOLIA_RPC_URL" in env && "ETHEREUM_SEPOLIA_RPC_URL" in env, "a placeholder per chain");
-    assert.equal(env.BASE_SEPOLIA_RPC_URL, "", "no address is invented");
     const auth = read(dir, "src/lib/auth.ts");
-    assert.match(auth, /\/\/ wallets: \{/);
-    assert.match(auth, /\/\/\s+walletKey: process\.env\.KINGSAUTH_WALLET_KEY,/);
-    assert.match(auth, /\/\/\s+"base-sepolia": \{ rpcUrl: process\.env\.BASE_SEPOLIA_RPC_URL \},/);
+    assert.match(auth, /^ {2}wallets: \{$/m);
+    assert.match(auth, /^ {4}walletKey: process\.env\.KINGSAUTH_WALLET_KEY,$/m);
+    assert.match(auth, /^ {6}"base-sepolia": \{ rpcUrl: process\.env\.BASE_SEPOLIA_RPC_URL \},$/m);
     assert.doesNotMatch(auth, /https?:\/\/[a-z.]*(rpc|node)/i, "no built-in address");
-    assert.match(read(dir, ".gitignore"), /^\.env$/m);
-    assert.match(r.text, /BASE_SEPOLIA_RPC_URL, ETHEREUM_SEPOLIA_RPC_URL/);
-    // Run again: nothing is overwritten.
-    const again = await run(dir, "init", "--yes", "--wallet-chains", "base-sepolia");
-    assert.equal(parseEnv(read(dir, ".env")).KINGSAUTH_WALLET_KEY, env.KINGSAUTH_WALLET_KEY);
-    assert.equal(again.code, 0);
+    const secret = /KINGSAUTH_SECRET=(\S+)/.exec(r.text)![1];
+    const walletKey = /KINGSAUTH_WALLET_KEY=(\S+)/.exec(r.text)![1];
+    assert.ok(walletKey.length >= 32 && walletKey !== secret);
+    assert.match(r.text, /BASE_SEPOLIA_RPC_URL=\n {2}ETHEREUM_SEPOLIA_RPC_URL=/);
     // A main network or a typo is refused with the list.
     const bad = await run(dir, "init", "--yes", "--wallet-chains", "base");
     assert.equal(bad.code, 2);
@@ -138,7 +136,7 @@ describe("init", () => {
     assert.match(typo.text, /not a supported chain/);
   });
 
-  test("KingsChat flags: auth file block, env values, redirect address", async () => {
+  test("KingsChat flags: auth file block, values printed, redirect address", async () => {
     const dir = app({ "package.json": pkg({ next: "15.0.0" }), "src/app/page.js": "" });
     const r = await run(dir, "init", "--yes", "--base-url", "https://app.example.com",
       "--kingschat-client-id", "kc-client", "--kingschat-api-key", "kc-key");
@@ -146,20 +144,14 @@ describe("init", () => {
     const auth = read(dir, "src/lib/auth.js");
     assert.match(auth, /kingschat: \{\n\s+clientId: process\.env\.KINGSCHAT_CLIENT_ID,\n\s+apiKey: process\.env\.KINGSCHAT_API_KEY,/);
     assert.doesNotMatch(auth, /kc-key|kc-client/);
-    const env = parseEnv(read(dir, ".env"));
-    assert.equal(env.KINGSCHAT_CLIENT_ID, "kc-client");
-    assert.equal(env.KINGSCHAT_API_KEY, "kc-key");
+    assert.match(r.text, /KINGSCHAT_CLIENT_ID=kc-client\n {2}KINGSCHAT_API_KEY=kc-key/);
     assert.match(r.text, /https:\/\/app\.example\.com\/api\/auth\/callback\/kingschat/);
-
-    // An existing value is never changed.
-    await run(dir, "init", "--yes", "--kingschat-client-id", "other");
-    assert.equal(parseEnv(read(dir, ".env")).KINGSCHAT_CLIENT_ID, "kc-client");
 
     // Without the flags, nothing about KingsChat is written.
     const plain = app({ "package.json": pkg({ next: "15.0.0" }), "src/app/page.js": "" });
-    await run(plain, "init", "--yes");
+    const p = await run(plain, "init", "--yes");
     assert.doesNotMatch(read(plain, "src/lib/auth.js"), /kingschat/i);
-    assert.equal(parseEnv(read(plain, ".env")).KINGSCHAT_CLIENT_ID, undefined);
+    assert.doesNotMatch(p.text, /KINGSCHAT/);
 
     const bad = await run(app({ "package.json": pkg() }), "init", "--yes", "--kingschat-api-key", "k");
     assert.equal(bad.code, 2);
@@ -236,7 +228,7 @@ describe("init", () => {
     assert.equal(p.type, "module");
     assert.equal(p.scripts.start, "node server.js");
     assert.equal(spawnSync(process.execPath, ["--check", join(dir, "server.js")]).status, 0);
-    assert.match(r.text, /npm install kingsauth pg/);
+    assert.match(r.text, /! Install: npm install kingsauth pg/);
   });
 
   test("an app fresh from npm init -y counts as blank", async () => {
@@ -262,7 +254,7 @@ describe("init", () => {
     const dir = app({ "package.json": pkg({ koa: "2" }) });
     const r = await run(dir, "init", "--yes");
     assert.equal(r.code, 0);
-    assert.match(r.text, /Add these two lines/);
+    assert.match(r.text, /Mount KingsAuth at \/api\/auth\/\*/);
     assert.match(r.text, /auth\.handler\(request\)/);
   });
 
@@ -277,21 +269,22 @@ describe("init", () => {
 describe("migrate", { skip: skipWithoutPostgres }, () => {
   test("applies once, then reports up to date", async () => {
     const db = await freshDatabase(false);
-    const dir = app({ ".env": `DATABASE_URL=${db.url}` });
+    const dir = app({});
+    const env = { DATABASE_URL: db.url };
     try {
-      assert.match((await run(dir, "migrate", "--dry-run")).text, /Would apply 0001_init/);
-      const first = await run(dir, "migrate");
+      assert.match((await runEnv(env, dir, "migrate", "--dry-run")).text, /Would apply 0001_init/);
+      const first = await runEnv(env, dir, "migrate");
       assert.equal(first.code, 0, first.text);
       assert.match(first.text, /Applied 0001_init/);
-      assert.match((await run(dir, "migrate")).text, /Already up to date/);
+      assert.match((await runEnv(env, dir, "migrate")).text, /Already up to date/);
     } finally {
       await db.drop();
     }
   });
 
   test("needs a database URL", async () => {
-    const r = await run(app({}), "migrate");
-    assert.equal(r.code, 2);
+    const r = await runEnv({}, app({ ".env": "DATABASE_URL=postgres://ignored@localhost/none" }), "migrate");
+    assert.equal(r.code, 2, "an .env file is not read");
     assert.match(r.text, /--db-url/);
   });
 
@@ -314,37 +307,43 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
   test("passes on a good setup and fails on each problem", async () => {
     const db = await freshDatabase();
     try {
-      const good = { ".env": `KINGSAUTH_SECRET=${secret}\nKINGSAUTH_URL=http://localhost:3000\nDATABASE_URL=${db.url}\n`, "auth.mjs": authFile(["http://localhost:3000"]) };
-      const ok = await run(app(good), "doctor");
+      const env = { KINGSAUTH_SECRET: secret, KINGSAUTH_URL: "http://localhost:3000", DATABASE_URL: db.url };
+      const files = { "auth.mjs": authFile(["http://localhost:3000"]) };
+      const ok = await runEnv(env, app(files), "doctor");
       assert.equal(ok.code, 0, ok.text);
       assert.match(ok.text, /PASS  trustedOrigins/);
+      assert.doesNotMatch(ok.text, /kingsauth ready/, "the start-up line is not printed while doctor loads the file");
 
-      const json = JSON.parse((await run(app(good), "doctor", "--json")).text);
+      const json = JSON.parse((await runEnv(env, app(files), "doctor", "--json")).text);
       assert.equal(json.ok, true);
       assert.deepEqual(json.checks.map((c: any) => c.name), ["secret", "database", "migrations", "config", "trustedOrigins", "client bundles"]);
 
-      const fails: [string, Record<string, string>, RegExp][] = [
-        ["short secret", { ".env": good[".env"].replace(secret, "short") }, /FAIL  secret/],
-        ["no database", { ".env": good[".env"].replace(db.url, "postgres://nobody@127.0.0.1:1/none") }, /FAIL  database/],
-        ["wildcard origin", { "auth.mjs": authFile(["https://*.example.com"]) }, /FAIL  trustedOrigins/],
-        ["secret in a client bundle", { ".next/static/chunks/main.js": `var s="${secret}";` }, /FAIL  client bundles: .*main\.js/],
-        ["public env name", { ".env.local": `NEXT_PUBLIC_KINGSAUTH_SECRET=${secret}` }, /FAIL  client bundles: .*NEXT_PUBLIC_KINGSAUTH_SECRET/],
-        ["OAuth client secret in a client bundle", { "dist/assets/index.js": `const c="${oauthSecret}";` }, /FAIL  client bundles: the OAuth client secret for "acme" can reach browsers: dist[\/\\]assets[\/\\]index\.js/],
-        ["public OAuth client secret env name", { ".env.local": "VITE_GOOGLE_CLIENT_SECRET=gcs-0123456789" }, /FAIL  client bundles: VITE_GOOGLE_CLIENT_SECRET/],
-        ["wallet key in a client bundle", { ".env": good[".env"] + "KINGSAUTH_WALLET_KEY=wk-0123456789abcdef0123456789abcdef\n", "dist/assets/app.js": "k='wk-0123456789abcdef0123456789abcdef'" }, /FAIL  client bundles: KINGSAUTH_WALLET_KEY can reach browsers[\s\S]*server-only env var/],
-        ["public wallet key env name", { ".env.local": "NEXT_PUBLIC_KINGSAUTH_WALLET_KEY=wk-0123456789abcdef0123456789abcdef" }, /FAIL  client bundles: NEXT_PUBLIC_KINGSAUTH_WALLET_KEY|FAIL  client bundles: KINGSAUTH_WALLET_KEY/],
-        ["env client secret in a client bundle", { ".env": good[".env"] + "GITHUB_CLIENT_SECRET=ghs-0123456789abc\n", "build/static/js/main.js": "x='ghs-0123456789abc'" }, /FAIL  client bundles: GITHUB_CLIENT_SECRET can reach browsers/],
+      const fails: [string, Record<string, string>, Record<string, string>, RegExp][] = [
+        ["short secret", { KINGSAUTH_SECRET: "short" }, {}, /FAIL  secret/],
+        ["no database", { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" }, {}, /FAIL  database/],
+        ["wildcard origin", {}, { "auth.mjs": authFile(["https://*.example.com"]) }, /FAIL  trustedOrigins/],
+        ["secret in a client bundle", {}, { ".next/static/chunks/main.js": `var s="${secret}";` }, /FAIL  client bundles: .*main\.js/],
+        ["public env name", { NEXT_PUBLIC_KINGSAUTH_SECRET: secret }, {}, /FAIL  client bundles: .*NEXT_PUBLIC_KINGSAUTH_SECRET/],
+        ["OAuth client secret in a client bundle", {}, { "dist/assets/index.js": `const c="${oauthSecret}";` }, /FAIL  client bundles: the OAuth client secret for "acme" can reach browsers: dist[\/\\]assets[\/\\]index\.js/],
+        ["public OAuth client secret env name", { VITE_GOOGLE_CLIENT_SECRET: "gcs-0123456789" }, {}, /FAIL  client bundles: VITE_GOOGLE_CLIENT_SECRET/],
+        ["wallet key in a client bundle", { KINGSAUTH_WALLET_KEY: "wk-0123456789abcdef0123456789abcdef" }, { "dist/assets/app.js": "k='wk-0123456789abcdef0123456789abcdef'" }, /FAIL  client bundles: KINGSAUTH_WALLET_KEY can reach browsers[\s\S]*server-only env var/],
+        ["public wallet key env name", { NEXT_PUBLIC_KINGSAUTH_WALLET_KEY: "wk-0123456789abcdef0123456789abcdef" }, {}, /FAIL  client bundles: NEXT_PUBLIC_KINGSAUTH_WALLET_KEY|FAIL  client bundles: KINGSAUTH_WALLET_KEY/],
+        ["env client secret in a client bundle", { GITHUB_CLIENT_SECRET: "ghs-0123456789abc" }, { "build/static/js/main.js": "x='ghs-0123456789abc'" }, /FAIL  client bundles: GITHUB_CLIENT_SECRET can reach browsers/],
       ];
-      for (const [name, change, pattern] of fails) {
-        const r = await run(app({ ...good, ...change }), "doctor");
+      for (const [name, e, f, pattern] of fails) {
+        const r = await runEnv({ ...env, ...e }, app({ ...files, ...f }), "doctor");
         assert.equal(r.code, 1, `${name}: ${r.text}`);
         assert.match(r.text, pattern, name);
       }
 
+      // An .env file is not read: the values must be in the environment.
+      const dotenv = await runEnv({}, app({ ...files, ".env": `KINGSAUTH_SECRET=${secret}\n` }), "doctor");
+      assert.match(dotenv.text, /FAIL  secret/);
+
       // A warning passes unless --strict.
-      const warn = { ...good, "auth.mjs": authFile(["http://localhost:4000"]) };
-      assert.equal((await run(app(warn), "doctor")).code, 0);
-      assert.equal((await run(app(warn), "doctor", "--strict")).code, 1);
+      const warn = { "auth.mjs": authFile(["http://localhost:4000"]) };
+      assert.equal((await runEnv(env, app(warn), "doctor")).code, 0);
+      assert.equal((await runEnv(env, app(warn), "doctor", "--strict")).code, 1);
     } finally {
       await db.drop();
     }
@@ -358,25 +357,25 @@ export const auth = kingsAuth({ baseURL: process.env.KINGSAUTH_URL, secret: proc
 export const auth = kingsAuth({ baseURL: ${JSON.stringify(base)}, secret: process.env.KINGSAUTH_SECRET,
   trustedOrigins: [${JSON.stringify(base)}], database: memoryAdapter(),
   kingschat: { clientId: ${JSON.stringify(clientId)}${apiKey ? `, apiKey: ${JSON.stringify(apiKey)}` : ""} } });\n`;
-      const env = `KINGSAUTH_SECRET=${secret}\nDATABASE_URL=${db.url}\n`;
-      const good = await run(app({ ".env": env, "auth.mjs": file("https://app.example.com", "kc-1") }), "doctor");
+      const env = { KINGSAUTH_SECRET: secret, DATABASE_URL: db.url };
+      const good = await runEnv(env, app({ "auth.mjs": file("https://app.example.com", "kc-1") }), "doctor");
       assert.equal(good.code, 0, good.text);
       assert.match(good.text, /PASS  kingschat: Client ID is set/);
       assert.match(good.text, /PASS  kingschat callback: Register https:\/\/app\.example\.com\/api\/auth\/callback\/kingschat/);
-      assert.equal((await run(app({ ".env": env, "auth.mjs": file("http://localhost:3000", "kc-1") }), "doctor")).code, 0);
+      assert.equal((await runEnv(env, app({ "auth.mjs": file("http://localhost:3000", "kc-1") }), "doctor")).code, 0);
 
-      const http = await run(app({ ".env": env, "auth.mjs": file("http://app.example.com", "kc-1") }), "doctor");
+      const http = await runEnv(env, app({ "auth.mjs": file("http://app.example.com", "kc-1") }), "doctor");
       assert.equal(http.code, 1);
       assert.match(http.text, /FAIL  kingschat callback: .*not https/);
 
       // An API key in a client bundle is caught.
-      const leak = await run(app({ ".env": env, "auth.mjs": file("https://app.example.com", "kc-1", "kc-api-key-0123456789"),
+      const leak = await runEnv(env, app({ "auth.mjs": file("https://app.example.com", "kc-1", "kc-api-key-0123456789"),
         "dist/assets/app.js": "k='kc-api-key-0123456789'" }), "doctor");
       assert.equal(leak.code, 1);
       assert.match(leak.text, /FAIL  client bundles: the KingsChat API key can reach browsers/);
 
       // Nothing about KingsChat is reported when it is off.
-      const off = await run(app({ ".env": env, "auth.mjs": authFile(["http://localhost:3000"]) }), "doctor");
+      const off = await runEnv(env, app({ "auth.mjs": authFile(["http://localhost:3000"]) }), "doctor");
       assert.doesNotMatch(off.text, /kingschat/i);
     } finally {
       await db.drop();
@@ -386,7 +385,7 @@ export const auth = kingsAuth({ baseURL: ${JSON.stringify(base)}, secret: proces
   test("reports unapplied migrations", async () => {
     const db = await freshDatabase(false);
     try {
-      const r = await run(app({ ".env": `KINGSAUTH_SECRET=${secret}\nDATABASE_URL=${db.url}\nKINGSAUTH_URL=http://localhost:3000\n` }), "doctor");
+      const r = await runEnv({ KINGSAUTH_SECRET: secret, DATABASE_URL: db.url, KINGSAUTH_URL: "http://localhost:3000" }, app({}), "doctor");
       assert.equal(r.code, 1);
       assert.match(r.text, new RegExp(`FAIL  migrations: ${listMigrations().length} migration\\(s\\) not applied`));
       assert.match(r.text, /WARN  config: No auth file found/);

@@ -21,7 +21,7 @@ A NestJS app with KingsAuth mounted at `/api/auth`, and a server route that know
 
    ```sh
    npm install kingsauth pg
-   npx kingsauth secret --write
+   npx kingsauth secret
    npx kingsauth migrate
    ```
 
