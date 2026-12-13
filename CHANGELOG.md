@@ -30,7 +30,7 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 - The core package no longer carries `engine-enterprise.wasm`. It stays under 15 MB installed; its size and the add-on's are reported by `node scripts/size-check.mjs`.
 - Mail to a person with no email address is skipped instead of failing.
 - People with no email address now work everywhere: the OpenID Connect provider leaves out the email claims, SCIM leaves out `emails`, passkey and two-step labels fall back to the name, and the retention warning is skipped.
-- CI installs Foundry, so the smart account tests run instead of skipping.
+- CI installs Foundry, so the smart account tests run instead of skipping. The test chain pins its hardfork on non-Base chain ids, because current Anvil picks one too old for the Safe contracts on Ethereum Sepolia's id.
 
 ### Removed
 

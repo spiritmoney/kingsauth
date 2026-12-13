@@ -38,7 +38,7 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
 ## Commands
 
 ```sh
-cd engine && go vet ./... && go test -race ./...   # smart-account tests need anvil (Foundry) in PATH, else they skip
+cd engine && go vet ./... && go test -race -timeout 30m ./...   # smart-account tests need anvil (Foundry) in PATH, else they skip; CI installs it and fails if they skipped. KINGSAUTH_ANVIL_ARGS passes extra flags to anvil
 cd engine && go test -race -tags enterprise ./engine   # the same suite plus SAML, SCIM, OIDC provider, log drains, Sentinel
 engine/wallet/scripts/fork-test.sh <Base Sepolia RPC>   # the same tests on a fork of real chain state
 cd engine/third_party/tss-lib && go test -short ./dklstss   # the trimmed library's own tests (slow)

@@ -17,7 +17,7 @@ KingsAuth is a framework-agnostic authentication and authorization framework, bu
 ### This round
 
 - **People with no email.** Signing in with KingsChat can leave a person with no email address. Every place that reads an email now copes: the OpenID Connect provider leaves the email claim out, SCIM leaves out `emails` and uses the person's id as the user name, passkey and two-step labels fall back to the name, the privacy export and deletion work, the admin list works, and the retention warning is skipped (the account still ages out). An admin-assisted reset is refused with `user_has_no_email`, because the person could not be told or cancel it. Each of these has a test.
-- **Smart account tests in CI.** The CI engine job installs Foundry, so the Anvil-based smart account tests run instead of skipping. The job fails if they were skipped.
+- **Smart account tests in CI.** The CI engine job installs Foundry, so the Anvil-based smart account tests run instead of skipping. The job fails if they were skipped. Running them found and fixed a test-setup problem (see the limits at the end).
 - **Developer dashboard.** Sign up and sign in (email and password, passkeys, KingsChat when configured), projects (create, rename, delete with the name typed to confirm), API keys (shown once, revoke, up to 20 extra keys), usage this month against the 1,000 free transactions, the plan (Free or Pro, with entitlement status), a "Payments not live" upgrade page, a kill switch per project, and a team per project built on KingsAuth organizations with four roles (owner, admin, developer, viewer). The screens use no inline scripts or styles, load only their own files and fonts, and work with a keyboard and a screen reader.
 - **Wallet service additions** the dashboard needed: a trusted-dashboard door (`DASHBOARD_TOKEN`), rename, delete, several keys per project, an owner kill switch that an operator switch overrides, and entitlement status.
 - **Docs website.** Built from `docs/*.md`, which stay the single source. Search, copy buttons on every code block, a Markdown copy of every page, `llms.txt` and `llms-full.txt`, plain static files with relative links so any host works. The link check also found one broken link in the docs, which is fixed.
@@ -104,6 +104,6 @@ Send `docs/phase-4/audit-scope.md`, together with the Phase 2 and Phase 3 scopes
 ## Honest limits
 
 - The dashboard and the docs website are tested in a real browser here, but only in Chromium.
-- The Foundry step in CI and the browser installs in CI were written to match this repository but are only proven once CI has run on the pull request.
+- With Foundry in CI the smart account tests ran for the first time on a current Anvil, and found a real problem in the test setup: on Ethereum Sepolia's chain id, current Anvil picks a hardfork too old for the Safe contracts, so account creation failed. The test chain now pins its hardfork (not on Base chain ids, where Anvil will not start with one) and a failed operation logs its reason. The contracts themselves were not at fault.
 - The smart account tests skip on a machine without Anvil. CI installs it.
 - Everything about wallets is testnet only until the audit.
