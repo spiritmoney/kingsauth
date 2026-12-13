@@ -34,6 +34,7 @@ Facts an agent needs:
 - [Error codes](errors.md): every error code, its status, and what to do
 - [Organizations and permissions](permissions.md): organizations with nested units, roles from the auth file, auth.can, policy functions and API keys, walked through
 - [Wallets](wallets.md): testnet wallets with split keys, kingsauth/client, limits, backups and recovery, tokens, smart accounts
+- [Sign in with KingsChat](kingschat.md): client ID, redirect address, tokens, profile
 - [Command line](cli.md): init, migrate, generate, doctor, secret and all their flags
 
 ## Optional
@@ -46,3 +47,4 @@ Log drains (logDrains: enabled, url, secret, batchSize): the audit log is POSTed
 Sign in with KingsAuth for your own apps (oidcProvider: enabled, loginPage, consentPage, clients[{id, secret, redirectUris, firstParty}]): OpenID Connect with PKCE, ES256 ID tokens, name and email only; see config.md and routes.md#sign-in-with-kingsauth-openid-connect.
 SCIM 2.0 (scim.enabled, defaultRole, allowedDomains; needs organizations): bearer tokens per organization from POST /org/scim/token/create; /scim/v2/Users and /Groups map to members and units; see routes.md#scim-provisioning.
 SAML 2.0 sign-in (saml.providers: id, entityId, ssoUrl, certificates, domains, organization, role): GET /sign-in/saml/{id}, POST /saml/{id}/acs, GET /saml/{id}/metadata. Only signed assertions are accepted. See config.md#saml.
+KingsChat sign-in (`kingschat: { clientId, apiKey? }`): send the browser to GET /api/auth/sign-in/kingschat?callbackURL=; KingsChat posts back to /api/auth/callback/kingschat (register that address in the portal). Mobile: POST /api/auth/kingschat/code {code}. Server: `await auth.kingschat.getAccessToken(userId)`. `npx kingsauth init --kingschat-client-id ID [--kingschat-api-key KEY]`. See kingschat.md.

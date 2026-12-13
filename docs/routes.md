@@ -766,6 +766,28 @@ The provider sends the browser back here. Register `{baseURL}{basePath}/callback
 - A problem after the person reached the provider: redirects to `errorCallbackURL?error=<code>`, where the code is one of `access_denied` (or another code from the provider), `oauth_token_failed`, `oauth_profile_failed`, `email_missing`, `account_exists`.
 - The sign-in did not start in this browser, has expired (10 minutes), or was already used: `400 state_mismatch`.
 
+## KingsChat sign-in
+
+Needs `kingschat` in your auth file (see [config.md](config.md#kingschat-sign-in) and [kingschat.md](kingschat.md)). The three routes below are fixed; KingsChat is not an `oauthProviders` entry.
+
+### GET /sign-in/kingschat?callbackURL=...&errorCallbackURL=...&forceLogin=true
+
+Send the browser here (a link or `window.location`, not `fetch`). KingsAuth sets a state cookie (`SameSite=None; Secure; HttpOnly`, limited to the callback path) and redirects to the KingsChat login page. `callbackURL` defaults to `/`, `errorCallbackURL` to `callbackURL`. Add `forceLogin=true` to make KingsChat ask for the password again. The state value lasts 10 minutes and works once.
+
+### POST /callback/kingschat
+
+KingsChat sends the browser back here as a form post (`application/x-www-form-urlencoded`) with `code` and `origin`. Register `{baseURL}{basePath}/callback/kingschat` in the KingsChat developer portal. This route skips the `Origin` header check, since the post comes from KingsChat's site; the state cookie and the single-use `origin` value take its place.
+
+- Success: sets the session cookie and redirects to `callbackURL`.
+- A problem after the state was accepted: redirects to `errorCallbackURL?error=<code>`, with one of the `kingschat_*` codes, `account_exists` or `user_banned`.
+- The sign-in did not start in this browser, has expired, or was already used: `400 state_mismatch`.
+- No code or no state: `400 kingschat_bad_callback`.
+- The portal's "Test Redirect URL" button posts `origin=kingschat-redirect-url-test` with no cookies. KingsAuth answers `400 kingschat_redirect_test` with a plain message. That means the address is registered and reachable; no one is signed in.
+
+### POST /kingschat/code
+
+For mobile apps that already hold a KingsChat code. Body `{"code"}` as JSON. Success: `200 {"user"}` with the session cookie (or `{"twoFactorRequired": true, ...}` when two-step verification applies). Failures answer JSON errors: `401 kingschat_code_rejected`, `401 kingschat_token_invalid`, `409 account_exists`, `502 kingschat_unavailable`, and the others in [errors.md](errors.md).
+
 ## SAML 2.0 sign-in
 
 Needs `saml.providers`. For companies whose people sign in at their own identity provider. `{id}` is the provider's `id`. KingsAuth is the service provider: it asks, and believes only an answer whose assertion is signed by a certificate you wrote in the auth file.

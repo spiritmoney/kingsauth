@@ -84,10 +84,10 @@ func (h *fakeHost) Policies() hostapi.Policies {
 	return h.policy
 }
 func (h *fakeHost) Now() time.Time { return h.now }
-func (h *fakeHost) Log(level, msg string, _ map[string]any) {
+func (h *fakeHost) Log(level, msg string, fields map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.logs = append(h.logs, level+": "+msg)
+	h.logs = append(h.logs, level+": "+msg+" "+fmt.Sprint(fields))
 }
 func (h *fakeHost) RandomBytes(n int) ([]byte, error) {
 	b := make([]byte, n)

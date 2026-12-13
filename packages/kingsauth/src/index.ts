@@ -47,6 +47,13 @@ export interface KingsAuthConfig {
    */
   oauthProviders?: OAuthProviderConfig[];
   /**
+   * Sign in with KingsChat. clientId comes from the KingsChat developer
+   * portal. apiKey is optional (server only) and unlocks the person's name,
+   * picture and verified email. Register {baseURL}{basePath}/callback/kingschat
+   * in the portal. See docs/kingschat.md.
+   */
+  kingschat?: { clientId: string; apiKey?: string; accountsURL?: string; loginPath?: string; connectURL?: string };
+  /**
    * Sign-in through a company's SAML 2.0 identity provider. Only assertions
    * signed by a certificate listed here are accepted.
    */
@@ -297,7 +304,16 @@ export interface MaintainReport {
 export interface KingsAuth {
   handler(request: Request): Promise<Response>;
   /** The configuration, without the secret or the database. Read by `npx kingsauth doctor`. */
-  options: { baseURL: string; trustedOrigins: string[]; basePath: string };
+  options: { baseURL: string; trustedOrigins: string[]; basePath: string; kingschat?: { clientId: string; hasApiKey: boolean } };
+  /** KingsChat, when `kingschat` is set. */
+  kingschat: {
+    /**
+     * The person's KingsChat access token, refreshed when it is about to
+     * expire. Server-side only. Throws an error with `code`
+     * "kingschat_reauth_required" when the person must sign in again.
+     */
+    getAccessToken(userId: string): Promise<string>;
+  };
   /** Resolves the signed-in user from request headers, for server code. */
   getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
   /** Runs work that is due now (see `maintenance`). Safe to call from several servers. */
@@ -418,6 +434,11 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     );
   }
   const db = config.database;
+  if (config.kingschat && !String(config.kingschat.clientId ?? "").trim()) {
+    throw new Error(
+      "kingsauth: kingschat.clientId is empty. Set KINGSCHAT_CLIENT_ID (from the KingsChat developer portal), or remove `kingschat`.",
+    );
+  }
   const walletKey = config.wallets ? (config.wallets.walletKey ?? process.env.KINGSAUTH_WALLET_KEY) : undefined;
   if (config.wallets) {
     if (!walletKey) {
@@ -507,6 +528,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       },
       rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
       oauthProviders: config.oauthProviders ?? [],
+      kingschat: config.kingschat ? { ...config.kingschat, enabled: true } : {},
       saml: config.saml ?? {},
       scim: config.scim ?? {},
       oidcProvider: config.oidcProvider ?? {},
@@ -631,7 +653,16 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     baseURL: config.baseURL,
     trustedOrigins: [...(config.trustedOrigins ?? [])],
     basePath: config.basePath ?? "/api/auth",
+    ...(config.kingschat ? { kingschat: { clientId: config.kingschat.clientId, hasApiKey: !!config.kingschat.apiKey } } : {}),
   });
+
+  async function kingschatAccessToken(userId: string): Promise<string> {
+    if (!config.kingschat) throw new Error("kingsauth: KingsChat is not turned on in this auth file.");
+    const e = await ready();
+    const r = JSON.parse(await e.kingschatAccessToken(String(userId ?? ""))) as { token?: string; error?: { code: string; message: string } };
+    if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
+    return r.token as string;
+  }
 
   async function rotateWalletKey(): Promise<RotateReport> {
     if (!config.wallets) throw new Error("kingsauth: wallets are not turned on in this auth file.");
@@ -653,15 +684,19 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return info ? { ...info, expiresAt: info.expiresAt ?? null } : null;
   }
 
-  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options };
+  const auth: KingsAuth = { handler, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options,
+    kingschat: { getAccessToken: kingschatAccessToken } };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and
   // from JSON; nothing is sent anywhere.
   Object.defineProperty(auth, doctorSecrets, {
     enumerable: false,
-    value: () => (config.oauthProviders ?? [])
-      .filter((p) => p.clientSecret)
-      .map((p) => ({ name: `the OAuth client secret for "${p.id}"`, value: p.clientSecret as string })),
+    value: () => [
+      ...(config.oauthProviders ?? [])
+        .filter((p) => p.clientSecret)
+        .map((p) => ({ name: `the OAuth client secret for "${p.id}"`, value: p.clientSecret as string })),
+      ...(config.kingschat?.apiKey ? [{ name: "the KingsChat API key", value: config.kingschat.apiKey }] : []),
+    ],
   });
   return auth;
 }

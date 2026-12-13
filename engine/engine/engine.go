@@ -61,6 +61,8 @@ type Config struct {
 	OIDCProvider  OIDCProviderConfig  `json:"oidcProvider"`
 	LogDrains     LogDrainConfig      `json:"logDrains"`
 	Sentinel      SentinelConfig      `json:"sentinel"`
+	// KingsChat turns on sign-in with KingsChat.
+	KingsChat KingsChatConfig `json:"kingschat"`
 }
 
 type EmailVerificationConfig struct {
@@ -113,6 +115,7 @@ type Engine struct {
 	// whoever creates an organization.
 	roles       map[string][]string
 	creatorRole string
+	kc          *kingsChatState
 }
 
 const (
@@ -200,6 +203,9 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if err := e.checkEnterpriseConfig(); err != nil {
 		return nil, err
 	}
+	if err := e.checkKingsChatConfig(); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -229,6 +235,10 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	samlACS := method == "POST" && strings.HasPrefix(route, "/saml/") && strings.HasSuffix(route, "/acs")
 	// SCIM calls come from the identity provider's servers with a bearer
 	// token, never with a browser's cookies, so there is no origin to check.
+	// KingsChat posts its callback from its own site (the state cookie and the
+	// stored state take the place of the origin check), and native apps call
+	// the code route with no Origin at all (it checks one if present).
+	samlACS = samlACS || (e.cfg.KingsChat.Enabled && method == "POST" && (route == "/callback/kingschat" || route == "/kingschat/code"))
 	samlACS = samlACS || strings.HasPrefix(route, "/scim/v2/") || route == "/scim/v2" || route == "/oidc/token" || route == "/oidc/userinfo"
 	if method != "GET" && method != "HEAD" && method != "OPTIONS" && !samlACS {
 		if !e.originAllowed(header(req, "origin")) {
@@ -285,6 +295,9 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 		}
 	}
 	if r, ok := e.enterpriseRoute(ctx, req, method, route, u.Query()); ok {
+		return r
+	}
+	if r, ok := e.kingsChatRoute(ctx, req, method, route, u.Query()); ok {
 		return r
 	}
 	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {

@@ -71,7 +71,7 @@ function envAccess(p: Plan): { head: string; get: (k: string) => string } {
   }
 }
 
-export function authFileContent(p: Plan): string {
+export function authFileContent(p: Plan, kc?: { apiKey: boolean }): string {
   const env = envAccess(p);
   const bang = p.ts ? "!" : "";
   return `// KingsAuth configuration. Every option: node_modules/kingsauth/docs/config.md
@@ -86,7 +86,11 @@ export const auth = kingsAuth({
   secret: ${env.get("KINGSAUTH_SECRET")}${bang},
   trustedOrigins: [baseURL],
   database: pgAdapter(new pg.Pool({ connectionString: ${env.get("DATABASE_URL")} })),
-  emailAndPassword: { enabled: true },
+  emailAndPassword: { enabled: true },${kc ? `
+  kingschat: {
+    clientId: ${env.get("KINGSCHAT_CLIENT_ID")}${bang},${kc.apiKey ? `
+    apiKey: ${env.get("KINGSCHAT_API_KEY")}, // server only; never give it a public prefix` : ""}
+  },` : ""}
 });
 `;
 }
@@ -258,9 +262,14 @@ export interface InitOptions {
   dbUrl?: string;
   baseUrl?: string;
   install?: boolean;
+  kingschatClientId?: string;
+  kingschatApiKey?: string;
 }
 
 export async function initCommand(ctx: Ctx, opts: InitOptions) {
+  if (opts.kingschatApiKey && !opts.kingschatClientId) {
+    throw new UsageError("--kingschat-api-key needs --kingschat-client-id.");
+  }
   const pkg = readPackageJson(ctx.cwd);
   if (!pkg) throw new UsageError("No package.json here. Run this in your app's folder (or run `npm init -y` first).");
 
@@ -294,7 +303,7 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
     written.push(file);
   };
 
-  write(plan.authFile, authFileContent(plan));
+  write(plan.authFile, authFileContent(plan, opts.kingschatClientId ? { apiKey: !!opts.kingschatApiKey } : undefined));
   const mount = planMount(ctx.cwd, pkg, plan);
   if (mount.file && mount.content) write(mount.file, mount.content);
   if (mount.edit) {
@@ -320,6 +329,8 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
   if (setEnv(ctx.cwd, "KINGSAUTH_SECRET", newSecret())) envSet.push("KINGSAUTH_SECRET");
   if (setEnv(ctx.cwd, "KINGSAUTH_URL", baseURL)) envSet.push("KINGSAUTH_URL");
   if (dbUrl && setEnv(ctx.cwd, "DATABASE_URL", dbUrl)) envSet.push("DATABASE_URL");
+  if (opts.kingschatClientId && setEnv(ctx.cwd, "KINGSCHAT_CLIENT_ID", opts.kingschatClientId)) envSet.push("KINGSCHAT_CLIENT_ID");
+  if (opts.kingschatApiKey && setEnv(ctx.cwd, "KINGSCHAT_API_KEY", opts.kingschatApiKey)) envSet.push("KINGSCHAT_API_KEY");
   ignoreEnvFiles(ctx.cwd);
 
   // Dependencies.
@@ -349,6 +360,11 @@ export async function initCommand(ctx: Ctx, opts: InitOptions) {
     for (const l of mount.manual) ctx.out("  " + l);
   }
   ctx.out("");
+  if (opts.kingschatClientId) {
+    ctx.out(`KingsChat: register this redirect address in the KingsChat developer portal:`);
+    ctx.out(`  ${baseURL.replace(/\/+$/, "")}/api/auth/callback/kingschat`);
+    ctx.out("");
+  }
   ctx.out("Next:");
   if (missing.length && !installed) ctx.out(`  npm install ${missing.join(" ")}`);
   if (!dbUrl) ctx.out("  Add DATABASE_URL=postgres://... to your env file");

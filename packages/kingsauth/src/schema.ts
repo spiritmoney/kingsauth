@@ -26,7 +26,7 @@ export const schema: Record<string, Model> = {
     table: "user",
     fields: {
       id: f("id", "string"),
-      email: f("email", "string"),
+      email: f("email", "string", true),
       name: f("name", "string"),
       emailVerified: f("email_verified", "boolean"),
       image: f("image", "string", true),
@@ -48,6 +48,9 @@ export const schema: Record<string, Model> = {
       providerId: f("provider_id", "string"),
       providerAccountId: f("provider_account_id", "string"),
       passwordHash: f("password_hash", "string", true),
+      accessToken: f("access_token", "string", true),
+      refreshToken: f("refresh_token", "string", true),
+      accessTokenExpiresAt: f("access_token_expires_at", "timestamp", true),
       createdAt: f("created_at", "timestamp"),
       updatedAt: f("updated_at", "timestamp"),
     },

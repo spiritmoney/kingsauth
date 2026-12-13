@@ -13,6 +13,7 @@ export interface EngineInstance {
   can(queryJSON: string): Promise<string>;
   verifyApiKey(key: string): Promise<string>;
   maintain(): Promise<string>;
+  kingschatAccessToken(userId: string): Promise<string>;
   drain(): Promise<string>;
 }
 

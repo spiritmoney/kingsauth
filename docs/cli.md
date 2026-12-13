@@ -23,6 +23,8 @@ npx kingsauth init --yes
 | `--db-url <url>` | Writes `DATABASE_URL` to `.env`. Defaults to `DATABASE_URL` already in your environment. |
 | `--base-url <url>` | Writes `KINGSAUTH_URL`. Defaults to `http://localhost:<your framework's port>`. |
 | `--install`, `--no-install` | Install `kingsauth` and `pg` if they are missing, or not. |
+| `--kingschat-client-id <id>` | Turns on KingsChat sign-in: writes `KINGSCHAT_CLIENT_ID` and a `kingschat` block in the auth file, and prints the redirect address to register. |
+| `--kingschat-api-key <key>` | Writes `KINGSCHAT_API_KEY` (server only). Needs `--kingschat-client-id`. |
 | `--cwd <dir>` | Run in another folder. |
 
 What it writes:
@@ -87,6 +89,7 @@ npx kingsauth doctor
 | config | Your auth file loads. |
 | trustedOrigins | It is not empty, lists exact origins, includes `baseURL`, and uses `https` outside localhost. |
 | client bundles | Neither the secret, the wallet key (`KINGSAUTH_WALLET_KEY`) nor any OAuth client secret appears in your built client files, and no env name meant for the browser (such as `NEXT_PUBLIC_` or `VITE_`) holds one. Client secrets are read from your auth file's `oauthProviders` and from env names containing `CLIENT_SECRET` or `OAUTH_SECRET`. |
+| kingschat | When your auth file sets `kingschat`: the client ID is set, and the redirect address (`baseURL` plus `/api/auth/callback/kingschat`) is `https` or localhost. |
 
 | Flag | What it does |
 | --- | --- |
