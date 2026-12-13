@@ -12,7 +12,7 @@ KingsAuth is a framework-agnostic authentication and authorization framework, bu
 | Hosted wallet service: sign-up, projects, keys, usage, plans, entitlements, kill switches | Built and tested. Payments are stubs |
 | Developer dashboard (`apps/dashboard`) | Built and tested, including a real browser run on a desktop and a phone |
 | Docs website (`apps/docs`) | Built and tested, including a broken-link check and a real browser run |
-| Next.js versions of the docs site and the dashboard (`apps/next`), ready for Vercel, with a demo mode | Built and tested, including a real browser on a desktop and a phone. Not yet deployed: see "Put them on Vercel" in `apps/next/README.md` |
+| One Next.js app (`apps/next/web`) with the landing page, the docs and the dashboard, ready for Vercel as a single project, with a demo mode | Built and tested, including a real browser on a desktop and a phone. Not yet deployed: see "Put it on Vercel" in `apps/next/README.md` |
 | One command to run all of it on your machine | `npm run dev` |
 
 ### This round
@@ -24,9 +24,9 @@ KingsAuth is a framework-agnostic authentication and authorization framework, bu
 - **Docs website.** Built from `docs/*.md`, which stay the single source. Search, copy buttons on every code block, a Markdown copy of every page, `llms.txt` and `llms-full.txt`, plain static files with relative links so any host works. The link check also found one broken link in the docs, which is fixed.
 - **Design system.** Both apps follow `design-system/`: black and white only, dark by default with a light theme and a toggle in the top bar, square corners, hairline borders, JetBrains Mono for headings and controls, Inter for body text. The apps hold copies of the tokens, fonts and logos, which are never edited there; CI fails if a copy differs from `design-system/`.
 
-### Next.js versions
+### The Next.js app
 
-`apps/next/docs` is the docs site as a static export of `docs/`, and `apps/next/dashboard` is the dashboard as a Next.js app that signs people in with KingsAuth itself (`app/api/auth/[...all]/route.ts`, our real Next.js example, described in `docs/nextjs.md`). The plain `apps/docs` and `apps/dashboard` are unchanged. The dashboard has a demo mode that needs no database or wallet service, with a "Demo data" band on every page. Screenshots are in `docs/release/screenshots/next/`. A Vercel build of the dashboard (made locally with Vercel's own tool) gives functions of about 8.6 MB, with `engine.wasm` in and `wallet.wasm` out. Steps to put them live, the settings for each, and the links to expect are in `apps/next/README.md`. The real-mode dashboard also needs `DASHBOARD_TOKEN`.
+`apps/next/web` is one app with three areas: a landing page at `/`, the docs at `/docs` (static pages built from `docs/`, with `llms.txt`, `llms-full.txt` and a Markdown copy of every page), and the dashboard at `/dashboard`, which signs people in with KingsAuth itself (`app/api/auth/[...all]/route.ts`, our real Next.js example, described in `docs/nextjs.md`). It has one top bar and one theme setting across all three. The old docs addresses redirect to `/docs`. The plain `apps/docs` and `apps/dashboard` are unchanged. The dashboard has a demo mode that needs no database or wallet service, with a "Demo data" band on every page. Screenshots are in `docs/release/screenshots/next/`. A Vercel build made locally with Vercel's own tool gives the landing page and every docs page as built files (nothing runs for them), and four kinds of function, all about 8.5 to 8.7 MB, with `engine.wasm` in and `wallet.wasm` out: sign-in (`/api/auth/*`), the dashboard's JSON API, and the dashboard pages. Steps to put it live, the settings, and the links to expect are in `apps/next/README.md`. The real-mode dashboard also needs `DASHBOARD_TOKEN`.
 
 ## Run it on your machine
 

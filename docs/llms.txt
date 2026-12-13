@@ -37,7 +37,7 @@ Facts an agent needs:
 - [Sign in with KingsChat](kingschat.md): client ID, redirect address, tokens, profile
 - [Packages](packages.md): the core package and the optional enterprise add-on, sizes, licences
 - [Command line](cli.md): init, migrate, generate, doctor, secret and all their flags
-- [Use KingsAuth in Next.js](nextjs.md): the auth file, the route file, reading the session on the server, deploying to Vercel; a complete example is apps/next/dashboard
+- [Use KingsAuth in Next.js](nextjs.md): the auth file, the route file, reading the session on the server, deploying to Vercel; a complete example is apps/next/web
 
 ## Optional
 

@@ -1,0 +1,46 @@
+/* Shared by every area of the site: the landing page, the docs and the dashboard.
+   Colour, type, space and shape come only from the design system (/ds/tokens.css
+   and /ds/components.css): black and white, square corners (2px on text inputs
+   only), 1px hairlines, no shadows. Each area's own layout is in its own file. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--nav-height) + var(--space-6)); }
+body { margin: 0; font: var(--text-body); color: var(--fg); background: var(--bg); }
+a { color: var(--fg); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+[tabindex="-1"]:focus { outline: none; }
+.sr, .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: -999px; top: 0; background: var(--fg); color: var(--on-fg); padding: var(--space-3) var(--space-4); font: var(--text-button); z-index: 30; }
+.skip:focus { left: var(--space-3); top: var(--space-3); }
+.ka-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.ka-btn[aria-selected="true"], .ka-btn[aria-pressed="true"] { border-color: var(--fg); }
+label.ka-label { display: block; margin-bottom: var(--space-2); }
+
+/* The one top bar: the system's .ka-topbar, wrapped for small screens. */
+header.ka-topbar { position: sticky; top: 0; z-index: 10; gap: var(--space-6); }
+.ka-topbar a.ka-logo { color: var(--fg); text-decoration: none; }
+.ka-topbar .ka-logo { gap: var(--space-3); }
+.ka-topbar .ka-logo-word { font-size: 14px; }
+.ka-topbar nav { display: flex; align-items: center; gap: var(--space-6); flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.navlink { display: inline-flex; align-items: center; text-decoration: none; font: var(--text-button); color: var(--muted); background: none; border: 0; border-radius: var(--radius-none); padding: 0 var(--space-1); min-height: var(--control-height); cursor: pointer; }
+.navlink:hover, .navlink[aria-current="page"] { color: var(--fg); }
+.navlink:disabled { cursor: default; color: var(--muted); }
+.who { display: inline-flex; align-items: center; min-height: var(--control-height); font: var(--text-button); color: var(--muted); overflow-wrap: anywhere; }
+.menu-button { display: none; }
+@media (max-width: 860px) {
+  header.ka-topbar { height: auto; min-height: var(--nav-height); padding: var(--space-2) var(--space-4); flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .ka-topbar nav { gap: var(--space-3); width: 100%; margin-left: 0; justify-content: flex-start; }
+  .menu-button { display: inline-flex; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* Code panel copy buttons (docs and landing). */
+.code-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3); }
+.ka-code .ka-label { display: inline; margin: 0; }
+.ka-code pre code { background: none; border: 0; padding: 0; font: inherit; }
+.copy { min-width: 6rem; }
+.copy[data-done] { border-color: var(--fg); }
+
+/* The not-found page. */
+.notfound { padding: var(--space-12) var(--space-6); max-width: 40rem; margin: 0 auto; }
+.notfound h1 { font: var(--text-heading); margin: 0 0 var(--space-4); }
