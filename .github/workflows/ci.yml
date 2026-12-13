@@ -18,6 +18,8 @@ jobs:
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.mod
+      - name: Install Foundry (Anvil), so the smart account tests run
+        uses: foundry-rs/foundry-toolchain@v1
       - name: Vet
         working-directory: engine
         run: |
@@ -27,6 +29,11 @@ jobs:
       - name: Race tests
         working-directory: engine
         run: go test -race ./...
+      - name: The smart account tests ran, not skipped
+        working-directory: engine
+        run: |
+          go test -count=1 -v ./wallet/service ./wallet/safe 2>&1 | tee /tmp/wallet-tests.log | grep -E '^(ok|FAIL)' || true
+          if grep -q 'anvil is not installed' /tmp/wallet-tests.log; then echo "Anvil is missing: smart account tests were skipped"; exit 1; fi
       - name: Race tests with the enterprise build
         working-directory: engine
         run: go test -race -tags enterprise ./engine
@@ -58,6 +65,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install Foundry (Anvil), so the smart account tests run
+        uses: foundry-rs/foundry-toolchain@v1
       - run: npm ci
       - name: Build engines and packages
         run: npm run build
