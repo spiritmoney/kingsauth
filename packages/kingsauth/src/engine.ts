@@ -33,12 +33,18 @@ export interface WalletModule {
 }
 
 const distDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-let engine: Promise<EngineModule> | undefined;
+const engines = new Map<string, Promise<EngineModule>>();
 let wallet: Promise<WalletModule> | undefined;
 
-export function loadEngine(): Promise<EngineModule> {
-  engine ??= load("engine", "__kingsauthEngine");
-  return engine;
+/**
+ * The main engine, or, when an enterprise feature is configured (SAML, SCIM
+ * and what follows), the same engine with those features built in. Only one
+ * of the two is ever loaded in a process.
+ */
+export function loadEngine(enterprise = false): Promise<EngineModule> {
+  const name = enterprise ? "engine-enterprise" : "engine";
+  if (!engines.has(name)) engines.set(name, load<EngineModule>(name, "__kingsauthEngine"));
+  return engines.get(name)!;
 }
 
 export function loadWallet(): Promise<WalletModule> {

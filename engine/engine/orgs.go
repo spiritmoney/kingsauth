@@ -429,7 +429,7 @@ func (e *Engine) deleteOrg(ctx context.Context, req Request) Response {
 // removeOrgData deletes an organization and everything that hangs off it.
 func (e *Engine) removeOrgData(ctx context.Context, orgID string) error {
 	store := e.host.Store()
-	for _, model := range []string{"api_key", "org_invitation", "org_member", "org_unit"} {
+	for _, model := range []string{"api_key", "scim_token", "scim_link", "org_invitation", "org_member", "org_unit"} {
 		if err := store.Delete(ctx, model, hostapi.Where{"orgId": orgID}); err != nil {
 			return err
 		}
@@ -586,6 +586,11 @@ func (e *Engine) deleteUnit(ctx context.Context, req Request) Response {
 	store := e.host.Store()
 	for _, model := range []string{"org_invitation", "org_member"} {
 		if err := store.Delete(ctx, model, hostapi.Where{"orgId": body.OrgID, "unitId": body.UnitID}); err != nil {
+			return e.storeError(err)
+		}
+	}
+	if e.cfg.SCIM.Enabled {
+		if err := store.Delete(ctx, "scim_link", hostapi.Where{"orgId": body.OrgID, "kind": "group", "resourceId": body.UnitID}); err != nil {
 			return e.storeError(err)
 		}
 	}

@@ -72,6 +72,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `invalid_parent` | 400 | A unit cannot move under itself or one of its own units. | Pick another place. |
 | `invitation_email_mismatch` | 403 | The signed-in person's email is not the invited one. | Sign in with the invited address. |
 | `invalid_permissions` | 400 | An API key's permissions are missing, more than 100, or not written as `resource:action`, `resource:*` or `*`. | Fix the list. |
+| `scim_token_limit` | 400 | The organization already has 20 live SCIM tokens. | Revoke tokens no longer used. |
 | `api_key_limit` | 400 | The person or organization already has 50 keys. | Revoke keys no longer used. |
 | `api_key_not_found` | 404 | No key with this id that the caller can see. | Check the id. |
 | `already_member` | 409 | The person already has a membership at that place. | Change their role instead. |

@@ -39,6 +39,8 @@ var defaultRules = map[string]RateRule{
 	// Anything that sends an email: codes, links, resets, verification.
 	"send-email": {Window: 60, Max: 5, AccountWindow: 15 * 60, AccountMax: 5},
 	"oauth":      {Window: 60, Max: 20},
+	// Wrong SCIM tokens, counted from the second the token fails.
+	"scim-auth": {Window: 60, Max: 30},
 	// Starting a wallet step (create, send, recover): each costs the
 	// server real work, so a signed-in account cannot start them endlessly.
 	"wallet": {Window: 60, Max: 20, AccountWindow: 60 * 60, AccountMax: 30},

@@ -52,6 +52,12 @@ export interface KingsAuthConfig {
    */
   saml?: { providers: SAMLProviderConfig[] };
   /**
+   * SCIM 2.0 provisioning: a company's identity provider keeps an
+   * organization's people (users) and units (groups) in step with its
+   * directory. Needs organizations. Tokens are made per organization.
+   */
+  scim?: { enabled: boolean; defaultRole?: string; allowedDomains?: string[] };
+  /**
    * Passkeys (WebAuthn): sign-in with a fingerprint, face or device PIN.
    * rpId defaults to your baseURL's host; it may be a parent domain so
    * passkeys work across subdomains. Changing it later strands existing
@@ -414,7 +420,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   };
 
   let engine: Promise<EngineInstance> | undefined;
-  const ready = () => (engine ??= loadEngine().then((mod) => {
+  const ready = () => (engine ??= loadEngine(!!(config.saml?.providers?.length || config.scim?.enabled)).then((mod) => {
     const made = mod.create(JSON.stringify({
       baseURL: config.baseURL,
       secret: config.secret,
@@ -435,6 +441,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       rateLimit: { disabled: config.rateLimit?.enabled === false, rules: config.rateLimit?.rules },
       oauthProviders: config.oauthProviders ?? [],
       saml: config.saml ?? {},
+      scim: config.scim ?? {},
       passkey: config.passkey ?? {},
       twoFactor: config.twoFactor ?? {},
       stepUpSeconds: config.stepUpSeconds,

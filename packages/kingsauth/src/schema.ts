@@ -291,6 +291,33 @@ export const schema: Record<string, Model> = {
       createdAt: f("created_at", "timestamp"),
     },
   },
+  scim_token: {
+    table: "scim_token",
+    fields: {
+      id: f("id", "string"),
+      orgId: f("org_id", "string"),
+      name: f("name", "string"),
+      prefix: f("prefix", "string"),
+      tokenHash: f("token_hash", "string"),
+      createdBy: f("created_by", "string"),
+      createdAt: f("created_at", "timestamp"),
+      lastUsedAt: f("last_used_at", "timestamp", true),
+      revokedAt: f("revoked_at", "timestamp", true),
+    },
+  },
+  scim_link: {
+    table: "scim_link",
+    fields: {
+      id: f("id", "string"),
+      orgId: f("org_id", "string"),
+      kind: f("kind", "string"),
+      resourceId: f("resource_id", "string"),
+      externalId: f("external_id", "string"),
+      active: f("active", "boolean"),
+      createdAt: f("created_at", "timestamp"),
+      updatedAt: f("updated_at", "timestamp"),
+    },
+  },
   rate_limit: {
     table: "rate_limit",
     fields: {

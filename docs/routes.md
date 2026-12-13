@@ -429,7 +429,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 
@@ -513,6 +513,40 @@ The organizations the caller belongs to, each with the caller's `memberships`.
 ### POST /org/invitation/accept
 
 `{ "token": "..." }`. The signed-in person's email must be the invited one (`403 invitation_email_mismatch`) and verified (`403 email_not_verified`). Works once. Answers `200 { "member": { ... } }`, or `409 already_member` when they already have a membership at that place.
+
+## SCIM tokens
+
+Needs `scim.enabled` and `organizations`. The tokens are for your customer's identity provider; the SCIM address itself is described in [SCIM provisioning](#scim-provisioning).
+
+### POST /org/scim/token/create
+
+`{ "orgId": "...", "name": "Okta" }`. Needs `scim:manage` and a fresh step-up. Answers `200 { "token": { "id", "name", "prefix", "token", ... } }`. The `token` (`ksc_...`) is shown once; only a keyed hash is stored. At most 20 live tokens (`400 scim_token_limit`).
+
+### GET /org/scim/token/list?orgId=...
+
+Needs `scim:manage`. `{ "tokens": [ { "id", "name", "prefix", "createdBy", "lastUsedAt", "revokedAt", "createdAt" } ] }`.
+
+### POST /org/scim/token/revoke
+
+`{ "orgId": "...", "tokenId": "..." }`. Needs `scim:manage` and a fresh step-up. The token stops working at once.
+
+## SCIM provisioning
+
+The base address is `{baseURL}{basePath}/scim/v2`. Every call carries `Authorization: Bearer ksc_...`; the token belongs to one organization and cannot see or change any other. Answers use `application/scim+json` and SCIM error bodies (`schemas`, `status`, `scimType`, `detail`). Wrong tokens are rate limited (`scim-auth`). There is no origin check, since the caller is a server.
+
+| Call | What it does |
+| --- | --- |
+| `GET /ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | What is supported: PATCH and filters, no bulk, no sorting. |
+| `GET /Users`, `GET /Users/{id}` | Members of the whole organization. `filter` takes `userName eq "..."`, `externalId eq "..."` or `id eq "..."`. `startIndex` and `count` (at most 200). |
+| `POST /Users` | `userName` (an email address), `name`, `displayName`, `externalId`, `active`. Makes a new person or adds an existing one whose email is confirmed, as a member with `scim.defaultRole`. `409 uniqueness` when they are already here or the existing account is unconfirmed; `400 invalidValue` outside `scim.allowedDomains`. A new person's email is not marked confirmed. |
+| `PUT`, `PATCH /Users/{id}` | Name, `externalId` and `active`. `active: false` (also as `"False"`) removes the person from the organization and all its units, and ends their sessions when that leaves them in no organization. `true` adds them back with the default role. The email cannot change (`400 mutability`). The organization's last owner cannot be switched off (`409 mutability`). |
+| `DELETE /Users/{id}` | The same as switching off, and forgets the provider's `externalId`. The person's account stays. |
+| `GET /Groups`, `GET /Groups/{id}` | Units, with their members. `filter` takes `displayName`, `externalId` or `id`. |
+| `POST /Groups` | `displayName` and `members`: makes a top-level unit. Members must already be in the organization (`400 invalidValue`). |
+| `PUT`, `PATCH /Groups/{id}` | Rename, replace, add or remove members (including `members[value eq "..."]`). |
+| `DELETE /Groups/{id}` | Deletes the unit and its memberships; `409` while it has units under it. |
+
+SCIM never gives anyone a role other than `scim.defaultRole`, and never changes the role of someone who is already a member.
 
 ## API keys
 

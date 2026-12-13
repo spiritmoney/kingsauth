@@ -55,6 +55,7 @@ type Config struct {
 	Permissions   PermissionsConfig   `json:"permissions"`
 	APIKeys       APIKeysConfig       `json:"apiKeys"`
 	SAML          SAMLConfig          `json:"saml"`
+	SCIM          SCIMConfig          `json:"scim"`
 }
 
 type EmailVerificationConfig struct {
@@ -188,7 +189,7 @@ func New(cfg Config, host hostapi.Host) (*Engine, error) {
 	if err := e.checkPermissionsConfig(); err != nil {
 		return nil, err
 	}
-	if err := e.checkSAMLConfig(); err != nil {
+	if err := e.checkEnterpriseConfig(); err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -218,6 +219,9 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	// The identity provider posts its answer from its own site; the signed
 	// assertion and the browser-bound state take the place of the origin check.
 	samlACS := method == "POST" && strings.HasPrefix(route, "/saml/") && strings.HasSuffix(route, "/acs")
+	// SCIM calls come from the identity provider's servers with a bearer
+	// token, never with a browser's cookies, so there is no origin to check.
+	samlACS = samlACS || strings.HasPrefix(route, "/scim/v2/") || route == "/scim/v2"
 	if method != "GET" && method != "HEAD" && method != "OPTIONS" && !samlACS {
 		if !e.originAllowed(header(req, "origin")) {
 			return errorResponse(403, "origin_not_trusted", "This origin is not in trustedOrigins.")
@@ -226,7 +230,7 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 
 	switch {
 	case method == "GET" && route == "/ok":
-		return jsonResponse(200, map[string]any{"ok": true, "engine": Version, "hostInterface": hostapi.Version})
+		return jsonResponse(200, map[string]any{"ok": true, "engine": Version, "hostInterface": hostapi.Version, "enterprise": Enterprise})
 	case method == "GET" && route == "/session":
 		return e.getSession(ctx, req)
 	case method == "POST" && route == "/sign-up/email" && e.cfg.EmailPassword:
@@ -267,7 +271,7 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 			return r
 		}
 	}
-	if r, ok := e.samlRoute(ctx, req, method, route, u.Query()); ok {
+	if r, ok := e.enterpriseRoute(ctx, req, method, route, u.Query()); ok {
 		return r
 	}
 	if id, ok := strings.CutPrefix(route, "/sign-in/oauth/"); ok && method == "GET" {

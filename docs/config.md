@@ -211,6 +211,26 @@ How accounts are matched:
 
 KingsChat sign-in will be added the same way, as configuration, once its endpoints are published for KingsAuth.
 
+## Enterprise features
+
+SAML, SCIM and the other enterprise features (listed below as they arrive) live in a second build of the engine, `engine-enterprise.wasm`. KingsAuth loads it on its own, instead of `engine.wasm`, when you set one of them; apps that do not use them keep the smaller main engine. Nothing else changes: same routes, same database. `GET /ok` says `"enterprise": true` when it is the one running.
+
+## SCIM
+
+Lets a company's identity provider keep an organization's people and units in step with its own directory. Needs [organizations](#organizations).
+
+```js
+scim: { enabled: true, defaultRole: "member", allowedDomains: ["acme.example"] },
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Turns on the SCIM address and the token routes. |
+| `defaultRole` | `"member"` | The role people provisioned through SCIM start with. SCIM can give no other. |
+| `allowedDomains` | any | The email domains SCIM may create or add. Set it: it stops a customer's token from creating accounts on addresses it does not own. |
+
+An organization's owner makes a token with `POST /org/scim/token/create` (permission `scim:manage`) and gives it, with the address `{baseURL}{basePath}/scim/v2`, to the identity provider. See [SCIM provisioning](routes.md#scim-provisioning). Users become members of the organization and groups become units, so the roles in your auth file apply as for anyone else.
+
 ## SAML
 
 For a company that signs its people in at its own identity provider. KingsAuth is the service provider.
@@ -435,6 +455,7 @@ KingsAuth's own organization routes check these permissions:
 | `member:read`, `member:update`, `member:remove` | See members, change their roles, remove them |
 | `invitation:create`, `invitation:read`, `invitation:revoke` | Invite people, see invitations, cancel them |
 | `api-key:create`, `api-key:read`, `api-key:revoke` | Make, see and revoke the organization's [API keys](#api-keys) |
+| `scim:manage` | Make, see and revoke the organization's [SCIM tokens](#scim) |
 
 ## API keys
 
