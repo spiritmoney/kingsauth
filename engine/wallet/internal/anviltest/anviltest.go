@@ -110,7 +110,7 @@ func StartAs(t testing.TB, chainID uint64) *Chain {
 			c.ID = n.Uint64()
 			break
 		}
-		if i > 100 {
+		if i > 600 { // a minute: CI machines running other packages' tests can be slow
 			t.Fatal("anvil did not start")
 		}
 		time.Sleep(100 * time.Millisecond)

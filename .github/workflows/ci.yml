@@ -28,15 +28,15 @@ jobs:
           GOOS=js GOARCH=wasm go vet -tags enterprise ./cmd/...
       - name: Race tests
         working-directory: engine
-        run: go test -race ./...
+        run: go test -race -timeout 30m ./...
       - name: The smart account tests ran, not skipped
         working-directory: engine
         run: |
-          go test -count=1 -v ./wallet/service ./wallet/safe 2>&1 | tee /tmp/wallet-tests.log | grep -E '^(ok|FAIL)' || true
+          go test -count=1 -timeout 30m -v ./wallet/service ./wallet/safe 2>&1 | tee /tmp/wallet-tests.log | grep -E '^(ok|FAIL)' || true
           if grep -q 'anvil is not installed' /tmp/wallet-tests.log; then echo "Anvil is missing: smart account tests were skipped"; exit 1; fi
       - name: Race tests with the enterprise build
         working-directory: engine
-        run: go test -race -tags enterprise ./engine
+        run: go test -race -timeout 30m -tags enterprise ./engine
 
   packages:
     name: Packages (tests with Postgres)
