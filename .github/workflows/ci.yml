@@ -18,6 +18,8 @@ jobs:
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.mod
+      - name: Install Foundry (Anvil), so the smart account tests run
+        uses: foundry-rs/foundry-toolchain@v1
       - name: Vet
         working-directory: engine
         run: |
@@ -26,10 +28,15 @@ jobs:
           GOOS=js GOARCH=wasm go vet -tags enterprise ./cmd/...
       - name: Race tests
         working-directory: engine
-        run: go test -race ./...
+        run: go test -race -timeout 30m ./...
+      - name: The smart account tests ran, not skipped
+        working-directory: engine
+        run: |
+          go test -count=1 -v -run 'TestPublishedCode|TestSessionKeyThroughAllowanceModule' ./wallet/safe | tee /tmp/wallet-tests.log
+          if grep -q -E 'SKIP|anvil is not installed' /tmp/wallet-tests.log; then echo "Anvil is missing: smart account tests were skipped"; exit 1; fi
       - name: Race tests with the enterprise build
         working-directory: engine
-        run: go test -race -tags enterprise ./engine
+        run: go test -race -timeout 30m -tags enterprise ./engine
 
   packages:
     name: Packages (tests with Postgres)
@@ -58,6 +65,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install Foundry (Anvil), so the smart account tests run
+        uses: foundry-rs/foundry-toolchain@v1
       - run: npm ci
       - name: Build engines and packages
         run: npm run build
@@ -96,6 +105,48 @@ jobs:
           npm run typecheck
           npm test
 
+  dashboard:
+    name: Dashboard (tests, with a real browser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the engine the dashboard signs people in with
+        run: npm run build -w kingsauth
+      - name: Type check
+        run: npm run typecheck -w kingsauth-dashboard
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Dashboard tests (API and browser)
+        run: npm test -w kingsauth-dashboard
+
+  docs-site:
+    name: Docs website (build, broken links, browser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the site from docs/
+        run: npm run build -w kingsauth-docs
+      - name: Broken links and anchors
+        run: npm run check-links -w kingsauth-docs
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Site tests (search, copy buttons, phone layout)
+        run: npm test -w kingsauth-docs
+
   docs-drift:
     name: Docs match the code
     runs-on: ubuntu-latest
@@ -113,6 +164,8 @@ jobs:
         run: go test -run 'Docs' ./engine
       - name: Package names
         run: node scripts/apply-names.mjs --check
+      - name: App copies of the design system match design-system/
+        run: node scripts/design-system.mjs check
 
   size:
     name: Installed size and npm pack

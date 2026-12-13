@@ -381,6 +381,10 @@ func (e *Engine) adminStartReset(ctx context.Context, req Request) Response {
 	if r != nil {
 		return *r
 	}
+	if rowString(user, "email") == "" {
+		// The person is emailed and can cancel; with no address they could not.
+		return errorResponse(400, "user_has_no_email", "This person has no email address, so they cannot be told about a reset or cancel it.")
+	}
 	store := e.host.Store()
 	if existing, err := store.FindOne(ctx, "account_reset", hostapi.Where{"userId": body.UserID}); err != nil {
 		return e.storeError(err)

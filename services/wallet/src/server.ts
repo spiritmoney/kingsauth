@@ -4,6 +4,7 @@
 //   ENTITLEMENT_SEED          32 bytes, hex: the private key that signs entitlements (required in production)
 //   ENTITLEMENT_KID           its id, matching the public key pinned in wallet.wasm (default k1)
 //   ADMIN_TOKEN               enables the admin routes (kill switches, billing run)
+//   DASHBOARD_TOKEN           lets the hosted dashboard speak for the developers it signs in (off without it)
 //   MAIL_URL, MAIL_TOKEN, MAIL_FROM   an HTTPS mail API (or leave out in development: codes print to the log)
 //   PAYMENT_WEBHOOK_SECRET    shared secret for the stub payment providers
 //   RATE_NGN_PER_USD, RATE_ESPEES_PER_USD   what US$1 is in those currencies
@@ -33,7 +34,7 @@ const app = createApp({
   store: pgStore(pool),
   mailer: env.MAIL_URL || production ? httpMailer({ url: need("MAIL_URL"), token: need("MAIL_TOKEN"), from: need("MAIL_FROM") }) : consoleMailer,
   providers: [stubProvider("usd", secret), stubProvider("ngn", secret), stubProvider("espees", secret)],
-  signer, adminToken: env.ADMIN_TOKEN, version: env.VERSION ?? "dev", region: env.REGION,
+  signer, adminToken: env.ADMIN_TOKEN, dashboardToken: env.DASHBOARD_TOKEN, version: env.VERSION ?? "dev", region: env.REGION,
   rates: { ngn: Number(env.RATE_NGN_PER_USD ?? 1500), espees: Number(env.RATE_ESPEES_PER_USD ?? 1) },
 });
 

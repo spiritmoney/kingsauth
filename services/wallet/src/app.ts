@@ -21,6 +21,12 @@ export interface AppOptions {
   signer: { kid: string; key: KeyObject };
   /** Bearer token for the admin routes. Without one they are off. */
   adminToken?: string;
+  /**
+   * Bearer token of the hosted dashboard. With it, the dashboard speaks for a
+   * developer (header x-kingsauth-developer, "kd_..."), since it has already
+   * signed that person in with KingsAuth. Without one this way in is off.
+   */
+  dashboardToken?: string;
   /** Units of NGN and Espees per US dollar, set by the operator. */
   rates: { ngn: number; espees: number };
   now?: () => number;
@@ -52,20 +58,37 @@ export function createApp(opts: AppOptions) {
   const killed = async (p: Project) => p.disabled || (await globalKill());
 
   // ----- the entitlement -----
-  async function entitlementFor(p: Project) {
+  async function entitlementBody(p: Project) {
     const t = now();
     const plan = (await killed(p)) ? "free" : effectivePlan(p, t);
     const count = await usageCount(store, p.id, monthOf(t));
     const disabled = await killed(p);
     const blocked = !disabled && plan === "free" && count >= FREE_QUOTA;
-    return issue(opts.signer, {
+    return {
       project: p.id, plan, features: plan === "pro" ? PRO_FEATURES : [], blocked, ...(blocked ? { reason: "quota" } : disabled ? { reason: "disabled" } : {}),
       issuedAt: t, expiresAt: t + ENTITLEMENT_SECONDS * 1000,
-    });
+    } as const;
   }
+  const entitlementFor = async (p: Project) => {
+    const b = await entitlementBody(p);
+    return issue(opts.signer, { ...b, features: [...b.features] });
+  };
 
   // ----- authentication -----
   async function developerOf(req: Request): Promise<Row | null> {
+    // The hosted dashboard, speaking for a person it has signed in.
+    if (opts.dashboardToken && same(req.headers.get("authorization") ?? "", `Bearer ${opts.dashboardToken}`)) {
+      const id = req.headers.get("x-kingsauth-developer") ?? "";
+      if (!/^kd_[\w-]{1,80}$/.test(id)) return null;
+      let d = await store.get("developer", id);
+      if (!d) {
+        const email = (req.headers.get("x-kingsauth-email") ?? "").trim().toLowerCase().slice(0, 254);
+        d = { email: emailOk(email) ? email : "", createdAt: now(), via: "dashboard" };
+        await store.put("developer", id, d);
+        await audit(id, "developer.created");
+      }
+      return { ...d, id };
+    }
     const token = /^Bearer (kdv_[\w-]+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     if (!token) return null;
     const s = await store.get("session", sha(token));
@@ -78,7 +101,11 @@ export function createApp(opts: AppOptions) {
     const m = /^Bearer kwp_([a-z0-9]{8,32})_([0-9a-f]{16,})$/.exec(req.headers.get("authorization") ?? "");
     if (!m) return null;
     const p = (await store.get("project", m[1])) as Project | null;
-    return p && same(p.keyHash, sha(m[2])) ? p : null;
+    if (!p) return null;
+    const h = sha(m[2]);
+    if (same(p.keyHash, h)) return p;
+    const k = await store.get("pkey", `${p.id}:${h.slice(0, 16)}`);
+    return k && same(String(k.keyHash), h) ? p : null;
   }
 
   const isAdmin = (req: Request) => !!opts.adminToken && same(req.headers.get("authorization") ?? "", `Bearer ${opts.adminToken}`);
@@ -96,7 +123,7 @@ export function createApp(opts: AppOptions) {
     const plan = effectivePlan(p, t);
     return {
       id: p.id, name: p.name, keyPrefix: p.keyPrefix, plan, paidUntil: p.paidUntil || null, cancelAtEnd: p.cancelAtEnd,
-      disabled: p.disabled, createdAt: p.createdAt,
+      disabled: p.disabled, disabledBy: p.disabled ? (p.disabledBy === "owner" ? "owner" : "operator") : null, createdAt: p.createdAt,
       usage: { month, count, included: plan === "pro" ? PRO_INCLUDED : FREE_QUOTA, overageCents: plan === "pro" ? overageCents(count) : 0 },
     };
   }
@@ -194,7 +221,7 @@ export function createApp(opts: AppOptions) {
         if (b.scope === "global") {
           await store.put("setting", "kill", { on, reason: String(b.reason ?? "").slice(0, 200), at: now() });
         } else if (typeof b.scope === "string" && b.scope.startsWith("prj")) {
-          if (!(await store.patch("project", b.scope, { disabled: on }))) return fail(404, "not_found", "No such project.");
+          if (!(await store.patch("project", b.scope, { disabled: on, disabledBy: on ? "operator" : "" }))) return fail(404, "not_found", "No such project.");
         } else return fail(400, "bad_request", "scope is \"global\" or a project id.");
         await audit("admin", on ? "kill.on" : "kill.off", String(b.scope));
         return json(200, { scope: b.scope, on });
@@ -233,12 +260,71 @@ export function createApp(opts: AppOptions) {
       await audit(dev.id as string, "project.created", id);
       return json(201, { project: await projectView(project), apiKey: `kwp_${id}_${secret}`, note: "This is the only time the whole key is shown." });
     }
-    m = /^\/v1\/projects\/(prj[0-9a-f]+)(?:\/([a-z-]+))?$/.exec(path);
+    m = /^\/v1\/projects\/(prj[0-9a-f]+)(?:\/([a-z-]+)(?:\/([\w-]+))?)?$/.exec(path);
     if (m) {
       const p = await ownedProject(dev, m[1]);
       if (!p) return fail(404, "not_found", "No such project.");
       const sub = m[2];
       if (method === "GET" && !sub) return json(200, { project: await projectView(p) });
+      if (method === "PATCH" && !sub) {
+        const name = String((await body()).name ?? "").trim();
+        if (!name || name.length > 60) return fail(400, "invalid_name", "Give the project a name of up to 60 characters.");
+        await store.patch("project", p.id, { name });
+        await audit(dev.id as string, "project.renamed", p.id);
+        return json(200, { project: await projectView({ ...p, name }) });
+      }
+      if (method === "DELETE" && !sub) {
+        for (const k of await store.find("pkey", { projectId: p.id })) await store.delete("pkey", k.id);
+        for (;;) {
+          const rows = await store.find("usage", { projectId: p.id }, 500);
+          if (!rows.length) break;
+          for (const r of rows) await store.delete("usage", r.id);
+        }
+        await store.delete("project", p.id);
+        await audit(dev.id as string, "project.deleted", p.id);
+        return json(200, { deleted: true });
+      }
+      if (sub === "keys") {
+        if (method === "GET" && !m[3]) {
+          const extra = await store.find("pkey", { projectId: p.id });
+          const keys = [
+            ...(p.keyHash ? [{ id: "default", name: "Default key", prefix: p.keyPrefix, createdAt: p.createdAt }] : []),
+            ...extra.map((k) => ({ id: k.id.split(":")[1], name: k.name, prefix: k.keyPrefix, createdAt: k.createdAt })),
+          ];
+          return json(200, { keys });
+        }
+        if (method === "POST" && !m[3]) {
+          const name = String((await body()).name ?? "").trim() || "Key";
+          if (name.length > 60) return fail(400, "invalid_name", "Give the key a name of up to 60 characters.");
+          if ((await store.count("pkey", { projectId: p.id })) >= 20) return fail(400, "too_many_keys", "A project can have up to 20 extra keys. Revoke one first.");
+          const secret = rand(20);
+          const h = sha(secret);
+          await store.put("pkey", `${p.id}:${h.slice(0, 16)}`, {
+            projectId: p.id, name, keyHash: h, keyPrefix: `kwp_${p.id}_${secret.slice(0, 4)}`,
+            signingKey: createHash("sha256").update("kingsauth usage v1\0" + secret).digest("hex"), createdAt: now(),
+          });
+          await audit(dev.id as string, "key.created", p.id);
+          return json(201, { key: { id: h.slice(0, 16), name }, apiKey: `kwp_${p.id}_${secret}`, note: "This is the only time the whole key is shown." });
+        }
+        if (method === "DELETE" && m[3]) {
+          if (m[3] === "default") await store.patch("project", p.id, { keyHash: "", signingKey: "" });
+          else if (!(await store.get("pkey", `${p.id}:${m[3]}`))) return fail(404, "not_found", "No such key.");
+          else await store.delete("pkey", `${p.id}:${m[3]}`);
+          await audit(dev.id as string, "key.revoked", p.id);
+          return json(200, { revoked: true });
+        }
+      }
+      if (method === "GET" && sub === "entitlement") {
+        const b = await entitlementBody(p);
+        return json(200, { entitlement: { plan: b.plan, features: b.features, blocked: b.blocked, reason: "reason" in b ? b.reason : null, issuedAt: b.issuedAt, expiresAt: b.expiresAt } });
+      }
+      if (method === "POST" && sub === "kill") {
+        const on = (await body()).on === true;
+        if (p.disabled && p.disabledBy !== "owner") return fail(403, "operator_switch", "This project was switched off by the service operator. Contact them to switch it back on.");
+        await store.patch("project", p.id, { disabled: on, disabledBy: on ? "owner" : "" });
+        await audit(dev.id as string, on ? "kill.owner.on" : "kill.owner.off", p.id);
+        return json(200, { project: await projectView({ ...p, disabled: on, disabledBy: on ? "owner" : "" }) });
+      }
       if (method === "GET" && sub === "usage") {
         const month = url.searchParams.get("month") ?? monthOf(now());
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail(400, "invalid_month", "Use a month like 2027-03.");
@@ -276,8 +362,9 @@ export function createApp(opts: AppOptions) {
     const sig = /^t=(\d{10,16}),v1=([0-9a-f]{64})$/.exec(req.headers.get("x-kingsauth-signature") ?? "");
     // Unknown project and bad signature answer alike.
     if (!p || !sig) return fail(401, "invalid_signature", "The report was not signed with this project's key.");
-    const want = createHmac("sha256", Buffer.from(p.signingKey, "hex")).update(`${sig[1]}.${text}`).digest("hex");
-    if (!same(want, sig[2]) || Math.abs(now() - Number(sig[1])) > 5 * 60_000) return fail(401, "invalid_signature", "The report was not signed with this project's key.");
+    const signingKeys = [p.signingKey, ...(await store.find("pkey", { projectId: p.id })).map((k) => String(k.signingKey))].filter((k) => /^[0-9a-f]{64}$/.test(k));
+    const good = signingKeys.some((k) => same(createHmac("sha256", Buffer.from(k, "hex")).update(`${sig[1]}.${text}`).digest("hex"), sig[2]));
+    if (!good || Math.abs(now() - Number(sig[1])) > 5 * 60_000) return fail(401, "invalid_signature", "The report was not signed with this project's key.");
     if (await killed(p)) return fail(403, "project_disabled", "This project is switched off.");
     let events: unknown;
     try { events = JSON.parse(text).events; } catch { return fail(400, "bad_request", "Send JSON."); }

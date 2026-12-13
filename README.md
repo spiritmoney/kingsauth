@@ -10,6 +10,7 @@ A framework-agnostic, universal authentication and authorization framework, buil
 | `packages/kingsauth/` | The npm package: loader, handler, adapters, password hashing, tests and benchmarks |
 | `packages/kingsauth-enterprise/` | The optional add-on that carries the enterprise engine (SAML, SCIM and more) |
 | `services/wallet/` | The hosted wallet service |
+| `apps/dashboard/`, `apps/docs/` | The developer dashboard and the docs website. `npm run dev` runs them with the wallet service on your machine |
 | `docs/` | How to set up and use KingsAuth, plus `llms.txt` for AI agents |
 | `docs/phase-0/` | Phase 0 report and threat model |
 

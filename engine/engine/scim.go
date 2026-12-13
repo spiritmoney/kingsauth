@@ -450,8 +450,14 @@ func (c *scimCall) userJSON(user, member, link hostapi.Row) map[string]any {
 	active := member != nil
 	out := map[string]any{
 		"schemas": []string{scimUserSchema}, "id": user["id"], "userName": user["email"], "active": active,
-		"emails": []map[string]any{{"value": user["email"], "primary": true}},
 		"meta":   map[string]any{"resourceType": "User", "created": isoMillis(user["createdAt"]), "lastModified": isoMillis(user["updatedAt"]), "location": c.location("Users", rowString(user, "id"))},
+	}
+	if rowString(user, "email") != "" {
+		out["emails"] = []map[string]any{{"value": user["email"], "primary": true}}
+	} else {
+		// A person with no email (signed in with KingsChat). userName is
+		// required by SCIM, so their id stands in for it.
+		out["userName"] = user["id"]
 	}
 	if n := rowString(user, "name"); n != "" {
 		out["displayName"] = n

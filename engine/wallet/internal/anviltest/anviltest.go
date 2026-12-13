@@ -87,6 +87,19 @@ func StartAs(t testing.TB, chainID uint64) *Chain {
 	} else {
 		args = append(args, "--chain-id", fmt.Sprint(chainID), "--base-fee", "1000000000")
 	}
+	// Extra flags for anvil, for trying another hardfork, for example:
+	// KINGSAUTH_ANVIL_ARGS="--hardfork prague".
+	extra := strings.Fields(os.Getenv("KINGSAUTH_ANVIL_ARGS"))
+	// Pin the hardfork on a local chain. Without it, newer anvil versions pick
+	// the hardfork of the chain id (Ethereum Sepolia's id gets one that is too
+	// old for the Safe contracts, and account creation fails with AA13). Not
+	// on OP Stack chains (Base and friends): anvil runs those in its OP mode,
+	// where "cancun" is not a hardfork name and it refuses to start.
+	opStack := map[uint64]bool{10: true, 8453: true, 84532: true, 11155420: true}
+	if fork == "" && !opStack[chainID] && !strings.Contains(strings.Join(extra, " "), "--hardfork") {
+		args = append(args, "--hardfork", "cancun")
+	}
+	args = append(args, extra...)
 	cmd := exec.Command(bin, args...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -100,7 +113,7 @@ func StartAs(t testing.TB, chainID uint64) *Chain {
 			c.ID = n.Uint64()
 			break
 		}
-		if i > 100 {
+		if i > 600 { // a minute: CI machines running other packages' tests can be slow
 			t.Fatal("anvil did not start")
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -222,7 +235,16 @@ func (c *Chain) SendOps(ops ...*safe.UserOp) (txHash string, ok bool) {
 		c.t.Logf("handleOps: %v", err)
 		return "", false
 	}
-	return txHash, c.Mined(txHash)
+	if c.Mined(txHash) {
+		return txHash, true
+	}
+	// Say why it failed: replay the call, whose error carries the revert reason.
+	var out string
+	err := c.try("eth_call", &out, map[string]string{
+		"from": Funder, "to": evm.ChecksumAddress(safe.EntryPoint), "data": "0x" + hex.EncodeToString(data), "gas": "0x1e8480",
+	}, "latest")
+	c.t.Logf("handleOps reverted: %v", err)
+	return txHash, false
 }
 
 // Mined waits for a transaction's receipt and reports its status.

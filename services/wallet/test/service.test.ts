@@ -15,7 +15,7 @@ function setup() {
   const mails: { to: string; subject: string; text: string }[] = [];
   const store = memoryStore();
   const app = createApp({
-    store, signer: dev, adminToken: "admin-secret", now: () => clock.t, region: "test",
+    store, signer: dev, adminToken: "admin-secret", dashboardToken: "dash-secret", now: () => clock.t, region: "test",
     mailer: { async send(to, subject, text) { mails.push({ to, subject, text }); } },
     providers: [stubProvider("usd", "hook"), stubProvider("ngn", "hook"), stubProvider("espees", "hook")],
     rates: { ngn: 1500, espees: 2 },
@@ -282,4 +282,105 @@ test("the admin routes are off without a token", async () => {
   const app = createApp({ store: memoryStore(), signer: dev, mailer: { async send() {} }, providers: [], rates: { ngn: 1, espees: 1 } });
   const res = await app(new Request("https://wallet.test/v1/admin/status", { headers: { authorization: "Bearer " } }));
   assert.equal(res.status, 401);
+});
+
+// ----- the hosted dashboard speaks for developers it has signed in -----
+
+test("dashboard: only with its token and a valid developer id; the developer is made on first use", async () => {
+  const s = setup();
+  const as = (id: string, extra: Record<string, string> = {}) => ({ token: "dash-secret", headers: { "x-kingsauth-developer": id, ...extra } });
+  assert.equal((await s.call("GET", "/v1/me", { token: "wrong", headers: { "x-kingsauth-developer": "kd_u1" } })).status, 401);
+  assert.equal((await s.call("GET", "/v1/me", { token: "dash-secret", headers: { "x-kingsauth-developer": "dev_u1" } })).status, 401);
+  assert.equal((await s.call("GET", "/v1/me", { token: "dash-secret" })).status, 401);
+  const me = await s.call("GET", "/v1/me", as("kd_u1"));
+  assert.equal(me.status, 200);
+  assert.deepEqual(me.json.developer, { id: "kd_u1", email: "" }); // a person who signed in with KingsChat may have no email
+  const withEmail = await s.call("GET", "/v1/me", as("kd_u2", { "x-kingsauth-email": "Ruth@Example.com" }));
+  assert.equal(withEmail.json.developer.email, "ruth@example.com");
+});
+
+test("dashboard: without DASHBOARD_TOKEN set, the way in is off", async () => {
+  const app = createApp({
+    store: memoryStore(), signer: dev, mailer: { async send() {} }, providers: [], rates: { ngn: 1, espees: 1 },
+  });
+  const r = await app(new Request("https://wallet.test/v1/me", { headers: { authorization: "Bearer undefined", "x-kingsauth-developer": "kd_u1" } }));
+  assert.equal(r.status, 401);
+});
+
+test("projects can be renamed and deleted, only by their developer", async () => {
+  const s = setup();
+  const a = { token: "dash-secret", headers: { "x-kingsauth-developer": "kd_a" } };
+  const b = { token: "dash-secret", headers: { "x-kingsauth-developer": "kd_b" } };
+  const made = await s.call("POST", "/v1/projects", { ...a, body: { name: "Notes" } });
+  const id = made.json.project.id as string;
+  const key = made.json.apiKey as string;
+  assert.equal((await s.call("PATCH", `/v1/projects/${id}`, { ...b, body: { name: "Mine now" } })).status, 404);
+  assert.equal((await s.call("PATCH", `/v1/projects/${id}`, { ...a, body: { name: "" } })).status, 400);
+  const renamed = await s.call("PATCH", `/v1/projects/${id}`, { ...a, body: { name: "Notes app" } });
+  assert.equal(renamed.json.project.name, "Notes app");
+  await s.report({ id, key }, s.events(3));
+  assert.equal((await s.call("DELETE", `/v1/projects/${id}`, b)).status, 404);
+  assert.equal((await s.call("DELETE", `/v1/projects/${id}`, a)).status, 200);
+  assert.equal((await s.call("GET", "/v1/projects", a)).json.projects.length, 0);
+  assert.equal((await s.call("POST", "/v1/entitlement", { token: key })).status, 401, "a deleted project's key must stop working");
+  assert.equal(await s.store.count("usage", { projectId: id }), 0);
+});
+
+test("keys: several per project, each shown once, each revocable, usage signed by any live key", async () => {
+  const s = setup();
+  const a = { token: "dash-secret", headers: { "x-kingsauth-developer": "kd_a" } };
+  const made = await s.call("POST", "/v1/projects", { ...a, body: { name: "Notes" } });
+  const id = made.json.project.id as string;
+  const first = { id, key: made.json.apiKey as string };
+  const second = await s.call("POST", `/v1/projects/${id}/keys`, { ...a, body: { name: "CI" } });
+  assert.equal(second.status, 201);
+  const secondKey = { id, key: second.json.apiKey as string };
+  const list = await s.call("GET", `/v1/projects/${id}/keys`, a);
+  assert.deepEqual(list.json.keys.map((k: any) => k.name), ["Default key", "CI"]);
+  assert.ok(!JSON.stringify(list.json).includes(secondKey.key.split("_")[2]), "a key is never shown again");
+  for (const k of [first, secondKey]) {
+    assert.equal((await s.call("POST", "/v1/entitlement", { token: k.key })).status, 200);
+    assert.equal((await s.report(k, s.events(1, "k" + k.key.slice(-4)))).json.accepted, 1);
+  }
+  assert.equal((await s.call("DELETE", `/v1/projects/${id}/keys/${second.json.key.id}`, a)).status, 200);
+  assert.equal((await s.call("POST", "/v1/entitlement", { token: secondKey.key })).status, 401);
+  assert.equal((await s.report(secondKey, s.events(1, "late"))).status, 401);
+  assert.equal((await s.call("DELETE", `/v1/projects/${id}/keys/nope`, a)).status, 404);
+  assert.equal((await s.call("DELETE", `/v1/projects/${id}/keys/default`, a)).status, 200);
+  assert.equal((await s.call("POST", "/v1/entitlement", { token: first.key })).status, 401);
+  assert.equal((await s.call("GET", `/v1/projects/${id}/keys`, a)).json.keys.length, 0);
+});
+
+test("the owner's switch: off and on by the developer, but not over the operator's", async () => {
+  const s = setup();
+  const a = { token: "dash-secret", headers: { "x-kingsauth-developer": "kd_a" } };
+  const made = await s.call("POST", "/v1/projects", { ...a, body: { name: "Notes" } });
+  const id = made.json.project.id as string;
+  const off = await s.call("POST", `/v1/projects/${id}/kill`, { ...a, body: { on: true } });
+  assert.deepEqual([off.json.project.disabled, off.json.project.disabledBy], [true, "owner"]);
+  assert.equal((await s.entitlement({ key: made.json.apiKey })).reason, "disabled");
+  const on = await s.call("POST", `/v1/projects/${id}/kill`, { ...a, body: { on: false } });
+  assert.equal(on.json.project.disabled, false);
+  // The operator's switch wins.
+  await s.call("POST", "/v1/admin/kill", { token: "admin-secret", body: { scope: id, on: true } });
+  assert.equal((await s.call("GET", `/v1/projects/${id}`, a)).json.project.disabledBy, "operator");
+  const refused = await s.call("POST", `/v1/projects/${id}/kill`, { ...a, body: { on: false } });
+  assert.equal(refused.status, 403);
+  assert.equal(refused.json.error.code, "operator_switch");
+  await s.call("POST", "/v1/admin/kill", { token: "admin-secret", body: { scope: id, on: false } });
+  assert.equal((await s.call("GET", `/v1/projects/${id}`, a)).json.project.disabled, false);
+});
+
+test("entitlement status for a developer: the plan and whether sends are blocked", async () => {
+  const s = setup();
+  const a = { token: "dash-secret", headers: { "x-kingsauth-developer": "kd_a" } };
+  const made = await s.call("POST", "/v1/projects", { ...a, body: { name: "Notes" } });
+  const id = made.json.project.id as string;
+  const e = await s.call("GET", `/v1/projects/${id}/entitlement`, a);
+  assert.equal(e.json.entitlement.plan, "free");
+  assert.equal(e.json.entitlement.blocked, false);
+  assert.ok(e.json.entitlement.expiresAt > e.json.entitlement.issuedAt);
+  for (let i = 0; i < 2; i++) await s.report({ id, key: made.json.apiKey }, s.events(500, `b${i}-`));
+  const full = await s.call("GET", `/v1/projects/${id}/entitlement`, a);
+  assert.deepEqual([full.json.entitlement.blocked, full.json.entitlement.reason], [true, "quota"]);
 });

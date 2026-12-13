@@ -23,24 +23,32 @@ KingsAuth is a framework-agnostic, universal authentication and authorization fr
   - `src/cli`: `npx kingsauth init | migrate | generate | doctor | secret | rotate-wallet-key`.
   - `migrations/`: versioned plain SQL (`NNNN_name.sql`). Never edit an applied file; add a new one.
   - `scripts/test-db.sh` throwaway Postgres; `scripts/setup-test.ts` the timed empty-app-to-sign-in test.
-- `services/wallet/` the hosted wallet service (Node, Postgres): developer sign-up, projects and project keys, usage counting, plans and payment through a provider interface (stub adapters only), signed entitlements, kill switches, health page. It never holds keys or funds. Docs in `docs/wallet-service/` (README and runbook).
+- `services/wallet/` the hosted wallet service (Node, Postgres): developer sign-up, projects and project keys, usage counting, plans and payment through a provider interface (stub adapters only), signed entitlements, kill switches, health page. It never holds keys or funds. The dashboard speaks for developers through `DASHBOARD_TOKEN`; routes for rename, delete, several keys per project, an owner kill switch (an operator switch overrides it) and entitlement status serve the dashboard. Docs in `docs/wallet-service/` (README and runbook).
+- `apps/dashboard/` the developer dashboard for what KingsAuth hosts (Node server plus a plain JavaScript single-page app, no build step). Signs people in with KingsAuth itself (email, passkeys, KingsChat), mounted at `/api/auth/*`; its own JSON API at `/dash/*` checks the session and the person's role in the project's team, then calls `services/wallet` with `DASHBOARD_TOKEN` and the header `x-kingsauth-developer`. Each project has a KingsAuth organization as its team (roles owner, admin, developer, viewer in `teamRoles`); `links.ts` maps projects to organizations (`dashboard_project` table). Screens: sign up and in, projects (create, rename, delete), API keys (shown once), usage against the 1,000 free transactions, plan with entitlement status and an upgrade button marked "Payments not live", kill switch, team. No inline scripts or styles (strict CSP). Styled only with the design system (below): `public/ds/` is a committed copy made by `npm run build -w kingsauth-dashboard`, never edited. Tests: `test/dashboard.test.ts` (API) and `test/browser.test.ts` (Playwright, pinned to the preinstalled version; skips only when no browser launches and never in CI).
+- `apps/docs/` the docs website, built from `docs/**/*.md` (the single source) into static files in `dist/` with relative links: search, copy buttons, a Markdown copy of every page, `llms.txt` (the source file), `llms-full.txt`, a link and anchor check (`npm run check-links -w kingsauth-docs`, run in CI). `npm run build -w kingsauth-docs`. A new Markdown page in `docs/` appears by itself under "More" unless listed in `groups` in `src/build.ts`.
+- `design-system/` the KingsAuth design system (tokens.json, generated tokens.css, fonts, logos, component reference; its README is the rule book). Black and white only, dark default with `data-theme` light, square corners (2px on text inputs), hairlines, no shadows, mono for headings and controls, Inter for body, 44px controls, 57px top bar. Edit it only on its own branch; the apps get copies (`node scripts/design-system.mjs sync`, `check` runs in CI). `scripts/design-rules.mjs` is the browser check of those rules used by the dashboard and docs tests.
+- `scripts/dev.mjs` (`npm run dev`) starts a throwaway Postgres, the wallet service, the dashboard and the docs site, with emails printed in the window.
 - `docs/` user docs (setup, config, routes, errors, cli) and `llms.txt`; copied into the package at build. Keep them in step with the code.
 - `docs/phase-0/` Phase 0 report, threat model, key-splitting library choice.
 - `docs/phase-1/` Phase 1 report with the setup timing and the agent trial.
 - `docs/phase-2/` Phase 2 report and the audit scope for key splitting.
 - `docs/phase-3/` Phase 3 report and the audit scope for smart accounts, session keys and wallet hardening.
 - `docs/phase-4/` Phase 4 report and the audit scope for the full external audit (everything since Phase 2).
+- `docs/release/mvp-report.md` what is done for the first release and what waits on the owner, with the exact steps to switch each item on.
 
 ## Commands
 
 ```sh
-cd engine && go vet ./... && go test -race ./...   # smart-account tests need anvil (Foundry) in PATH, else they skip
+cd engine && go vet ./... && go test -race -timeout 30m ./...   # smart-account tests need anvil (Foundry) in PATH, else they skip; CI installs it and fails if they skipped. KINGSAUTH_ANVIL_ARGS passes extra flags to anvil
 cd engine && go test -race -tags enterprise ./engine   # the same suite plus SAML, SCIM, OIDC provider, log drains, Sentinel
 engine/wallet/scripts/fork-test.sh <Base Sepolia RPC>   # the same tests on a fork of real chain state
 cd engine/third_party/tss-lib && go test -short ./dklstss   # the trimmed library's own tests (slow)
 npm install && npm run build && npm test   # from the repo root: builds engine.wasm and wallet.wasm (core) and engine-enterprise.wasm (add-on), runs both packages' tests
 export KINGSAUTH_TEST_DATABASE_URL=$(./scripts/test-db.sh)   # Postgres tests skip without it
 node scripts/setup-test.ts   # empty app to working sign-in, timed
+npm run dev                  # Postgres, wallet service, dashboard (3100) and docs (3200) on this machine
+npm test -w kingsauth-dashboard   # API and real-browser tests (npx playwright install chromium once, CI does)
+npm test -w kingsauth-docs        # builds the site, checks every link and anchor, browser tests
 node bench/bench.ts      # size, cold start, per-request cost
 node scripts/size-check.mjs && node scripts/apply-names.mjs --check   # installed size of each package (core under 15 MB); package names in step
 ```
@@ -61,6 +69,9 @@ Needs Go 1.25+ (the go command fetches it on its own when `GOTOOLCHAIN=auto`), N
 - App shares are sealed with `KINGSAUTH_WALLET_KEY`, separate from the app secret, as `v2:<key id>:...` so `KINGSAUTH_WALLET_KEY_PREVIOUS` can open them during a rotation; KingsAuth refuses to start with wallets on and no wallet key. The server never sees the backup unsealed.
 - The main `engine.wasm` stays under 6 MB; wallets live in `wallet.wasm`.
 - Enterprise features (SAML, SCIM, OIDC provider, log drains, Sentinel) are built only into `engine-enterprise.wasm` (build tag `enterprise`); the main engine refuses a config that uses them. The enterprise engine ships in its own add-on package (`packages/kingsauth-enterprise`); the core loads it by itself when one of those features is configured and stops with the package name when it is not installed. Package names are placeholders in `packages/names.json` (`node scripts/apply-names.mjs`; `--check` in CI). The core package must stay under 15 MB installed (`node scripts/size-check.mjs`). KingsChat: no PKCE and no client secret by KingsChat's design; the single-use `origin`, the cookie and the signed-token checks replace them; people are found by KingsChat id, never by email; a person may have no email. Plan features of wallets unlock only with a signed entitlement from the wallet service; release builds pin the production key with `KINGSAUTH_ENTITLEMENT_KEYS`.
+- `user.email` can be null (KingsChat). Any code that reads an email must cope: OIDC omits the email claims, SCIM omits `emails`, labels fall back to name then id, mail to nobody is skipped, an admin-assisted reset is refused with `user_has_no_email`. `noemail_test.go` covers it; add to it when you add a path that reads an email.
+- Both apps follow `design-system/README.md` and each `components/*/README.md` exactly; no colour beyond black, white and grey, and no styles of their own that bypass the tokens.
+- The dashboard and docs site are for what KingsAuth hosts only; payments there stay stubs until the owner connects real providers. The docs site never has its own copy of a page: edit `docs/`.
 - Change `engine/third_party/tss-lib` only to trim it or to route its randomness through the party's own source, never its protocol arithmetic or messages, and record every change in its `KINGSAUTH.md`.
 
 ## Current phase: Phase 4
@@ -70,6 +81,8 @@ Phase 4 is built and tested. Fixes first: replay safety for signing (seed bound 
 Numbers at the end of Phase 4: `engine.wasm` 5.37 MB (86 ms cold start, 0.13 ms per health request), `engine-enterprise.wasm` 6.43 MB, `wallet.wasm` 8.46 MB. hostapi is v0.10.0.
 
 After Phase 4: sign in with KingsChat (tested against a fake KingsChat only), and the package split. The core package is 13.8 MB installed (`engine.wasm` 5.58 MB, `wallet.wasm` 8.46 MB, loaded only with `wallets`); the add-on is 6.3 MB. The unused Rust `mpc/` folder is gone. CI is `.github/workflows/ci.yml`.
+
+After the package split: the MVP round added handling of people with no email, Foundry in CI (the smart account tests must run, not skip), the developer dashboard, the docs website and `npm run dev`. See `docs/release/mvp-report.md`.
 
 Phase 1 gate: the agent half passed in 58 seconds. The person half has not been run. Phase 0 gate 2 is open on the funded testnet broadcast, which the project owner runs.
 
@@ -87,7 +100,8 @@ Phase 1 gate: the agent half passed in 58 seconds. The person half has not been 
 10. Decide where the backup party runs during wallet creation and recovery. What is left of the window is in the threat model.
 11. Try KingsChat sign-in against the real KingsChat with test credentials (the tests use a fake that follows the published endpoints). The login path may be `/login` or `/log-in`; set `kingschat.loginPath` if needed.
 12. Wallets that facilitate Espees transactions, through the same chain table, once the Espees network's testnet is available.
-13. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer putting large features in the enterprise build or small hand-written code over large standard packages.
+13. Go through the owner list in `docs/release/mvp-report.md` (payments, hosting, npm names, KingsChat run, person trial, licence review).
+14. Keep `engine.wasm` under 6 MB: check the size after every change that adds an import (`go list -deps`), and prefer putting large features in the enterprise build or small hand-written code over large standard packages.
 
 ## Writing rules for docs and user-facing text
 

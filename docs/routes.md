@@ -409,7 +409,7 @@ Newest first. `email` and `id` find one person. `limit` is 1 to 1000.
 200 { "reset": { "id": "...", "userId": "...", "executeAt": 1767312000000 } }
 ```
 
-`409 reset_pending` when one is already waiting.
+`409 reset_pending` when one is already waiting. `400 user_has_no_email` when the person has no email address, since they could not be told about the reset or cancel it.
 
 ### POST /admin/users/reset/cancel
 
@@ -552,7 +552,7 @@ From the app's server, as a form: `grant_type=authorization_code`, `code`, `redi
 
 ### GET /oidc/userinfo
 
-`Authorization: Bearer <access_token>`. `{ "sub", "name", "email", "email_verified" }`, as far as the scopes allow. `401 invalid_token` when the token is unknown, expired or revoked. Also answers `POST`.
+`Authorization: Bearer <access_token>`. `{ "sub", "name", "email", "email_verified" }`, as far as the scopes allow. A person with no email address (someone who signed in with KingsChat and has none) gets no `email` or `email_verified` claim, in the ID token or here. `401 invalid_token` when the token is unknown, expired or revoked. Also answers `POST`.
 
 ### GET /oidc/grants
 
@@ -615,7 +615,7 @@ The base address is `{baseURL}{basePath}/scim/v2`. Every call carries `Authoriza
 | Call | What it does |
 | --- | --- |
 | `GET /ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | What is supported: PATCH and filters, no bulk, no sorting. |
-| `GET /Users`, `GET /Users/{id}` | Members of the whole organization. `filter` takes `userName eq "..."`, `externalId eq "..."` or `id eq "..."`. `startIndex` and `count` (at most 200). |
+| `GET /Users`, `GET /Users/{id}` | Members of the whole organization. A member with no email address (signed in with KingsChat) shows their id as `userName` and has no `emails`. `filter` takes `userName eq "..."`, `externalId eq "..."` or `id eq "..."`. `startIndex` and `count` (at most 200). |
 | `POST /Users` | `userName` (an email address), `name`, `displayName`, `externalId`, `active`. Makes a new person or adds an existing one whose email is confirmed, as a member with `scim.defaultRole`. `409 uniqueness` when they are already here or the existing account is unconfirmed; `400 invalidValue` outside `scim.allowedDomains`. A new person's email is not marked confirmed. |
 | `PUT`, `PATCH /Users/{id}` | Name, `externalId` and `active`. `active: false` (also as `"False"`) removes the person from the organization and all its units, and ends their sessions when that leaves them in no organization. `true` adds them back with the default role. The email cannot change (`400 mutability`). The organization's last owner cannot be switched off (`409 mutability`). |
 | `DELETE /Users/{id}` | The same as switching off, and forgets the provider's `externalId`. The person's account stays. |

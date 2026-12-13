@@ -49,6 +49,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `forbidden` | 403 | An admin route was called by someone whose role is not in `admin.roles`, or a member's role in an organization does not allow the action. | Sign in as an admin, or give the role with `auth.setRole`. In an organization, ask someone with the right role. |
 | `user_banned` | 403 | The account is banned. | Tell the person their account is suspended and how to reach you. |
 | `cannot_ban_admin` | 400 | The user has an admin role. | Remove the role first with `auth.setRole(userId, null)`. |
+| `user_has_no_email` | 400 | An admin-assisted reset was asked for a person with no email address (for example someone who signed in with KingsChat and has none). They could not be told about it or cancel it. | Help them another way; they can still be banned or signed out. |
 | `reset_pending` | 409 | An admin-assisted reset is already waiting for this account. | Wait for it, or cancel it first. |
 | `no_password` | 400 | Step-up with a password on an account that has none. | Use a code or a passkey. |
 | `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |

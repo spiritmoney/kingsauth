@@ -178,6 +178,9 @@ func (e *Engine) markVerified(ctx context.Context, userID string) error {
 
 func (e *Engine) sendVerificationLink(ctx context.Context, user hostapi.Row, callbackURL string) error {
 	email := rowString(user, "email")
+	if email == "" {
+		return nil // nobody to write to
+	}
 	q := url.Values{}
 	token, err := e.issueToken(ctx, "email-verification", "email-verification:"+email, verifyEmailTTL,
 		map[string]string{"userId": rowString(user, "id"), "email": email})

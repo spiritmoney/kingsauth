@@ -274,7 +274,7 @@ Changing the app secret changes the signing keys. Apps that cache the keys pick 
 
 ## Log drains
 
-Sends the audit log (every [event type](routes.md#audit-log) KingsAuth records) to your own HTTP endpoint, so it can live in your log store. Needs the [enterprise build](#enterprise-features).
+Sends the audit log (every [event type](routes.md#get-adminaudituseridtypebeforelimit100) KingsAuth records) to your own HTTP endpoint, so it can live in your log store. Needs the [enterprise build](#enterprise-features).
 
 ```js
 logDrains: { enabled: true, url: "https://logs.example.com/kingsauth", secret: process.env.LOG_DRAIN_SECRET },
@@ -340,7 +340,7 @@ What each action means:
 - **`"step_up"`** lets the sign-in through, but the session must confirm itself again with [`POST /step-up`](routes.md#step-up) before anything sensitive. `GET /session` shows `session.risk` with `flagged` and the `reasons`, so your screens can ask. Confirming makes the session's browser and place the new normal.
 - **`"off"`** switches that signal off.
 
-Every signal is an [audit event](routes.md#audit-log): `sentinel.credential_stuffing`, `sentinel.impossible_travel`, `sentinel.session_hijack`.
+Every signal is an [audit event](routes.md#get-adminaudituseridtypebeforelimit100): `sentinel.credential_stuffing`, `sentinel.impossible_travel`, `sentinel.session_hijack`.
 
 - **Set the position headers only from your own proxy.** Make sure it overwrites them, so a caller cannot send their own. Without that, the travel checks can be dodged.
 - **Addresses and accounts are stored as keyed hashes.** The records expire with the window; sessions keep a browser type (without version numbers) and a rounded position for 90 days.

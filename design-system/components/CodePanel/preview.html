@@ -1,0 +1,12 @@
+<!-- @dsCard group="Layout" height=300 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>CodePanel preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var K = window.KingsAuth, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', { style: { padding: 20, maxWidth: 520 } }, h(K.CodePanel, { title: 'auth.ts (illustrative)', code: 'import { kingsAuth } from "kingsauth"\nimport { prismaAdapter } from "kingsauth/adapters/prisma"\nimport { smtp, emailPassword, wallet }\n  from "kingsauth/plugins"\n\nexport const auth = kingsAuth({\n  database: prismaAdapter(prisma),   // Postgres, required\n  kingschat: { clientId: env.KC_CLIENT_ID },\n  mailer: smtp({ url: env.SMTP_URL }),\n  plugins: [emailPassword(), wallet()],\n})' })));
+</script>
+</body>
+</html>

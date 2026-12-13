@@ -59,6 +59,11 @@ All answers are JSON. Errors look like `{ "error": { "code", "message" } }`.
 | `GET /v1/projects` | developer | Your projects with their plan and this month's usage. |
 | `POST /v1/projects` `{ name }` | developer | `201 { project, apiKey }`. The key is shown once. |
 | `GET /v1/projects/:id` | developer | One project. |
+| `PATCH /v1/projects/:id` `{ name }` | developer | Renames it. |
+| `DELETE /v1/projects/:id` | developer | Deletes it, its keys and its usage counts. Its keys stop working at once. |
+| `GET /v1/projects/:id/keys`, `POST /v1/projects/:id/keys` `{ name }`, `DELETE /v1/projects/:id/keys/:keyId` | developer | List, add (`201 { apiKey }`, shown once) and revoke keys. The key made with the project has the id `default`. Up to 20 added keys. |
+| `GET /v1/projects/:id/entitlement` | developer | The plan, features and whether sends are blocked, as the service would sign them now. |
+| `POST /v1/projects/:id/kill` `{ on }` | developer | The developer's own switch for a project. A project switched off by the operator stays off: `403 operator_switch`. |
 | `GET /v1/projects/:id/usage?month=2027-03` | developer | `{ month, count, included, overageCents }`. |
 | `POST /v1/projects/:id/rotate-key` | developer | A new key; the old one stops. |
 | `POST /v1/projects/:id/plan` `{ plan: "pro", provider: "usd" \| "ngn" \| "espees" }` or `{ plan: "free" }` | developer | Starts a payment, or ends Pro at the end of the paid period. |
@@ -67,5 +72,7 @@ All answers are JSON. Errors look like `{ "error": { "code", "message" } }`.
 | `POST /v1/usage` | signed by the project | Usage events; used by KingsAuth itself. |
 | `POST /v1/payments/:provider/webhook` | provider | A payment settled. |
 | `GET /health`, `GET /status` | anyone | Health as JSON, and as a plain page. |
+
+The hosted dashboard (`apps/dashboard`) reaches the same developer routes with `DASHBOARD_TOKEN` and the header `x-kingsauth-developer: kd_<id>`, for a person it has already signed in with KingsAuth. Without `DASHBOARD_TOKEN` that way in is off.
 
 The operator's own routes (kill switches, running the billing job) are in the [runbook](runbook.md).

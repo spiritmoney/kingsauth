@@ -426,7 +426,7 @@ func (e *Engine) setupTOTP(ctx context.Context, req Request) Response {
 	}
 	return jsonResponse(200, map[string]any{
 		"secret": base32NoPad.EncodeToString(secret),
-		"uri":    totpURI(e.cfg.TwoFactor.Issuer, rowString(user, "email"), secret),
+		"uri":    totpURI(e.cfg.TwoFactor.Issuer, firstNonEmpty(rowString(user, "email"), rowString(user, "name"), rowString(user, "id")), secret),
 	})
 }
 

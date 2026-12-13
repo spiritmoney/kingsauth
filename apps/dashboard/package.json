@@ -1,0 +1,24 @@
+{
+  "name": "kingsauth-dashboard",
+  "version": "0.1.0-phase1",
+  "private": true,
+  "description": "The developer dashboard for what KingsAuth hosts: projects, keys, usage, plan, switches and team. Signs people in with KingsAuth itself.",
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "build": "node ../../scripts/design-system.mjs sync",
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "kingsauth": "*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "playwright": "1.63.0",
+    "typescript": "^7.0.2"
+  }
+}
