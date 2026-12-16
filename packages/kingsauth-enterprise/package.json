@@ -28,7 +28,7 @@
     "build:engine": "./scripts/build-engine.sh",
     "build": "./scripts/build-engine.sh && tsc -p .",
     "prepack": "npm run build",
-    "test": "node --test test/*.test.ts",
+    "test": "node --import ./test/helpers/keep-stdout-clean.mjs --test test/*.test.ts",
     "typecheck": "tsc -p . --noEmit"
   },
   "devDependencies": {

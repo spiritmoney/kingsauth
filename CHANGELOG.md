@@ -6,6 +6,7 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 
 ### Fixed
 
+- **The package tests no longer fail now and then.** The Node test runner talks to each test file over its standard output, and plain text printed there (such as the "kingsauth ready" line) sometimes broke the runner's reading, which failed the whole file with "Unable to deserialize cloned data". The tests now load `test/helpers/keep-stdout-clean.mjs`, which sends plain text to standard error. Tests also use free ports instead of fixed ones, the wallet test waits for a receipt before it reads a balance, and the start-up test no longer cuts its own database connections. CI runs the package suite three times in a row on pull requests that touch `packages/`. See `docs/release/flaky-tests.md`.
 - **The live test network workflow no longer reports a green tick when it tested nothing.** Nightly runs start only when the repository variable `LIVE_TESTNETS_ENABLED` is `true`. A run (nightly or manual) in which no chain has its secrets fails with "Nothing was tested: add TESTNET_FUNDER_KEY and at least one <CHAIN>_RPC_URL secret." When some chains ran and others were skipped, the run passes and the summary lists the skipped chains first. The `testnet-runs` branch records only runs that tested at least one chain. The decisions are in `scripts/live-testnets/gate.sh` and `summary.sh`, tested in CI.
 
 ### Added
