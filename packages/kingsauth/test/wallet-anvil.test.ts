@@ -82,7 +82,13 @@ test("minimal config: start, ensure() makes the wallet, and it sends", { skip },
   const to = "0x000000000000000000000000000000000000dEaD";
   const sent = await w.send({ to, value: "0.25" });
   assert.match(sent.hash!, /^0x[0-9a-f]{64}$/);
-  assert.equal(BigInt((await rpc("base-sepolia", "eth_getBalance", [to, "latest"])).result), 25n * 10n ** 16n);
+  // A busy machine can read the balance a moment before the block is in: look again for a few seconds.
+  let got = 0n;
+  for (let i = 0; i < 50 && got === 0n; i++) {
+    got = BigInt((await rpc("base-sepolia", "eth_getBalance", [to, "latest"])).result);
+    if (got === 0n) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(got, 25n * 10n ** 16n);
   // The client-level calls use the only chain too.
   await client.wallet.send({ to, value: "0.01" });
 });
