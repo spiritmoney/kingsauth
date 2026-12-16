@@ -1,7 +1,12 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError } from "./api.ts";
+import { createClient } from "kingsauth/client";
+import { api } from "./api.ts";
+
+// Made on first use: the page is also rendered on the server, where there is no address to default to.
+let shared: ReturnType<typeof createClient> | undefined;
+const getClient = () => (shared ??= createClient());
 import { useDashboard, useTitle } from "./Shell.tsx";
 import { Button, ErrorBox, Field, Input, Mark } from "./ui.tsx";
 import { MockupCard } from "./ds/index.tsx";
@@ -91,8 +96,10 @@ function RealCard() {
     const email = String(fd.get("email")).trim();
     const password = String(fd.get("password"));
     try {
-      if (mode === "up") await api("POST", "/api/auth/sign-up/email", { email, password, name: String(fd.get("name")).trim() });
-      else await api("POST", "/api/auth/sign-in/email", { email, password });
+      const { error } = mode === "up"
+        ? await getClient().signUp.email({ email, password, name: String(fd.get("name")).trim() })
+        : await getClient().signIn.email({ email, password });
+      if (error) throw new Error(error.message);
       await refreshMe();
       say(mode === "up" ? "Account created." : "Signed in.");
       router.replace("/dashboard");
@@ -103,13 +110,15 @@ function RealCard() {
   async function passkeySignIn() {
     setError("");
     try {
-      const { options } = await api("POST", "/api/auth/passkey/authenticate/options", {});
-      const credential = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) }) as PublicKeyCredential;
-      await api("POST", "/api/auth/passkey/authenticate/verify", { credential: credential.toJSON() });
+      const { error } = await getClient().signIn.passkey();
+      if (error) {
+        if (error.code !== "passkey_cancelled") setError(error.message);
+        return;
+      }
       await refreshMe();
       router.replace("/dashboard");
       router.refresh();
-    } catch (e) { setError(e instanceof ApiError ? e.message : "The passkey was not used. Try again, or sign in with your password."); }
+    } catch { setError("The passkey was not used. Try again, or sign in with your password."); }
   }
 
   const tab = (id: "in" | "up", label: string) => (

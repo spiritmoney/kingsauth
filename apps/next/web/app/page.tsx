@@ -22,6 +22,7 @@ const features: [string, string, string, string][] = [
 
 const authFile = `import { kingsAuth } from "kingsauth";
 import { pgAdapter } from "kingsauth/adapters";
+import { resend } from "kingsauth/plugins";
 import pg from "pg";
 
 export const auth = kingsAuth({
@@ -30,9 +31,14 @@ export const auth = kingsAuth({
   trustedOrigins: [process.env.KINGSAUTH_URL],
   database: pgAdapter(new pg.Pool({ connectionString: process.env.DATABASE_URL })),
 
-  emailAndPassword: { enabled: true },
+  email: {
+    provider: resend({ apiKey: process.env.RESEND_API_KEY }),
+    from: process.env.MAIL_FROM,
+    codes: true,
+  },
   kingschat: { clientId: process.env.KINGSCHAT_CLIENT_ID },
-  passkey: { enabled: true },
+  passkeys: { domain: "example.com" },
+  twoStep: {},
   organizations: { enabled: true },
   wallets: {
     walletKey: process.env.KINGSAUTH_WALLET_KEY,
