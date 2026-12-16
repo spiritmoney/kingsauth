@@ -15,6 +15,7 @@ import { renderHtml } from "./templates.ts";
 import { AuthRequired, signedOutResponse, type User } from "./server.ts";
 
 export { AuthRequired, isAuthRequired, type User } from "./server.ts";
+export { StartupError } from "./startup.ts";
 
 export type { Row, StoreAdapter } from "./store.ts";
 
