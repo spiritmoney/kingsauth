@@ -12,6 +12,9 @@ import { formatFailures, isQuiet, runStartup, StartupError, validateWalletSettin
 import type { EmailMessage, Mailer } from "./plugins/mail.ts";
 import { resolveConfig } from "./config.ts";
 import { renderHtml } from "./templates.ts";
+import { AuthRequired, signedOutResponse, type User } from "./server.ts";
+
+export { AuthRequired, isAuthRequired, type User } from "./server.ts";
 
 export type { Row, StoreAdapter } from "./store.ts";
 
@@ -362,8 +365,15 @@ export interface KingsAuth {
      */
     getAccessToken(userId: string): Promise<string>;
   };
-  /** Resolves the signed-in user from request headers, for server code. */
-  getSession(headers: Headers): Promise<{ user: Row | null; session: Row | null }>;
+  /** Resolves the signed-in user from a request (or its headers), for server code. */
+  getSession(input: Request | Headers): Promise<{ user: User | null; session: Row | null }>;
+  /**
+   * The signed-in person, or throws `AuthRequired`: its `response` is a
+   * redirect to `redirectTo` for a page, or a 401 with a JSON body for a
+   * program. The helpers in kingsauth/next, /express, /hono, /nest,
+   * /sveltekit, /nuxt and /astro do this for you.
+   */
+  requireUser(input: Request | Headers, options?: { redirectTo?: string }): Promise<User>;
   /** Runs work that is due now (see `maintenance`). Safe to call from several servers. */
   maintain(): Promise<MaintainReport>;
   /**
@@ -769,10 +779,18 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return new Response(out.body, { status: out.status, headers: responseHeaders });
   }
 
-  async function getSession(headers: Headers) {
+  async function getSession(input: Request | Headers) {
+    const headers = input instanceof Headers ? input : input.headers;
     const url = new URL((config.basePath ?? "/api/auth") + "/session", config.baseURL);
     const res = await handler(new Request(url, { headers }));
     return res.json();
+  }
+
+  async function requireUser(input: Request | Headers, options: { redirectTo?: string } = {}): Promise<User> {
+    const { user } = await getSession(input);
+    if (user) return user as User;
+    const headers = input instanceof Headers ? input : input.headers;
+    throw new AuthRequired(signedOutResponse(headers, input instanceof Request ? input.url : undefined, options.redirectTo), options.redirectTo);
   }
 
   const plainOptions = {
@@ -814,7 +832,7 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     return info ? { ...info, expiresAt: info.expiresAt ?? null } : null;
   }
 
-  const auth: KingsAuth = { handler, ready: start, getSession, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options,
+  const auth: KingsAuth = { handler, ready: start, getSession, requireUser, maintain, setRole, can, check, verifyApiKey, rotateWalletKey, drainLogs, options,
     kingschat: { getAccessToken: kingschatAccessToken } };
   // For `npx kingsauth doctor`, which runs in this process and checks that
   // no client secret ended up in a browser bundle. Hidden from listing and
