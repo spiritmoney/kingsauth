@@ -136,10 +136,9 @@ export function resolveConfig(config: KingsAuthConfig, production = process.env.
       warnings.push("Emails are printed here, not sent: email.provider is not set. Run `npx kingsauth add email --provider resend` before you deploy.");
     }
   }
+  if (mailer?.problem) failures.push(mailer.problem);
   if (mailer && !email.mailer && mailer.name !== "console" && !from) {
-    if (production || sendsMail || email.provider) {
-      failures.push({ message: "email.from is missing.", fix: 'Add from: process.env.MAIL_FROM to email in auth.ts (for example "Your App <hello@your-domain.com>").' });
-    }
+    failures.push({ message: "email.from is missing.", fix: 'Add from: process.env.MAIL_FROM to email in auth.ts (for example "Your App <hello@your-domain.com>").' });
   }
   if (mailer && mailer.name === "console" && production && email.mailer) {
     warnings.push("The console mailer only prints emails. Use resend(...) or smtp(...) in production.");

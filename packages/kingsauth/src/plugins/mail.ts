@@ -20,6 +20,8 @@ export interface EmailMessage {
 
 export interface Mailer {
   name: string;
+  /** Set when the mailer cannot work as made, such as a missing key. KingsAuth names it at start-up. */
+  problem?: { message: string; fix: string };
   send(message: EmailMessage): Promise<void>;
 }
 
@@ -38,13 +40,15 @@ export function consoleMailer(opts: { log?: (line: string) => void } = {}): Mail
 }
 
 /** Sends through Resend's HTTP API with your API key. */
-export function resendMailer(opts: { apiKey: string; from?: string; fetch?: typeof fetch; baseURL?: string }): Mailer {
-  if (!opts?.apiKey) throw new Error("kingsauth: resend needs apiKey. Set RESEND_API_KEY in your environment.");
+export function resendMailer(opts: { apiKey?: string; from?: string; fetch?: typeof fetch; baseURL?: string }): Mailer {
+  const problem = opts?.apiKey ? undefined : { message: "email.provider is resend(...) but its apiKey is empty.", fix: "Set RESEND_API_KEY in your environment." };
   const doFetch = opts.fetch ?? fetch;
   const base = (opts.baseURL ?? "https://api.resend.com").replace(/\/$/, "");
   return {
     name: "resend",
+    ...(problem ? { problem } : {}),
     async send(m) {
+      if (!opts?.apiKey) throw new Error("RESEND_API_KEY is empty.");
       const from = m.from || opts.from;
       if (!from) throw new Error('no sender: set email.from in auth.ts, for example "Your App <hello@your-domain.com>".');
       const res = await doFetch(`${base}/emails`, {
@@ -82,6 +86,8 @@ export function smtpMailer(opts: SmtpOptions): Mailer {
   return { name: "smtp", send: (m) => smtpSend(opts, m) };
 }
 
+const smtpProblem = (message: string) => ({ message, fix: "Set SMTP_URL in your environment, such as smtps://user:password@smtp.example.com:465." });
+
 /**
  * The connection details of an SMTP server from one address:
  * smtp://user:password@host:587 (starts TLS when the server offers it) or
@@ -105,11 +111,16 @@ export function parseSmtpUrl(raw: string): SmtpOptions {
 export const resend = resendMailer;
 
 /** Sends through any SMTP server: `smtp({ url: process.env.SMTP_URL })`, or the options of smtpMailer. The sender is `email.from`. */
-export function smtp(opts: ({ url: string } & Partial<Omit<SmtpOptions, "host">>) | SmtpOptions): Mailer {
+export function smtp(opts: ({ url: string | undefined } & Partial<Omit<SmtpOptions, "host">>) | SmtpOptions): Mailer {
   if ("url" in opts) {
     const { url, ...rest } = opts;
-    if (!url) throw new Error("kingsauth: smtp needs url. Set SMTP_URL in your environment, such as smtps://user:password@smtp.example.com:465.");
-    return smtpMailer({ ...parseSmtpUrl(url), ...rest });
+    if (!url) return { name: "smtp", problem: smtpProblem("email.provider is smtp(...) but its url is empty."), send: async () => { throw new Error("SMTP_URL is empty."); } };
+    let parsed: SmtpOptions;
+    try { parsed = parseSmtpUrl(url); } catch (e) {
+      const message = (e as Error).message.replace(/^kingsauth: /, "");
+      return { name: "smtp", problem: smtpProblem(message), send: async () => { throw new Error(message); } };
+    }
+    return smtpMailer({ ...parsed, ...rest });
   }
   return smtpMailer(opts);
 }
