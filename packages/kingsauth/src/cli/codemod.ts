@@ -188,6 +188,169 @@ export async function addWallets(text: string, file: string, chains: string[]): 
   return { text: out, added, chains: newChains, keyAdded };
 }
 
+// ---- email, passkeys, two-step ----
+
+export interface Change {
+  text: string;
+  /** The lines that were added, as they now read in the file (imports first). */
+  added: string[];
+}
+
+interface ImportWanted { spec: string; names: string[] }
+
+/** Edits that make sure the names are imported from the module, and the lines that are new. */
+function importEdits(text: string, ast: File, want: ImportWanted): { edits: Edit[]; added: string[] } {
+  const body = ast.program.body as any[];
+  const imports = body.filter((n) => n.type === "ImportDeclaration");
+  if (!imports.length && /\brequire\(/.test(text)) throw new Unsafe("this file uses require, not import");
+  const decls = imports.filter((n) => n.source.value === want.spec && n.importKind !== "type");
+  const have = new Set<string>();
+  for (const d of decls) for (const sp of d.specifiers) if (sp.type === "ImportSpecifier") have.add(sp.imported.name ?? sp.imported.value);
+  const missing = want.names.filter((n) => !have.has(n));
+  if (!missing.length) return { edits: [], added: [] };
+  const named = decls.find((d) => d.specifiers.some((sp: any) => sp.type === "ImportSpecifier"));
+  if (named) {
+    const last = [...named.specifiers].reverse().find((sp: any) => sp.type === "ImportSpecifier");
+    const insert = ", " + missing.join(", ");
+    const line = text.slice(named.start, last.end) + insert + text.slice(last.end, named.end);
+    return { edits: [{ at: last.end, text: insert }], added: line.split("\n") };
+  }
+  const q = quoteStyle(text);
+  const semi = imports.length ? (text[imports[imports.length - 1].end - 1] === ";" ? ";" : "") : ";";
+  const line = `import { ${missing.join(", ")} } from ${q}${want.spec}${q}${semi}`;
+  const at = imports.length ? imports[imports.length - 1].end : 0;
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  return { edits: [{ at, text: imports.length ? nl + line : line + nl }], added: [line] };
+}
+
+interface RootContext {
+  text: string;
+  root: ObjectExpression;
+  rootIndent: string;
+  env: (name: string) => string;
+  q: string;
+  /** This import is needed when something is added. */
+  need: (w: ImportWanted) => void;
+  /** Adds property lines at the end of an object. */
+  append: (obj: ObjectExpression, lines: (indent: string, unit: string) => string[], parentIndent: string) => void;
+  /** The property of the settings with this name, if there is one. */
+  prop: (obj: ObjectExpression, name: string) => ObjectProperty | undefined;
+}
+
+/** The skeleton of every edit to the settings: parse, let `edit` say what to add, apply, check the result still parses. */
+async function editSettings(text: string, file: string, edit: (c: RootContext) => void): Promise<Change | undefined> {
+  const ast = await parseModule(text, file);
+  const root = kingsAuthOptions(ast, file);
+  if (root.properties.some((p) => p.type === "SpreadElement")) throw new Unsafe("the settings use a spread");
+  const edits: Edit[] = [];
+  const objectAdded: string[] = [];
+  const imports: ImportWanted[] = [];
+  const c: RootContext = {
+    need: (w) => { imports.push(w); },
+    text, root, rootIndent: lineIndent(text, root), env: envReader(text), q: quoteStyle(text),
+    append(obj, lines, parentIndent) {
+      const r = appendToObject(text, obj, lines, parentIndent);
+      edits.push(...r.edits);
+      objectAdded.push(...r.added);
+    },
+    prop(obj, name) {
+      if (obj.properties.some((p) => p.type === "SpreadElement")) throw new Unsafe("an object here uses a spread");
+      return obj.properties.find((p) => keyName(p) === name) as ObjectProperty | undefined;
+    },
+  };
+  edit(c);
+  if (!objectAdded.length) return undefined;
+  const importAdded: string[] = [];
+  for (const w of imports) {
+    const r = importEdits(text, ast, w);
+    edits.push(...r.edits);
+    importAdded.push(...r.added);
+  }
+  const out = applyEdits(text, edits);
+  await parseModule(out, file);
+  return { text: out, added: [...importAdded, ...objectAdded] };
+}
+
+export type MailProvider = "resend" | "smtp" | "console";
+export const mailProviders: MailProvider[] = ["resend", "smtp", "console"];
+export type MailExtra = "codes" | "links" | "verify";
+export const mailExtras: MailExtra[] = ["codes", "links", "verify"];
+
+const providerCall = (p: MailProvider, env: (n: string) => string) =>
+  p === "resend" ? `resend({ apiKey: ${env("RESEND_API_KEY")} })`
+  : p === "smtp" ? `smtp({ url: ${env("SMTP_URL")} })`
+  : "consoleMailer()";
+
+/** The email names the provider needs in the environment. */
+export const mailEnvNames = (p: MailProvider): string[] =>
+  p === "resend" ? ["RESEND_API_KEY", "MAIL_FROM"] : p === "smtp" ? ["SMTP_URL", "MAIL_FROM"] : [];
+
+const extraLine = (x: MailExtra, i: string) => x === "codes" ? `${i}codes: true,` : x === "links" ? `${i}links: true,` : `${i}verifyOnSignUp: true,`;
+const extraKey = (x: MailExtra) => x === "verify" ? "verifyOnSignUp" : x;
+
+export function emailLines(i: string, u: string, provider: MailProvider, extras: MailExtra[], env: (n: string) => string): string[] {
+  return [
+    `${i}email: {`,
+    `${i}${u}provider: ${providerCall(provider, env)},`,
+    ...(provider === "console" ? [] : [`${i}${u}from: ${env("MAIL_FROM")},`]),
+    ...extras.map((x) => extraLine(x, i + u)),
+    `${i}},`,
+  ];
+}
+
+const providerImport = (p: MailProvider): ImportWanted => ({ spec: "kingsauth/plugins", names: [p === "console" ? "consoleMailer" : p] });
+
+/** Adds the email settings, or only what is missing from them. Undefined when it is all there. */
+export function addEmail(text: string, file: string, provider: MailProvider, extras: MailExtra[] = []): Promise<Change | undefined> {
+  return editSettings(text, file, (c) => {
+    const email = c.prop(c.root, "email");
+    if (!email) {
+      c.need(providerImport(provider));
+      c.append(c.root, (i, u) => emailLines(i, u, provider, extras, c.env), c.rootIndent);
+      return;
+    }
+    const obj = email.value;
+    if (obj.type !== "ObjectExpression") throw new Unsafe("email is not an object written in place");
+    if (c.prop(obj, "mailer")) throw new Unsafe("email.mailer (the older key) is already set; replace it with provider");
+    const hasProvider = !!c.prop(obj, "provider");
+    const hasFrom = !!c.prop(obj, "from");
+    const lines: ((i: string, u: string) => string[])[] = [];
+    if (!hasProvider) {
+      c.need(providerImport(provider));
+      lines.push((i) => [`${i}provider: ${providerCall(provider, c.env)},`]);
+    }
+    if (!hasFrom && provider !== "console" && !(hasProvider && /consoleMailer/.test(c.text.slice(email.start!, email.end!)))) lines.push((i) => [`${i}from: ${c.env("MAIL_FROM")},`]);
+    for (const x of extras) if (!c.prop(obj, extraKey(x))) lines.push((i) => [extraLine(x, i)]);
+    if (lines.length) c.append(obj, (i, u) => lines.flatMap((l) => l(i, u)), lineIndent(c.text, email));
+  });
+}
+
+export function passkeysLines(i: string, u: string, domain: string, appName: string | undefined, q: string): string[] {
+  return [`${i}passkeys: {`, `${i}${u}domain: ${q}${domain}${q},`, ...(appName ? [`${i}${u}appName: ${q}${appName.replace(/["'\\]/g, "")}${q},`] : []), `${i}},`];
+}
+
+export function addPasskeys(text: string, file: string, domain: string, appName?: string): Promise<Change | undefined> {
+  return editSettings(text, file, (c) => {
+    if (c.prop(c.root, "passkey")) throw new Unsafe("passkey (the older key) is already set; replace it with passkeys: { domain }");
+    const p = c.prop(c.root, "passkeys");
+    if (!p) return c.append(c.root, (i, u) => passkeysLines(i, u, domain, appName, c.q), c.rootIndent);
+    if (p.value.type !== "ObjectExpression") throw new Unsafe("passkeys is not an object written in place");
+    if (!c.prop(p.value, "domain")) c.append(p.value, (i) => [`${i}domain: ${c.q}${domain}${c.q},`], lineIndent(c.text, p));
+  });
+}
+
+export function twoStepLines(i: string, appName: string | undefined, q: string): string[] {
+  return [appName ? `${i}twoStep: { appName: ${q}${appName.replace(/["'\\]/g, "")}${q} },` : `${i}twoStep: {},`];
+}
+
+export function addTwoStep(text: string, file: string, appName?: string): Promise<Change | undefined> {
+  return editSettings(text, file, (c) => {
+    if (c.prop(c.root, "twoFactor")) throw new Unsafe("twoFactor (the older key) is already set; replace it with twoStep");
+    if (c.prop(c.root, "twoStep")) return;
+    c.append(c.root, (i) => twoStepLines(i, appName, c.q), c.rootIndent);
+  });
+}
+
 // ---- start-up files ----
 
 /** Adds `import "<spec>";` after the file's last import, or at the top. Nothing changes when the file already imports it. */

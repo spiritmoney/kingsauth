@@ -282,6 +282,7 @@ func (e *Engine) passkeyRegisterVerify(ctx context.Context, req Request) Respons
 		return e.storeError(err)
 	}
 	e.audit(ctx, userID, "passkey.added", map[string]any{"passkeyId": id, "ip": clientIP(req)})
+	e.securityNotice(ctx, user, securityNoticePasskey)
 	return jsonResponse(200, map[string]any{"passkey": publicPasskey(row)})
 }
 

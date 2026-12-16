@@ -88,8 +88,7 @@ export const auth = kingsAuth({
   baseURL,
   secret: ${env.get("KINGSAUTH_SECRET")}${bang},
   trustedOrigins: [baseURL],
-  database: pgAdapter(new pg.Pool({ connectionString: ${env.get("DATABASE_URL")} })),
-  emailAndPassword: { enabled: true },${kc ? `
+  database: pgAdapter(new pg.Pool({ connectionString: ${env.get("DATABASE_URL")} })),${kc ? `
   kingschat: {
     clientId: ${env.get("KINGSCHAT_CLIENT_ID")}${bang},${kc.apiKey ? `
     apiKey: ${env.get("KINGSCHAT_API_KEY")}, // server only; never give it a public prefix` : ""}

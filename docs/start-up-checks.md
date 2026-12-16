@@ -44,6 +44,20 @@ A problem in a setting that needs no network (the wallet key, the chain names, a
 | `<CHAIN>_RPC_URL is empty.` | Wallets on `<chain>` need an RPC address. Set that variable to the address your node provider gave you for the network ([What an RPC address is](wallet-networks.md#what-an-rpc-address-is)). |
 | `The RPC address for <chain> must start with https://.` | Copy the https address from your provider. `http://` is only for localhost. |
 
+## Email and passkey settings
+
+These stop the app the moment the auth file loads.
+
+| Message | Fix |
+| --- | --- |
+| `email.provider is missing, and something in auth.ts sends email.` | Run `npx kingsauth add email --provider resend` (or smtp). Sign-up confirmation, codes, links, the admin API and organizations all send email. In development KingsAuth prints emails in your terminal instead and warns once. |
+| `email.provider is the console mailer, which only prints emails.` | Use `resend(...)` or `smtp(...)` in production: run `npx kingsauth add email --provider resend`. |
+| `email.provider is resend(...) but its apiKey is empty.` | Set `RESEND_API_KEY` in your environment. |
+| `email.provider is smtp(...) but its url is empty.` | Set `SMTP_URL` in your environment, such as `smtps://user:password@smtp.example.com:465`. |
+| `email.from is missing.` | Add `from: process.env.MAIL_FROM` to `email` in auth.ts (for example `"Your App <hello@your-domain.com>"`). |
+| `passkeys.domain is missing.` | Add `domain` (your site's host) to `passkeys` in auth.ts. |
+| `passkeys.domain is "<domain>" but baseURL's host is "<host>".` | Set `domain` to the host of your `baseURL`, or a parent domain of it. A passkey only works on the domain it was made for. In development this is a warning. |
+
 ## The RPC address, bundler and paymaster
 
 These need a call to your provider. The message shows only the provider's host, never the full address, because the address usually holds an API key.

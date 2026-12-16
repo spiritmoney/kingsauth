@@ -12,7 +12,7 @@ A church app: a zone with groups, groups with cells, leaders who look after thei
 
 ## Before you start
 
-You need a working app ([Quickstart](setup.md)) and a mailer, because invitations go out by email. A **mailer** is the code that sends your email; see [Email](config.md#email).
+You need a working app ([Quickstart](setup.md)) and an email provider, because invitations go out by email. Run `npx kingsauth add email --provider resend`; see [Email](config.md#email).
 
 ## The words
 

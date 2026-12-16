@@ -22,7 +22,7 @@ In your own Postgres database. KingsAuth never sends user data to us. Your user 
 
 ### Does KingsAuth send email?
 
-No. You bring a mailer, such as Resend or SMTP, and KingsAuth hands it each message.
+No. You bring an email provider, such as Resend or SMTP, and KingsAuth hands it each message.
 
 ### Does it come with sign-in screens?
 

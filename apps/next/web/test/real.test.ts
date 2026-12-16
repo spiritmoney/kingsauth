@@ -18,7 +18,7 @@ let skip: string | false = noDatabase;
 let wallet: Awaited<ReturnType<typeof startWalletService>>;
 
 const settings = (extra: Record<string, string> = {}) => ({
-  DATABASE_URL: database!, KINGSAUTH_SECRET: "r".repeat(40), WALLET_SERVICE_URL: wallet.url, DASHBOARD_TOKEN: "dash-token", ...extra,
+  DATABASE_URL: database!, KINGSAUTH_SECRET: "r".repeat(40), WALLET_SERVICE_URL: wallet.url, DASHBOARD_TOKEN: "dash-token", RESEND_API_KEY: "re_test_key", MAIL_FROM: "KingsAuth <test@example.com>", ...extra,
 });
 
 before(async () => {

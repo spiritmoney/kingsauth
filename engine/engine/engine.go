@@ -74,13 +74,19 @@ type EmailVerificationConfig struct {
 
 type EmailOTPConfig struct {
 	Enabled bool `json:"enabled"`
+	// ExpiresInSeconds is how long a code works. Default 300 (5 minutes).
+	ExpiresInSeconds int `json:"expiresInSeconds"`
+	// Attempts is how many tries a code allows before a new one is needed. Default 3.
+	Attempts int `json:"attempts"`
 	// DisableSignUp stops codes from creating new users.
 	DisableSignUp bool `json:"disableSignUp"`
 }
 
 type MagicLinkConfig struct {
-	Enabled       bool `json:"enabled"`
-	DisableSignUp bool `json:"disableSignUp"`
+	Enabled bool `json:"enabled"`
+	// ExpiresInSeconds is how long a link works. Default 900 (15 minutes).
+	ExpiresInSeconds int  `json:"expiresInSeconds"`
+	DisableSignUp    bool `json:"disableSignUp"`
 }
 
 // Request and Response mirror the standard web Request and Response.
@@ -313,6 +319,10 @@ func (e *Engine) Handle(ctx context.Context, req Request) (resp Response) {
 	if e.cfg.Mailer {
 		q := u.Query()
 		switch {
+		case method == "POST" && route == "/email/change":
+			return e.changeEmail(ctx, req)
+		case method == "POST" && route == "/email/change/confirm":
+			return e.confirmChangeEmail(ctx, req)
 		case method == "POST" && route == "/send-verification-email":
 			return e.sendVerificationEmail(ctx, req)
 		case method == "GET" && route == "/verify-email":

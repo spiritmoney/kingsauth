@@ -17,6 +17,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `bad_request` | 400 | The body is not JSON, or a field is missing. | Send JSON with the fields listed in [routes.md](routes.md). |
 | `invalid_email` | 400 | The email address is not valid. | Ask for the address again. |
 | `invalid_name` | 400 | The name is longer than 200 characters. | Shorten it. |
+| `same_email` | 400 | The new email is the one the person already has. | Ask for a different address. |
 | `invalid_type` | 400 | `type` for an email code is not `sign-in` or `email-verification`. | Use one of those two. |
 | `invalid_callback_url` | 400 | A redirect target is not on your site or a trusted origin. | Use a path such as `/dashboard`, or add the origin to `trustedOrigins`. |
 | `weak_password` | 400 | The password is shorter than the minimum (8, or your `password.minLength`), or longer than 256. | Ask for a longer password. |
@@ -25,7 +26,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `email_not_verified` | 403 | Email verification is required and this address is not verified. A new link was sent. | Ask the person to check their inbox. |
 | `origin_not_trusted` | 403 | A `POST` came without an `Origin` header, or from an origin not in `trustedOrigins`. | Add your site's origin to `trustedOrigins`. Scripts must send an `Origin` header. |
 | `invalid_otp` | 400 | The code is wrong or has expired. | Let the person try again, or send a new code. |
-| `too_many_attempts` | 429 | Five wrong codes. The code, or the sign-in waiting for a second step, no longer works. | Send a new code, or sign in again. |
+| `too_many_attempts` | 429 | Too many wrong codes (3 by default). The code, or the sign-in waiting for a second step, no longer works. | Send a new code, or sign in again. |
 | `invalid_token` | 400 | A link or reset token was used, has expired, or is not right. | Ask for a new link. |
 | `kingschat_bad_callback` | 400 | The reply from KingsChat had no code or no state. | Start the sign-in again. |
 | `kingschat_redirect_test` | 400 | The KingsChat portal's Test Redirect URL check reached the callback. The address works; no one was signed in. | Nothing to fix. |
@@ -52,7 +53,7 @@ Redirects (email links and OAuth) carry the code as `?error=<code>` on your `cal
 | `user_has_no_email` | 400 | An admin-assisted reset was asked for a person with no email address (for example someone who signed in with KingsChat and has none). They could not be told about it or cancel it. | Help them another way; they can still be banned or signed out. |
 | `reset_pending` | 409 | An admin-assisted reset is already waiting for this account. | Wait for it, or cancel it first. |
 | `no_password` | 400 | Step-up with a password on an account that has none. | Use a code or a passkey. |
-| `not_found` | 404 | No route matches, or the method is not on (for example email codes without `emailOTP.enabled`). | Check the path and your configuration. |
+| `not_found` | 404 | No route matches, or the method is not on (for example email codes without `email.codes`). | Check the path and your configuration. |
 | `storage_error` | 500 | KingsAuth could not reach the database. | Run `npx kingsauth doctor`. |
 | `internal_error` | 500 | Something unexpected went wrong. It is logged. | Try again; if it keeps happening, check your server logs. |
 
@@ -180,13 +181,12 @@ kingsauth: secret is not set correctly. Set secret to at least 32 random charact
 | `baseURL` | Missing, or not a full URL. |
 | `secret` | Shorter than 32 characters. |
 | `trustedOrigins` | Empty. |
-| `email.mailer` | Email codes, magic links or email verification are on without a mailer. |
-| `passkey` | `rpId` is not your `baseURL`'s host or a parent domain of it, or `userVerification` is not `"required"` or `"preferred"`. |
+| `email.provider`, `email.from` | Something sends email (confirming addresses, codes, links, the admin API, organizations) and a provider or sender is missing, or the provider is the console mailer. In development a missing provider only warns. |
+| `passkeys` | `domain` is missing, or is not your `baseURL`'s host or a parent domain of it (in production), or `userVerification` is not `"required"` or `"preferred"`. |
 | `retention.*` | A number of days is below 0, or `inactiveWarningDays` is below 1 or not fewer than `inactiveAccountDays`. |
-| `email.mailer` (admin) | `admin.enabled` is on without a mailer. People are emailed before an admin resets their account. |
 | `admin.roles` | A role name is empty. |
 | `admin.resetPage`, `admin.passwordResetPage` | Not a path on your site or a trusted origin. |
-| `twoFactor.page` | Not a path on your site or a trusted origin. |
+| `twoStep.page` | Not a path on your site or a trusted origin. |
 | `oauthProviders` | An `id` is not lowercase letters, digits and dashes, is repeated, a `clientId` is missing, an endpoint is not `https`, or `tokenAuth` is not supported. |
 | `database` | Missing. KingsAuth does not run without a database. |
 | `KINGSAUTH_WALLET_KEY` | Wallets are on and it is not set, or it equals `KINGSAUTH_SECRET`. |

@@ -11,6 +11,27 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 
 ### Added
 
+- **Email, codes, links, passkeys and two-step verification are as simple to turn on as wallets, with nothing dropped.** No new sign-in methods.
+  - `npx kingsauth add email --provider resend|smtp|console [--with codes,links,verify]`, `npx kingsauth add passkeys --domain <host> [--app-name]` and `npx kingsauth add two-step`. They use the same code transform, diff, `Apply this change? (y/n)`, `--yes`, `--dry-run` and `--json` as `add wallets`, never touch an env file, and print only the values to add (`RESEND_API_KEY=` and `MAIL_FROM=`, or `SMTP_URL=` and `MAIL_FROM=`). Passkeys and two-step print none. When the file cannot be changed safely, they print the block to paste, imports first, and exit 1.
+  - Grouped settings: `email: { provider, from, logoURL, appName, verifyOnSignUp, password, codes, links }`, `passkeys: { domain, appName }` and `twoStep: { appName }`. The older keys (`emailAndPassword`, `emailVerification`, `emailOTP`, `magicLink`, `passkey`, `twoFactor`, `email.mailer`) still work and log one deprecation line each. When both are set, the new key wins.
+  - `resend({ apiKey })` and `smtp({ url })` in `kingsauth/plugins`; `smtp` takes one URL (`smtps://user:password@host:465`).
+  - Start-up refusals: `email.provider` and `email.from` are required whenever something sends email (sign-up confirmation, codes, links, the admin API, organizations); the console mailer is refused in production; `passkeys.domain` is required and must cover the host of `baseURL` in production. In development a missing provider prints emails in the terminal and warns once. Messages are in `docs/start-up-checks.md`.
+  - A typed client in `kingsauth/client`, `createClient()` with no arguments on the same origin: `signUp.email`, `signIn.email`, `signIn.code.send` and `.verify`, `signIn.link`, `passkey.add`, `signIn.passkey`, `passkey.list`, `passkey.remove`, `twoStep.enable`, `.confirm`, `.disable`, `.verify`, `password.forgot` and `.reset`, `email.verify`, `.change` and `.confirmChange`, `stepUp`, `session` and `signOut`. Every method answers `{ data, error }` with a stable `error.code` and never throws. Passkey calls wrap WebAuthn. `createClient({ onSecondStep })` lets one function handle the second step for every sign-in.
+  - `auth.requireUser(request)` returns the user or throws `AuthRequired` (a redirect for page requests, a 401 for the rest). `auth.getSession` takes a `Request` or `Headers`. Helpers per framework: `kingsauth/next` (`nextAuth`, `authMiddleware`), `kingsauth/express`, `kingsauth/hono`, `kingsauth/nest`, `kingsauth/sveltekit`, `kingsauth/nuxt`, `kingsauth/astro`.
+  - Change email: `POST /email/change` and `POST /email/change/confirm`. A code goes to the new address; the old address is told, and other sessions are signed out. New audit events `email.change_requested` and `email.changed`, new error code `same_email`.
+  - Built-in emails for verify, reset, code, link, email changed, two-step on or off and a new passkey, as HTML and text, with the app name and an optional `email.logoURL`. Any of them can be replaced with `email.templates`.
+  - A notice email is sent when a passkey is added.
+  - Docs: the quickstart, basic usage, email and password, codes and links, passkeys, two-step verification, protect routes, the command line, config and start-up checks pages are rewritten around the commands and the client.
+
+### Changed (read before upgrading)
+
+- **Email and password sign-in is now on by default.** Set `email: { password: false }` to turn it off.
+- **Codes last 5 minutes with 3 tries** (before: 10 minutes, 5 tries). Set `email.codes: { expiresInSeconds, attempts }` to change them.
+- **Production refuses to start** when something sends email and `email.provider` or `email.from` is missing, when the provider is the console mailer, or when `passkeys.domain` does not cover `baseURL`'s host. In development a missing provider prints emails in the terminal.
+- `init` no longer writes `emailAndPassword: { enabled: true }`.
+
+### Also added in this release
+
 - **Wallets are simpler to turn on, with nothing dropped.**
   - `npx kingsauth add wallets --chains base-sepolia` adds the `wallets` block to your auth file (see the next entry). `npx kingsauth init --wallet-chains a,b` writes the same block into a new auth file.
   - Start-up checks. A missing or short `wallets.walletKey`, a key equal to the secret, no chains, an unsupported chain key (the message lists them), a missing `rpcUrl`, and an `rpcUrl` that does not answer or serves another chain id each stop start-up with the setting and the fix. The doctor's checks that need no files run at start-up too: errors stop it, warnings print once. `auth.ready()` resolves when they have passed. `npx kingsauth doctor` stays for CI.

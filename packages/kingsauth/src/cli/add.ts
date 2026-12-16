@@ -3,10 +3,13 @@
 // one, `wallets`. A handler edits the developer's files with the code
 // transform in codemod.ts, never with string edits, shows what it will add,
 // asks, writes, and prints the values to put in the environment. It never
-// reads or writes an env file.
+// reads or writes an env file. `runAdd` is the one flow they share.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { addWallets, envReader, quoteStyle, Unsafe, walletsLines } from "./codemod.ts";
+import {
+  addEmail, addPasskeys, addTwoStep, addWallets, emailLines, envReader, mailEnvNames, mailExtras, mailProviders, passkeysLines, quoteStyle,
+  twoStepLines, Unsafe, walletsLines, type MailExtra, type MailProvider,
+} from "./codemod.ts";
 import { authCandidates } from "./doctor.ts";
 import { detectFramework } from "./init.ts";
 import { planStartupFile, type StartupChange } from "./startup-file.ts";
@@ -15,6 +18,11 @@ import { newSecret, readPackageJson, UsageError, type Ctx } from "./util.ts";
 
 export interface AddOptions {
   chains?: string;
+  provider?: string;
+  /** add email: more to turn on, comma separated (codes, links, verify). */
+  with?: string;
+  domain?: string;
+  appName?: string;
   config?: string;
   dryRun?: boolean;
   json?: boolean;
@@ -22,7 +30,7 @@ export interface AddOptions {
 
 type Adder = (ctx: Ctx, opts: AddOptions) => Promise<number>;
 
-const adders: Record<string, Adder> = { wallets: addWalletsCommand };
+const adders: Record<string, Adder> = { wallets: addWalletsCommand, email: addEmailCommand, passkeys: addPasskeysCommand, "two-step": addTwoStepCommand };
 export const addable = Object.keys(adders);
 
 export async function addCommand(ctx: Ctx, what: string | undefined, opts: AddOptions): Promise<number> {
@@ -67,43 +75,36 @@ function write(cwd: string, file: string, text: string) {
   writeFileSync(p, text);
 }
 
-async function addWalletsCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
-  const chains = chainList(opts.chains);
+/** What one `add` does, apart from the steps they all share. */
+interface AddPlan {
+  /** For --json: "add wallets". */
+  command: string;
+  /** The edited file text, or undefined when everything is there already. Throws Unsafe when the file cannot be edited. */
+  apply: (text: string, file: string) => Promise<{ text: string; added: string[] } | undefined>;
+  /** What to paste when the file cannot be changed safely: lines for the top of the file, then lines for inside kingsAuth({ ... }). */
+  paste: (text: string) => { imports: string[]; inside: string[] };
+  /** The values to put in the environment, given what happened. Only names that are not set up yet. */
+  env: (state: { changed: boolean; unsafe: boolean; text: string }) => Record<string, string>;
+}
+
+async function runAdd(ctx: Ctx, opts: AddOptions, plan: AddPlan): Promise<number> {
   const file = opts.config ?? authCandidates.find((f) => existsSync(join(ctx.cwd, f)));
   if (!file || !existsSync(join(ctx.cwd, file))) throw new UsageError("No auth file found. Run `npx kingsauth init` first.");
   const text = readFileSync(join(ctx.cwd, file), "utf8");
-  const pkg = readPackageJson(ctx.cwd);
-  const framework = detectFramework(pkg);
+  const framework = detectFramework(readPackageJson(ctx.cwd));
 
-  let change: Awaited<ReturnType<typeof addWallets>>;
+  let change: Awaited<ReturnType<AddPlan["apply"]>>;
   let unsafe: string | undefined;
   try {
-    change = await addWallets(text, file, chains);
+    change = await plan.apply(text, file);
   } catch (err) {
     if (!(err instanceof Unsafe)) throw err;
     unsafe = err.message.split("\n")[0].replace(/\.$/, "");
   }
   const startup = await planStartupFile(ctx.cwd, framework, file);
-
-  const keyKnown = text.includes("KINGSAUTH_WALLET_KEY");
-  const newChains = change ? change.chains : chains;
-  const needKey = unsafe ? !keyKnown : !!change && change.keyAdded && !keyKnown;
-  const rpc = newChains.map((c) => envName(c, "RPC_URL"));
+  const values = () => plan.env({ changed: !!change, unsafe: !!unsafe, text });
   const apply = !opts.dryRun;
   const auto = !!ctx.yes || !!opts.json;
-
-  // What to paste when the file cannot be changed safely: the same lines, as they would have been written.
-  const paste = () => {
-    const env = envReader(text);
-    return walletsLines("", "  ", chains, env, quoteStyle(text));
-  };
-
-  const values = (): Record<string, string> => {
-    const v: Record<string, string> = {};
-    if (needKey) v.KINGSAUTH_WALLET_KEY = newSecret();
-    for (const name of rpc) v[name] = "";
-    return v;
-  };
 
   if (opts.json) {
     const done = apply && !unsafe && !!change;
@@ -111,13 +112,13 @@ async function addWalletsCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
     const startupDone = apply && !unsafe && startup && startup.action !== "manual";
     if (startupDone) write(ctx.cwd, startup!.file, (startup as { text: string }).text);
     ctx.out(JSON.stringify({
-      command: "add wallets",
+      command: plan.command,
       file,
       applied: done || !!startupDone,
       changed: !unsafe && !!change,
       reason: unsafe ?? null,
       diff: unsafe ? [] : change?.added ?? [],
-      paste: unsafe ? paste() : null,
+      paste: unsafe ? ((p) => [...p.imports, ...(p.imports.length ? [""] : []), ...p.inside])(plan.paste(text)) : null,
       startupFile: startup ? { file: startup.file, action: startup.action, paste: startup.action === "manual" ? startup.paste : null } : null,
       env: opts.dryRun ? {} : values(),
     }, null, 2));
@@ -126,10 +127,17 @@ async function addWalletsCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
 
   if (unsafe) {
     ctx.out(`  Could not change ${file} safely: ${unsafe}.`);
+    const p = plan.paste(text);
+    if (p.imports.length) {
+      ctx.out("  Add this at the top, skipping what is already there:");
+      ctx.out("");
+      for (const l of p.imports) ctx.out("  " + l);
+      ctx.out("");
+    }
     ctx.out("  Add this inside kingsAuth({ ... }), skipping what is already there:");
     ctx.out("");
-    for (const l of paste()) ctx.out("  " + l);
-    printEnv(ctx, needKey ? { KINGSAUTH_WALLET_KEY: newSecret(), ...Object.fromEntries(rpc.map((n) => [n, ""])) } : Object.fromEntries(rpc.map((n) => [n, ""])));
+    for (const l of p.inside) ctx.out("  " + l);
+    printEnv(ctx, values());
     return 1;
   }
 
@@ -150,8 +158,84 @@ async function addWalletsCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
     return 0;
   }
   if (startup) reportStartup(ctx, startup, apply);
-  if (apply && (needKey || rpc.length)) printEnv(ctx, values());
+  if (apply) printEnv(ctx, values());
   return 0;
+}
+
+async function addWalletsCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
+  const chains = chainList(opts.chains);
+  let result: Awaited<ReturnType<typeof addWallets>>;
+  return runAdd(ctx, opts, {
+    command: "add wallets",
+    apply: async (text, file) => (result = await addWallets(text, file, chains)),
+    paste: (text) => ({ imports: [], inside: walletsLines("", "  ", chains, envReader(text), quoteStyle(text)) }),
+    env: ({ unsafe, changed, text }) => {
+      const keyKnown = text.includes("KINGSAUTH_WALLET_KEY");
+      const newChains = result && !unsafe ? result.chains : chains;
+      const needKey = unsafe ? !keyKnown : changed && !!result && result.keyAdded && !keyKnown;
+      return {
+        ...(needKey ? { KINGSAUTH_WALLET_KEY: newSecret() } : {}),
+        ...Object.fromEntries(newChains.map((c) => [envName(c, "RPC_URL"), ""])),
+      };
+    },
+  });
+}
+
+/** The names a file does not mention yet, as empty values to fill in. */
+const unset = (text: string, names: string[]) => Object.fromEntries(names.filter((n) => !text.includes(n)).map((n) => [n, ""]));
+
+async function addEmailCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
+  const provider = opts.provider as MailProvider | undefined;
+  if (!provider || !mailProviders.includes(provider)) {
+    throw new UsageError(`--provider needs one of: ${mailProviders.join(", ")}. For example: npx kingsauth add email --provider resend.`);
+  }
+  const extras = [...new Set((opts.with ?? "").split(",").map((x) => x.trim()).filter(Boolean))] as MailExtra[];
+  for (const x of extras) if (!mailExtras.includes(x)) throw new UsageError(`--with does not know "${x}". Use: ${mailExtras.join(", ")}.`);
+  let added: string[] = [];
+  return runAdd(ctx, opts, {
+    command: "add email",
+    apply: async (text, file) => {
+      const r = await addEmail(text, file, provider, extras);
+      added = r?.added ?? [];
+      return r;
+    },
+    paste: (text) => {
+      const env = envReader(text);
+      const name = provider === "console" ? "consoleMailer" : provider;
+      return { imports: [`import { ${name} } from "kingsauth/plugins";`], inside: emailLines("", "  ", provider, extras, env) };
+    },
+    // Only a provider that was just written needs its values.
+    env: ({ text, unsafe }) => (unsafe || added.some((l) => /\bprovider:/.test(l)) ? unset(text, mailEnvNames(provider)) : {}),
+  });
+}
+
+/** A host such as example.com or localhost: no scheme, port or path. */
+function hostName(raw: string | undefined): string {
+  const d = (raw ?? "").trim().toLowerCase();
+  if (!d) throw new UsageError("--domain needs your site's host, for example: npx kingsauth add passkeys --domain example.com. Use localhost while you build.");
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(d)) {
+    throw new UsageError(`--domain is "${raw}". Use only the host, such as example.com: no https://, no port, no path.`);
+  }
+  return d;
+}
+
+async function addPasskeysCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
+  const domain = hostName(opts.domain);
+  return runAdd(ctx, opts, {
+    command: "add passkeys",
+    apply: (text, file) => addPasskeys(text, file, domain, opts.appName),
+    paste: (text) => ({ imports: [], inside: passkeysLines("", "  ", domain, opts.appName, quoteStyle(text)) }),
+    env: () => ({}),
+  });
+}
+
+async function addTwoStepCommand(ctx: Ctx, opts: AddOptions): Promise<number> {
+  return runAdd(ctx, opts, {
+    command: "add two-step",
+    apply: (text, file) => addTwoStep(text, file, opts.appName),
+    paste: (text) => ({ imports: [], inside: twoStepLines("", opts.appName, quoteStyle(text)) }),
+    env: () => ({}),
+  });
 }
 
 function reportStartup(ctx: Ctx, s: StartupChange, apply: boolean) {
@@ -165,6 +249,7 @@ function reportStartup(ctx: Ctx, s: StartupChange, apply: boolean) {
 }
 
 export function printEnv(ctx: Ctx, values: Record<string, string>) {
+  if (!Object.keys(values).length) return;
   ctx.out("");
   ctx.out("  Add to your environment:");
   ctx.out("");

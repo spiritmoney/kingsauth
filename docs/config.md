@@ -43,57 +43,82 @@ Changing an OAuth provider's client secret (in the provider's console) has a sma
 
 ## Sign-in methods
 
+The grouped keys below are the current way to write settings. `npx kingsauth add email`, `add passkeys` and `add two-step` write them for you.
+
 | Option | Default | What it does |
 | --- | --- | --- |
-| `emailAndPassword.enabled` | `false` | Turns on `sign-up/email`, `sign-in/email`, and, with a mailer, password reset. |
-| `emailVerification.sendOnSignUp` | `false` | Emails a verification link after sign-up with a password. |
-| `emailVerification.required` | `false` | No session until the email is verified. Sign-up answers `verification_sent`, and password sign-in answers `403 email_not_verified` and sends a fresh link. |
-| `emailOTP.enabled` | `false` | Sign-in and email verification with a 6-digit code. A code lasts 10 minutes and allows 5 tries. |
-| `emailOTP.disableSignUp` | `false` | Codes only sign in people who already have an account. |
-| `magicLink.enabled` | `false` | Sign-in with a link sent by email. A link lasts 15 minutes and works once. |
-| `magicLink.disableSignUp` | `false` | Links only sign in people who already have an account. |
+| `email.password` | `true` | Email and password: `sign-up/email`, `sign-in/email`, and, with a provider, password reset. |
+| `email.verifyOnSignUp` | `false` | `true` emails a verification link after sign-up. `"required"` also gives no session until the email is verified: sign-up answers `verification_sent`, and password sign-in answers `403 email_not_verified` and sends a fresh link. |
+| `email.codes` | `false` | Sign-in and email verification with a 6-digit code. `true`, or an object: `expiresInSeconds` (default 300), `attempts` (default 3), `signUp: false` (codes only sign in people who already have an account). |
+| `email.links` | `false` | Sign-in with a link sent by email. `true`, or an object: `expiresInSeconds` (default 900), `signUp: false`. A link works once. |
 | `saml` | none | Sign-in through a company's SAML 2.0 identity provider. See [SAML](#saml). |
 | `oauthProviders` | `[]` | Sign-in with OAuth 2.0 providers. See [OAuth providers](#oauth-providers). |
-| `passkey.enabled` | `false` | Sign-in with passkeys: a fingerprint, face or device PIN instead of a password. See [Passkeys](#passkeys). |
+| `passkeys` | off | Sign-in with passkeys: a fingerprint, face or device PIN instead of a password. Needs `domain`. See [Passkeys](#passkeys). |
 | `admin.enabled` | `false` | The admin API. See [Admin](#admin). |
-| `twoFactor.enabled` | `false` | Lets people add a second step to signing in. See [Two-step verification](#two-step-verification). |
+| `twoStep` | off | Lets people add a second step to signing in. See [Two-step verification](#two-step-verification). |
 
-Email codes, magic links and email verification need a mailer. KingsAuth refuses to start if one of them is on without `email.mailer`.
+Anything that sends email (confirming addresses, codes, links, the admin API, organizations) needs `email.provider` and `email.from`. In production KingsAuth refuses to start without them. In development it prints emails in your terminal and warns once.
+
+### Older keys
+
+Earlier versions used other names. They still work, and KingsAuth logs one line for each that you use: `Deprecated: <key> is the older way to write this. Use <new key>.` When both are set, the new key wins.
+
+| Older key | Use instead |
+| --- | --- |
+| `emailAndPassword.enabled` | `email.password` (now on by default) |
+| `emailVerification.sendOnSignUp`, `.required` | `email.verifyOnSignUp: true` or `"required"` |
+| `emailOTP` (`enabled`, `disableSignUp`, `expiresInSeconds`, `attempts`) | `email.codes` |
+| `magicLink` (`enabled`, `disableSignUp`, `expiresInSeconds`) | `email.links` |
+| `passkey` (`enabled`, `rpId`, `rpName`, `userVerification`) | `passkeys` (`domain`, `appName`, `userVerification`) |
+| `twoFactor` (`enabled`, `issuer`, `page`) | `twoStep` (`appName`, `page`) |
+| `email.mailer`, `email.appName` | `email.provider`, `email.appName` |
 
 ## Email
 
-KingsAuth never sends email itself. You bring the mailer, and KingsAuth hands it each message.
+KingsAuth never sends email itself. You bring a provider, and KingsAuth hands it each message.
+
+```ts
+import { resend } from "kingsauth/plugins";
+
+email: {
+  provider: resend({ apiKey: process.env.RESEND_API_KEY }),
+  from: process.env.MAIL_FROM,
+},
+```
 
 | Option | What it does |
 | --- | --- |
-| `email.mailer` | An object with `name` and `async send(message)`. Three are included in `kingsauth/plugins`. |
+| `email.provider` | Where emails go: `resend(...)`, `smtp(...)` or `consoleMailer()` (development only), or your own object. Required whenever anything sends email. |
+| `email.from` | The sender, such as `"My App <hello@example.com>"`. Required with `resend` and `smtp`. |
 | `email.appName` | The name used in emails. Defaults to the host of `baseURL`. |
+| `email.logoURL` | An `https` address of a logo to show at the top of each email. Optional. |
 | `email.templates` | Your own wording or design, by email kind. |
 | `email.waitUntil` | Optional. For hosts that stop work when the answer is sent, pass the host's `waitUntil` so a send can finish. |
 
-KingsAuth does not wait for your mailer before it answers. If it did, people with an account would get a slower answer than people without one, and that would show who has an account. A send that fails is written to your log, and the person can ask for a new code.
+KingsAuth does not wait for your provider before it answers. If it did, people with an account would get a slower answer than people without one, and that would show who has an account. A send that fails is written to your log, and the person can ask for a new code.
 
-The included mailers:
+The included providers:
 
 ```js
-import { consoleMailer, resendMailer, smtpMailer } from "kingsauth/plugins";
+import { consoleMailer, resend, smtp } from "kingsauth/plugins";
 
-consoleMailer();                                         // prints emails; for development
-resendMailer({ apiKey: process.env.RESEND_API_KEY, from: "My App <hello@example.com>" });
-smtpMailer({
-  host: "smtp.example.com", port: 587,                    // STARTTLS on 587, or secure: true on 465
-  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  from: "My App <hello@example.com>",
-});
+consoleMailer();                              // prints emails; for development, refused in production
+resend({ apiKey: process.env.RESEND_API_KEY });
+smtp({ url: process.env.SMTP_URL });          // smtps://user:password@smtp.example.com:465, or smtp://...:587 (starts TLS)
 ```
 
-`smtpMailer` refuses to send without TLS unless you set `requireTLS: false`, which is only for a local test server. It also takes `tls` (extra TLS options, such as `ca`) and `timeoutMs`.
+An empty `apiKey` or `url` stops the app at start-up with the fix (see [start-up checks](start-up-checks.md#email-and-passkey-settings)). The SMTP provider refuses to send without TLS unless you pass `requireTLS: false`, which is only for a local test server. It also takes `tls` (extra TLS options, such as `ca`) and `timeoutMs`. The older `resendMailer` and `smtpMailer` still work.
+
+### The built-in emails
+
+Every email has a plain HTML version and a text version, made from the same words. Each has a heading, a button when it carries a link, and the code in a large box when it carries a code. The app name comes from `email.appName` and the logo from `email.logoURL`. The kinds: verify your email, reset your password, sign-in code, sign-in link, email changed, two-step turned on or off, a new passkey, and the others in the table below.
 
 To write your own mailer, implement this:
 
 ```ts
 interface EmailMessage {
   to: string;
+  from?: string;                   // email.from
   subject: string;
   text: string;
   html?: string;
@@ -110,27 +135,34 @@ Email kinds and their data:
 | `kind` | When | `data` |
 | --- | --- | --- |
 | `verify-email` | Verification link | `url` |
-| `verify-email-otp` | Verification code | `otp` |
-| `sign-in-otp` | Sign-in code | `otp` |
-| `magic-link` | Sign-in link | `url` |
+| `verify-email-otp` | Verification code | `otp`, `expires` (minutes) |
+| `sign-in-otp` | Sign-in code | `otp`, `expires` (minutes) |
+| `magic-link` | Sign-in link | `url`, `expires` (minutes) |
 | `password-reset` | Reset link | `url` |
+| `email-change-otp` | A code sent to the new address to confirm a change of email | `otp`, `expires` (minutes) |
+| `email-changed` | Sent to the old address after the email changed | none |
 | `existing-account` | Someone tried to sign up with an email that already has an account | none |
-| `security-notice` | Two-step verification was turned on or off, backup codes were replaced, a sign-in account was connected or disconnected, or an account reset was cancelled | `event`: `two_factor_enabled`, `two_factor_disabled`, `backup_codes_replaced`, `account_linked`, `account_unlinked` or `account_reset_cancelled` |
+| `security-notice` | Two-step verification was turned on or off, backup codes were replaced, a passkey was added, a sign-in account was connected or disconnected, or an account reset was cancelled | `event`: `two_factor_enabled`, `two_factor_disabled`, `backup_codes_replaced`, `passkey_added`, `account_linked`, `account_unlinked` or `account_reset_cancelled` |
 | `account-inactive` | The account will be deleted for not being used | `deleteAt` (milliseconds), `url` (your site) |
 | `account-reset` | An admin started a reset of the account | `url` (to cancel), `executeAt` (milliseconds) |
 | `account-reset-done` | The reset happened | `url` (to choose a new password, when passwords are on) |
 | `org-invitation` | Someone was invited to an organization | `url`, `organization`, `unit` (empty for the whole organization), `role`, `inviter` (their name, or empty) |
 
-Templates replace any of `subject`, `text` and `html`:
+Templates replace any of `subject`, `text` and `html`, for one kind:
 
 ```js
 email: {
-  mailer,
+  provider,
+  from: process.env.MAIL_FROM,
   templates: {
-    "sign-in-otp": (data) => ({ subject: `Your code is ${data.otp}`, text: `Your code is ${data.otp}. It works for 10 minutes.` }),
+    "sign-in-otp": (data) => ({ subject: `Your code is ${data.otp}`, text: `Your code is ${data.otp}. It works for ${data.expires} minutes.` }),
   },
 },
 ```
+
+### Changing an email
+
+`client.email.change(newEmail)` sends a code to the new address, and `client.email.confirmChange(code)` finishes. Both need a fresh sign-in ([step-up](routes.md#step-up)). Nothing changes until the code is entered. The old address then gets an `email-changed` email, and every other session is signed out. The code lasts as long as a sign-in code (`email.codes.expiresInSeconds`, 5 minutes) and allows `email.codes.attempts` tries (3). A new address that already has an account gets the same answer as any other, with no email, so the form cannot be used to find out who has an account.
 
 ## Passwords
 
@@ -404,43 +436,42 @@ What KingsAuth checks, in order: the form is bound to the browser that started i
 
 A passkey is a key pair made by the person's device. The private key never leaves the device; KingsAuth keeps only the public key and checks a fresh signature at every sign-in, so there is nothing to steal from your database or to type into a fake site.
 
-```js
-passkey: { enabled: true },
+```ts
+passkeys: { domain: "example.com", appName: "My App" },
 ```
+
+`npx kingsauth add passkeys --domain example.com` writes it.
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `false` | Turns on the passkey routes. |
-| `rpId` | your `baseURL`'s host | The domain passkeys belong to. It may be a parent domain (`example.com` for `app.example.com`) so one passkey works across your subdomains. Choose it once: changing it later means every existing passkey stops working. |
-| `rpName` | `email.appName` | The name the browser shows when someone creates a passkey. |
+| `domain` | none, required | The site passkeys belong to: your `baseURL`'s host, or a parent domain of it (`example.com` for `app.example.com`) so one passkey works across your subdomains. In production KingsAuth refuses to start when it does not cover the host of `baseURL`. Choose it once: changing it later means every existing passkey stops working. |
+| `appName` | `email.appName` | The name the browser shows when someone creates a passkey. |
 | `userVerification` | `"required"` | `"required"` asks for a fingerprint, face or PIN every time. `"preferred"` lets devices without one sign in with a tap. |
 
-People add a passkey while signed in, then sign in with it later. KingsAuth checks the challenge (single use, 5 minutes), the origin (your site or a trusted origin, over `https` outside localhost), the `rpId`, the signature, user verification and the signature counter. A counter that goes backwards suggests a copied key: the sign-in is refused and a `passkey.counter_mismatch` audit event is written. ES256 and RS256 keys are supported, which covers the passkeys made by phones, computers and security keys in use today. Attestation (which device made the passkey) is not requested or checked.
+People add a passkey while signed in, then sign in with it later, and they get an email when one is added. KingsAuth checks the challenge (single use, 5 minutes), the origin (your site or a trusted origin, over `https` outside localhost), the domain, the signature, user verification and the signature counter. A counter that goes backwards suggests a copied key: the sign-in is refused and a `passkey.counter_mismatch` audit event is written. ES256 and RS256 keys are supported, which covers the passkeys made by phones, computers and security keys in use today. Attestation (which device made the passkey) is not requested or checked.
 
-Your screens call the browser for the passkey and send the result as it comes. Modern browsers do the conversions for you:
+Your screens use the client, which talks to the browser for you:
 
-```js
-const { options } = await post("/api/auth/passkey/authenticate/options", {});
-const credential = await navigator.credentials.get({
-  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
-});
-await post("/api/auth/passkey/authenticate/verify", { credential: credential.toJSON() });
+```ts
+await client.passkey.add();
+await client.signIn.passkey();
 ```
 
-Adding one works the same way with `register/options`, `navigator.credentials.create` and `parseCreationOptionsFromJSON`. Every route is in [routes.md](routes.md#passkeys).
+Every route is in [routes.md](routes.md#passkeys). The older `passkey: { enabled, rpId, rpName }` still works.
 
 ## Two-step verification
 
 With two-step verification, signing in takes two things: the usual password, email code, link or OAuth account, and then a code from an authenticator app on the person's phone, a backup code, or a passkey. Each person chooses to turn it on for their own account.
 
-```js
-twoFactor: { enabled: true },
+```ts
+twoStep: {},
 ```
+
+`npx kingsauth add two-step` writes it.
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `false` | Turns on the two-step routes. |
-| `issuer` | `email.appName` | The name authenticator apps show next to the code. |
+| `appName` | `email.appName` | The name authenticator apps show next to the code. |
 | `page` | `/two-factor` | Where sign-ins that end in a redirect (magic links, OAuth) send the person for their second step. |
 | `stepUpSeconds` | 600 | Top-level option. How long a sign-in or [step-up](routes.md#step-up) counts as fresh for sensitive actions. |
 
@@ -454,16 +485,7 @@ How it works:
 
 The authenticator app's secret is stored encrypted with a key made from your `secret`. If you change your `secret`, saved app secrets can no longer be read: people with two-step verification sign in with a backup code or passkey, then set up their app again. Plan a change of `secret` with this in mind.
 
-Your sign-in screen checks for the second step:
-
-```js
-const res = await post("/api/auth/sign-in/email", { email, password });
-const body = await res.json();
-if (body.twoFactorRequired) {
-  // show a code box, then:
-  await post("/api/auth/two-factor/verify", { code });
-}
-```
+Your sign-in screen checks for the second step. Give `createClient` an `onSecondStep` function and every sign-in handles it, or call `client.twoStep.verify(code)` yourself. See [Two-step verification](two-step-verification.md). The older `twoFactor: { enabled, issuer, page }` still works.
 
 Every route is in [routes.md](routes.md#two-step-verification).
 

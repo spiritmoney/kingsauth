@@ -52,7 +52,6 @@ export const auth = kingsAuth({
   secret: process.env.KINGSAUTH_SECRET!,
   trustedOrigins: [new URL(process.env.KINGSAUTH_URL!).origin],
   database: pgAdapter(pool),
-  emailAndPassword: { enabled: true },
   // A serverless function has no hour-long timer. Call auth.maintain() from a schedule instead.
   maintenance: false,
 });
@@ -62,17 +61,27 @@ A pool is a set of open database connections. On Vercel many copies of your app 
 
 ## 4. Who is signed in
 
-On the server, in a server component, a route handler or a server action, read the session from the request headers:
+On the server, in a server component, a route handler or a server action, ask for the signed-in person. `nextAuth` is a small helper that reads the request for you:
 
 ```ts
-import { headers } from "next/headers";
+// lib/session.ts
+import { nextAuth } from "kingsauth/next";
 import { auth } from "@/lib/auth";
 
+export const { getUser, requireUser, withUser } = nextAuth(auth);
+```
+
+```ts
+// app/page.tsx
+import { getUser } from "@/lib/session";
+
 export default async function Page() {
-  const { user } = await auth.getSession(await headers());
+  const user = await getUser(); // null when nobody is signed in
   return user ? <p>Hello, {user.name}</p> : <p>Please sign in.</p>;
 }
 ```
+
+On a private page, `await requireUser()` sends signed-out visitors to `/sign-in` instead. In a route handler, wrap it with `withUser`, and anyone signed out gets a `401`. More in [Protect pages and API routes](protect-routes.md).
 
 Because this page depends on who is asking, Next.js builds it fresh for each visit instead of saving a copy. You do not need to do anything for that.
 
@@ -84,19 +93,21 @@ KingsAuth ships no screens, so you make your own. A form needs to run in the bro
 // app/sign-in/form.tsx
 "use client";
 import { useState } from "react";
+import { createClient } from "kingsauth/client";
+
+const client = createClient();
 
 export function SignInForm() {
   const [error, setError] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const res = await fetch("/api/auth/sign-in/email", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: data.get("email"), password: data.get("password") }),
+    const { error } = await client.signIn.email({
+      email: String(data.get("email")),
+      password: String(data.get("password")),
     });
-    if (res.ok) location.assign("/");
-    else setError((await res.json()).error?.message ?? "Could not sign in.");
+    if (error) setError(error.message);
+    else location.assign("/");
   }
   return (
     <form onSubmit={submit}>
@@ -134,7 +145,7 @@ The browser sends the session cookie back on its own, so the page in step 4 now 
 
 ## Test it
 
-Start your app and open `/api/auth/ok`. It answers with a small JSON note that KingsAuth is running. Then sign up with the `curl` command in the [Quickstart](setup.md#5-test-it-sign-up-and-sign-in), and sign in with the form above.
+Start your app and open `/api/auth/ok`. It answers with a small JSON note that KingsAuth is running. Then sign up from the [Quickstart](setup.md#4-sign-someone-up), and sign in with the form above.
 
 ## Behind the scenes
 

@@ -70,6 +70,8 @@ jobs:
       - run: npm ci
       - name: Build engines and packages
         run: npm run build
+      - name: Install the browser (passkey test with a virtual authenticator)
+        run: npx playwright install --with-deps chromium
       - name: Type check
         run: npm run typecheck -w kingsauth
       - name: Core package tests

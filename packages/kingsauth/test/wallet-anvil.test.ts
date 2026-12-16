@@ -99,6 +99,7 @@ test("minimal config: start, ensure() makes the wallet, and it sends", { skip },
   // docs/release/flaky-tests.md: reading at once sometimes saw the balance from before the block).
   await mined("base-sepolia", sent.hash!);
   assert.equal(BigInt((await rpc("base-sepolia", "eth_getBalance", [to, "latest"])).result), 25n * 10n ** 16n);
+
   // The client-level calls use the only chain too.
   await client.wallet.send({ to, value: "0.01" });
 });
