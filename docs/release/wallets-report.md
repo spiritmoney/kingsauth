@@ -57,4 +57,4 @@ The Go fork tests (`fork-test.sh`) run only where the network has something they
 
 ## What the owner does
 
-The full list, with where to get free test coins, is in [Run the live test network suite](../hosting/live-testnets.md). In short: make one test-only key, fund it from the faucets, add its key and the RPC addresses as repository secrets, and run the workflow.
+The full list, with where to get free test coins, is in [Run the live test network suite](../hosting/live-testnets.md). In short: make one test-only key, fund it from the faucets, add its key and the RPC addresses as repository secrets, set the variable `LIVE_TESTNETS_ENABLED` to `true`, and run the workflow.

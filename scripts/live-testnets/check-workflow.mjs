@@ -13,7 +13,7 @@ for (const k of keys) {
   const prefix = k.toUpperCase().replace(/-/g, "_");
   if (!yml.includes(`{ chain: ${k}, prefix: ${prefix} }`)) fail(`the matrix lacks ${k} with prefix ${prefix}`);
 }
-for (const needed of ["workflow_dispatch", "schedule:", "TESTNET_FUNDER_KEY", "fork-test.sh", "testnet-runs"]) if (!yml.includes(needed)) fail(`the workflow does not mention ${needed}`);
+for (const needed of ["workflow_dispatch", "schedule:", "TESTNET_FUNDER_KEY", "fork-test.sh", "testnet-runs", "LIVE_TESTNETS_ENABLED", "summary.sh", "gate.sh"]) if (!yml.includes(needed)) fail(`the workflow does not mention ${needed}`);
 if (/echo[^\n]*\$\{?TESTNET_FUNDER_KEY|set -x|secrets\.TESTNET_FUNDER_KEY\s*\}\}"?\s*>>/.test(yml)) fail("the funder key may be printed");
 if (/\$\{\{\s*inputs\.[a-z]+\s*\}\}/.test(yml.replace(/WANTED: \$\{\{ inputs\.chains \}\}/, ""))) fail("an input is used directly in a script; pass it through env");
 if (bad) process.exit(1);
