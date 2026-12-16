@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli/main.ts";
+import { freePort } from "./helpers/ports.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
 
 const skip = process.env.KINGSAUTH_FRAMEWORK_TESTS === "1" ? false : "set KINGSAUTH_FRAMEWORK_TESTS=1 to install Nuxt and run this";
@@ -68,7 +69,7 @@ describe("Nuxt", { skip }, () => {
   test("init writes the server plugin; a missing RPC address is reported when the dev server starts", { timeout: 300_000 }, async () => {
     const r = await main(["init", "--yes", "--no-install", "--framework", "nuxt", "--wallet-chains", "base-sepolia", "--cwd", dir], { out: () => {}, err: () => {} });
     assert.equal(r, 0);
-    const out = await dev(5188, { ...settings, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" }, /Wallets on base-sepolia need an RPC address/);
+    const out = await dev(await freePort(), { ...settings, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" }, /Wallets on base-sepolia need an RPC address/);
     assert.match(out, /✗ kingsauth can't start/);
     assert.match(out, /BASE_SEPOLIA_RPC_URL is empty\./);
     assert.match(out, /Wallets on base-sepolia need an RPC address\./);
@@ -78,7 +79,7 @@ describe("Nuxt", { skip }, () => {
     const rpc = await fakeRpc(84532);
     const db = await freshDatabase(false);
     try {
-      const out = await dev(5189, { ...settings, DATABASE_URL: db.url, BASE_SEPOLIA_RPC_URL: rpc.url }, /kingsauth ready|can't start/);
+      const out = await dev(await freePort(), { ...settings, DATABASE_URL: db.url, BASE_SEPOLIA_RPC_URL: rpc.url }, /kingsauth ready|can't start/);
       assert.match(out, /✓ kingsauth ready/);
     } finally {
       rpc.close();

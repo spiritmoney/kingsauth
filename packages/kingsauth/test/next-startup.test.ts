@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli/main.ts";
+import { freePort } from "./helpers/ports.ts";
 import { freshDatabase, skipWithoutPostgres } from "./helpers/pg.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -69,7 +70,7 @@ describe("Next.js dev server", () => {
   const settings = { KINGSAUTH_SECRET: "s".repeat(40), KINGSAUTH_WALLET_KEY: "k".repeat(40) };
 
   test("a missing RPC address is reported when the server starts, before any request", { timeout: 120_000 }, async () => {
-    const out = await dev(5177, { ...settings, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" }, /Wallets on base-sepolia need an RPC address/);
+    const out = await dev(await freePort(), { ...settings, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" }, /Wallets on base-sepolia need an RPC address/);
     assert.match(out, /✗ kingsauth can't start/);
     assert.match(out, /BASE_SEPOLIA_RPC_URL is empty\./);
     assert.match(out, /Wallets on base-sepolia need an RPC address\./);
@@ -78,7 +79,7 @@ describe("Next.js dev server", () => {
   test("an address for another network is reported at start-up too", { timeout: 120_000 }, async () => {
     const rpc = await fakeRpc(1);
     try {
-      const out = await dev(5178, { ...settings, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", BASE_SEPOLIA_RPC_URL: rpc.url }, /is chain 84532/);
+      const out = await dev(await freePort(), { ...settings, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", BASE_SEPOLIA_RPC_URL: rpc.url }, /is chain 84532/);
       assert.match(out, /serves chain 1, but base-sepolia is chain 84532\./);
     } finally { rpc.close(); }
   });
@@ -87,7 +88,7 @@ describe("Next.js dev server", () => {
     const rpc = await fakeRpc(84532);
     const db = await freshDatabase(false);
     try {
-      const out = await dev(5179, { ...settings, DATABASE_URL: db.url, BASE_SEPOLIA_RPC_URL: rpc.url }, /kingsauth ready|can't start/);
+      const out = await dev(await freePort(), { ...settings, DATABASE_URL: db.url, BASE_SEPOLIA_RPC_URL: rpc.url }, /kingsauth ready|can't start/);
       assert.match(out, /✓ kingsauth ready/);
     } finally { rpc.close(); await db.drop(); }
   });

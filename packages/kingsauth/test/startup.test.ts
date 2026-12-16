@@ -24,7 +24,16 @@ async function freshDatabase(): Promise<{ url: string; drop(): Promise<void> }> 
     async drop() {
       const a = new pg.Client({ connectionString: URL_ });
       await a.connect();
-      await a.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      // pool.end() returns before the server has seen every connection leave. WITH (FORCE) would
+      // cut a connection that is still closing, and its client then reports "terminating connection
+      // due to administrator command" as an uncaught error in whichever test is running. Wait until
+      // the server shows no session on this database, then drop it plainly.
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await a.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1`, [name]);
+        if (rows[0].n === 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await a.query(`DROP DATABASE IF EXISTS ${name}`);
       await a.end();
     },
   };

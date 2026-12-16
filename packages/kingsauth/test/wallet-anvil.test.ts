@@ -6,19 +6,31 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { kingsAuth, memoryAdapter } from "../src/index.ts";
 import { createClient, KingsAuthError, memoryStorage } from "../src/client/index.ts";
+import { freePort } from "./helpers/ports.ts";
 
 const origin = "http://localhost:3000";
 const have = spawnSync("anvil", ["--version"]).status === 0;
 const skip = have ? false : process.env.KINGSAUTH_REQUIRE_ANVIL ? undefined : "needs anvil (Foundry) in PATH";
 const procs: ChildProcess[] = [];
 
-const ports = { "base-sepolia": 18601, "arbitrum-sepolia": 18602 } as const;
+// Chosen in before(): a fixed port is taken when an earlier run left an Anvil behind, and then this test talks to a chain with someone else's balances.
+const ports = { "base-sepolia": 0, "arbitrum-sepolia": 0 };
 const ids = { "base-sepolia": 84532, "arbitrum-sepolia": 421614 } as const;
 const rpc = (chain: keyof typeof ports, method: string, params: unknown[]) =>
   fetch(`http://127.0.0.1:${ports[chain]}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json() as Promise<any>);
 
+async function mined(chain: keyof typeof ports, hash: string) {
+  for (let i = 0; i < 100; i++) {
+    const r = (await rpc(chain, "eth_getTransactionReceipt", [hash])).result;
+    if (r) return r;
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  throw new Error("the transaction was not mined within 5 seconds");
+}
+
 before(async () => {
   if (skip !== false) return;
+  for (const c of Object.keys(ports) as (keyof typeof ports)[]) ports[c] = await freePort();
   for (const c of Object.keys(ports) as (keyof typeof ports)[]) {
     procs.push(spawn("anvil", ["--chain-id", String(ids[c]), "--port", String(ports[c]), "--silent"], { stdio: "ignore" }));
   }
@@ -82,13 +94,12 @@ test("minimal config: start, ensure() makes the wallet, and it sends", { skip },
   const to = "0x000000000000000000000000000000000000dEaD";
   const sent = await w.send({ to, value: "0.25" });
   assert.match(sent.hash!, /^0x[0-9a-f]{64}$/);
-  // A busy machine can read the balance a moment before the block is in: look again for a few seconds.
-  let got = 0n;
-  for (let i = 0; i < 50 && got === 0n; i++) {
-    got = BigInt((await rpc("base-sepolia", "eth_getBalance", [to, "latest"])).result);
-    if (got === 0n) await new Promise((r) => setTimeout(r, 100));
-  }
-  assert.equal(got, 25n * 10n ** 16n);
+  // send() returns when the network has accepted the transaction, as on any chain. Anvil puts it in
+  // a block a moment later, so wait for the receipt before reading the balance (found by
+  // docs/release/flaky-tests.md: reading at once sometimes saw the balance from before the block).
+  await mined("base-sepolia", sent.hash!);
+  assert.equal(BigInt((await rpc("base-sepolia", "eth_getBalance", [to, "latest"])).result), 25n * 10n ** 16n);
+
   // The client-level calls use the only chain too.
   await client.wallet.send({ to, value: "0.01" });
 });

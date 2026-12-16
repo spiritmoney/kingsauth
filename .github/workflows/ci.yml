@@ -82,6 +82,72 @@ jobs:
       - name: Add-on tests
         run: npm test -w @kingsauth/enterprise
 
+  packages-repeat:
+    name: Packages (suite three times in a row, to catch flaky tests)
+    # Only on pull requests that change packages/. A test that fails one run in three
+    # is not trustworthy; see docs/release/flaky-tests.md.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kingsauth_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      KINGSAUTH_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/kingsauth_test
+      KINGSAUTH_REQUIRE_ANVIL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Did this pull request change packages/?
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          if git diff --name-only "$BASE_SHA" HEAD | grep -q '^packages/'; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No change under packages/, so the repeat run is skipped."
+            echo "yes=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changed.outputs.yes == 'true'
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.mod
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.yes == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Foundry (Anvil)
+        if: steps.changed.outputs.yes == 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+      - name: Install and build
+        if: steps.changed.outputs.yes == 'true'
+        run: |
+          npm ci
+          npm run build
+      - name: Install the browser
+        if: steps.changed.outputs.yes == 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Core package tests, three times
+        if: steps.changed.outputs.yes == 'true'
+        run: |
+          for i in 1 2 3; do
+            echo "::group::Run $i of 3"
+            npm test -w kingsauth || { echo "::error::Run $i of 3 failed. A test that passes and fails on the same code is flaky: fix it (docs/release/flaky-tests.md)."; exit 1; }
+            echo "::endgroup::"
+          done
+
   wallet-service:
     name: Wallet service (tests with Postgres)
     runs-on: ubuntu-latest

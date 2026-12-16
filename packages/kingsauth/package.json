@@ -67,7 +67,7 @@
     "build": "./scripts/build-engine.sh && tsc -p . && ./scripts/copy-docs.sh",
     "build:engine": "./scripts/build-engine.sh",
     "prepack": "npm run build",
-    "test": "node --test test/*.test.ts",
+    "test": "node --import ./test/helpers/keep-stdout-clean.mjs --test test/*.test.ts",
     "typecheck": "tsc -p . --noEmit",
     "setup-test": "node scripts/setup-test.ts"
   },

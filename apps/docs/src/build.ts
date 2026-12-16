@@ -26,7 +26,7 @@ const groups: { name: string; pages: string[] }[] = [
     pages: [
       "phase-0/report.md", "phase-0/key-splitting.md", "phase-0/threat-model.md",
       "phase-1/report.md", "phase-2/report.md", "phase-2/audit-scope.md",
-      "phase-3/report.md", "phase-3/audit-scope.md", "phase-4/report.md", "phase-4/audit-scope.md", "release/mvp-report.md", "release/wallets-report.md", "release/testnet-runs.md",
+      "phase-3/report.md", "phase-3/audit-scope.md", "phase-4/report.md", "phase-4/audit-scope.md", "release/mvp-report.md", "release/wallets-report.md", "release/flaky-tests.md", "release/testnet-runs.md",
     ],
   },
 ];
