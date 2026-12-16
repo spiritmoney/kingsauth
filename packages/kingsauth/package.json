@@ -21,6 +21,34 @@
       "types": "./lib/client/index.d.ts",
       "default": "./lib/client/index.js"
     },
+    "./next": {
+      "types": "./lib/frameworks/next.d.ts",
+      "default": "./lib/frameworks/next.js"
+    },
+    "./express": {
+      "types": "./lib/frameworks/express.d.ts",
+      "default": "./lib/frameworks/express.js"
+    },
+    "./hono": {
+      "types": "./lib/frameworks/hono.d.ts",
+      "default": "./lib/frameworks/hono.js"
+    },
+    "./nest": {
+      "types": "./lib/frameworks/nest.d.ts",
+      "default": "./lib/frameworks/nest.js"
+    },
+    "./sveltekit": {
+      "types": "./lib/frameworks/sveltekit.d.ts",
+      "default": "./lib/frameworks/sveltekit.js"
+    },
+    "./nuxt": {
+      "types": "./lib/frameworks/nuxt.d.ts",
+      "default": "./lib/frameworks/nuxt.js"
+    },
+    "./astro": {
+      "types": "./lib/frameworks/astro.d.ts",
+      "default": "./lib/frameworks/astro.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

@@ -38,6 +38,10 @@ Flags
   --kingschat-client-id <id>   init: turn on KingsChat sign-in
   --wallet-chains <list> init: also write the wallets block for these chains (the same as running add wallets)
   --chains <list>        add wallets: chains to turn on, such as base-sepolia,polygon-amoy
+  --provider <name>      add email: resend | smtp | console
+  --with <list>          add email: also turn on codes, links, verify (comma separated)
+  --domain <host>        add passkeys: your site's host, such as example.com (localhost while you build)
+  --app-name <name>      add passkeys, add two-step: the name people see
   --kingschat-api-key <key>    init: KingsChat API key (needs --kingschat-client-id)
   --dry-run              migrate: list what would be applied; add: show the change only
   --print                migrate: print the SQL instead of running it
@@ -81,6 +85,10 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
         strict: { type: "boolean" },
         offline: { type: "boolean" },
         chains: { type: "string" },
+        provider: { type: "string" },
+        with: { type: "string" },
+        domain: { type: "string" },
+        "app-name": { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -105,7 +113,7 @@ export async function main(argv: string[], io: Partial<Ctx> = {}): Promise<numbe
           install: v["no-install"] ? false : v.install ?? (ctx.yes ? true : undefined),
         });
       case "add":
-        return await addCommand(ctx, positionals[1], { chains: v.chains, config: v.config, dryRun: v["dry-run"], json: v.json });
+        return await addCommand(ctx, positionals[1], { chains: v.chains, provider: v.provider, with: v.with, domain: v.domain, appName: v["app-name"], config: v.config, dryRun: v["dry-run"], json: v.json });
       case "migrate":
         return await migrateCommand(ctx, { dbUrl: v["db-url"], dryRun: v["dry-run"], print: v.print });
       case "generate":

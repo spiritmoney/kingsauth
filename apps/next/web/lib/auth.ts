@@ -7,7 +7,7 @@
 // being built, so `next build` needs no database.
 import { kingsAuth, migrate, type KingsAuth } from "kingsauth";
 import { pgAdapter } from "kingsauth/adapters";
-import { consoleMailer, resendMailer } from "kingsauth/plugins";
+import { resend } from "kingsauth/plugins";
 import pg from "pg";
 import { baseURL } from "./env.ts";
 import { linksSQL, pgLinks, type Links } from "./links.ts";
@@ -40,14 +40,14 @@ async function start(): Promise<Runtime> {
     secret: need("KINGSAUTH_SECRET"),
     trustedOrigins: [new URL(baseURL()).origin],
     database: pgAdapter(pool),
-    emailAndPassword: { enabled: true },
-    emailVerification: { sendOnSignUp: true },
-    passkey: { enabled: true, rpName: "KingsAuth dashboard" },
+    passkeys: { domain: new URL(baseURL()).hostname, appName: "KingsAuth dashboard" },
     organizations: { enabled: true, invitationPage: "/dashboard/accept-invitation" },
     permissions: { roles: teamRoles, creatorRole: "owner" },
+    // Without a Resend key emails print in the terminal (development only).
     email: {
-      mailer: env.RESEND_API_KEY ? resendMailer({ apiKey: env.RESEND_API_KEY, from: need("MAIL_FROM") }) : consoleMailer(),
+      verifyOnSignUp: true,
       appName: "KingsAuth dashboard",
+      ...(env.RESEND_API_KEY ? { provider: resend({ apiKey: env.RESEND_API_KEY }), from: need("MAIL_FROM") } : {}),
     },
     ...(env.KINGSCHAT_CLIENT_ID ? { kingschat: { clientId: env.KINGSCHAT_CLIENT_ID, apiKey: env.KINGSCHAT_API_KEY } } : {}),
     // A serverless function has no hour-long timer to run the cleanup on.

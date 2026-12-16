@@ -19,7 +19,7 @@ A working app and a Postgres database for production. Use a separate database fr
 1. **Set the three values** in your production environment: `DATABASE_URL`, `KINGSAUTH_SECRET` (make one with `npx kingsauth secret`) and `KINGSAUTH_URL` (the address people visit, with `https`).
 2. **Run the migrations** against the production database: `npx kingsauth migrate`. Put it in your deploy step, before the new version starts. In development KingsAuth makes its own tables, but in production it never changes the database by itself: if the tables are behind, it refuses to start and prints this command.
 3. **Check `trustedOrigins`.** It must list exactly the addresses your screens post from, using `https`.
-4. **Bring a real mailer.** Replace `consoleMailer()` with Resend or SMTP, and send yourself a code to test it.
+4. **Bring a real email provider.** KingsAuth refuses the console mailer in production. Run `npx kingsauth add email --provider resend` (or `smtp`), set `RESEND_API_KEY` and `MAIL_FROM` in your production environment, and send yourself a code to test it. If you use passkeys, check that `passkeys.domain` matches your live site.
 5. **Keep secrets out of the browser.** `npx kingsauth doctor` checks your built files for your secret, wallet key and OAuth secrets.
 6. **Run maintenance.** On a server that stays up, it runs by itself every hour. If your host runs your app only when someone visits it (called serverless, as Vercel does), set `maintenance: false` and call `auth.maintain()` from a scheduled job. On Vercel that is a cron job that calls a route of yours once an hour, and the route runs `await auth.maintain()`.
 7. **Back up your database.** User data lives only there.

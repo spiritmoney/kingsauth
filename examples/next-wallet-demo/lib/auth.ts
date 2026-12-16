@@ -44,7 +44,6 @@ async function start(): Promise<KingsAuth> {
     secret: need("KINGSAUTH_SECRET"),
     trustedOrigins: [origin, ...(env.VERCEL_URL ? [`https://${env.VERCEL_URL}`] : [])],
     database,
-    emailAndPassword: { enabled: true },
     password: { breachCheck: env.KINGSAUTH_DEMO_NO_BREACH_CHECK !== "1" },
     wallets: {
       walletKey: need("KINGSAUTH_WALLET_KEY"),

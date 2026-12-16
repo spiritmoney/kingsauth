@@ -181,9 +181,18 @@ describe("email methods through the engine", () => {
     assert.equal((await post("/api/auth/sign-in/email", { email: "lin@example.com", password: "a new password" })).status, 200);
   });
 
-  test("email features refuse to start without a mailer", async () => {
-    const noMail = kingsAuth({ baseURL: origin, secret: "m".repeat(32), trustedOrigins: [origin], database: memoryAdapter(), emailOTP: { enabled: true } });
-    await assert.rejects(noMail.handler(new Request(origin + "/api/auth/ok")), /mailer/);
+  test("email features refuse to start in production without a provider", () => {
+    const was = process.env.NODE_ENV;
+    const database = memoryAdapter();
+    process.env.NODE_ENV = "production";
+    try {
+      assert.throws(
+        () => kingsAuth({ baseURL: origin, secret: "m".repeat(32), trustedOrigins: [origin], database, emailOTP: { enabled: true } }),
+        /email\.provider is missing/,
+      );
+    } finally {
+      process.env.NODE_ENV = was;
+    }
   });
 });
 

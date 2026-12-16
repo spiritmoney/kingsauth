@@ -41,13 +41,20 @@ Added in Phase 1.
 | Threat | How KingsAuth handles it | Status |
 | --- | --- | --- |
 | Stolen database used to redeem codes or links | Only keyed hashes of codes and tokens are stored; a code's hash is bound to its purpose and address | Built and tested |
-| Guessing a 6-digit code | 5 tries, then the code is deleted; codes last 10 minutes; sign-in rate limits apply | Built and tested |
+| Guessing a 6-digit code | 3 tries, then the code is deleted; codes last 5 minutes (both can be set with `email.codes`); sign-in rate limits apply. A guess succeeds 3 times in a million | Built and tested |
 | Reusing a link | Magic links (15 minutes), reset links (1 hour) and verification links (24 hours) are deleted in the same step that checks them, so each works once even under concurrent requests | Built and tested |
 | Using one kind of token for another | Every token is tied to its purpose; a reset token cannot verify an email or sign in | Built and tested |
 | Open redirects | `callbackURL` and `redirectTo` must be a path on the site or a URL on a trusted origin | Built and tested |
 | Email bombing | Per-IP and per-address limits on everything that sends mail | Built and tested |
 | Finding out who has an account | Routes that send mail answer the same for every address | Built and tested |
 | A reset link in the wrong hands after use | A password reset signs out every session of that user | Built and tested |
+| Taking over an account by changing its email | Changing the email needs a fresh sign-in (step-up) and a code sent to the new address, so owning the session alone is not enough. The old address is told when it changes, and every other session is signed out, so the real owner finds out and the thief loses the other devices | Built and tested |
+| Finding out who has an account through the change-email form | The answer is `sent` whether or not the new address is taken; no mail goes to a taken address | Built and tested |
+| Quiet changes to a protected account | Turning two-step on or off and adding a passkey each email the person (`security-notice`) | Built and tested |
+| Emails that look like phishing | Built-in emails state the app name, never ask for a password, and carry only one link or one code. Text is escaped in the HTML version, and a logo must be an `https` address | Built and tested |
+| Emails printed instead of sent in production | The console mailer is refused in production at start-up, so codes and links cannot end up in a log by mistake. A missing provider or sender stops start-up too | Built and tested |
+| Passkeys set for the wrong domain | `passkeys.domain` is required, and in production must cover the host of `baseURL`, or start-up stops | Built and tested |
+| Password sign-in on by default | Email and password is now on unless turned off. Passwords are still hashed with argon2id, checked against breaches, and rate limited | Accepted |
 
 ## Sign-in with OAuth providers
 

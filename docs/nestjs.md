@@ -37,7 +37,6 @@ A NestJS app with KingsAuth mounted at `/api/auth`, and a server route that know
      secret: process.env.KINGSAUTH_SECRET!,
      trustedOrigins: [process.env.KINGSAUTH_URL!],
      database: pgAdapter(new pg.Pool({ connectionString: process.env.DATABASE_URL })),
-     emailAndPassword: { enabled: true },
    });
    ```
 

@@ -14,12 +14,50 @@ import (
 
 // Lifetimes and limits for codes and links.
 const (
-	otpTTL           = 10 * time.Minute
-	otpMaxAttempts   = 5
+	otpTTL           = 5 * time.Minute
+	otpMaxAttempts   = 3
 	magicLinkTTL     = 15 * time.Minute
 	verifyEmailTTL   = 24 * time.Hour
 	passwordResetTTL = time.Hour
 )
+
+// codeTTL and codeAttempts are what emailOTP.expiresInSeconds and
+// emailOTP.attempts say, or the defaults: 5 minutes and 3 tries.
+func (e *Engine) codeTTL() time.Duration {
+	if s := e.cfg.EmailOTP.ExpiresInSeconds; s > 0 {
+		return time.Duration(s) * time.Second
+	}
+	return otpTTL
+}
+
+func (e *Engine) codeAttempts() float64 {
+	if n := e.cfg.EmailOTP.Attempts; n > 0 {
+		return float64(n)
+	}
+	return otpMaxAttempts
+}
+
+func (e *Engine) linkTTL() time.Duration {
+	if s := e.cfg.MagicLink.ExpiresInSeconds; s > 0 {
+		return time.Duration(s) * time.Second
+	}
+	return magicLinkTTL
+}
+
+// minutesText says how long a lifetime is, in words for an email.
+func minutesText(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%d seconds", int(d.Seconds()))
+	}
+	m := int((d + 30*time.Second) / time.Minute)
+	if m == 1 {
+		return "1 minute"
+	}
+	if m >= 120 && m%60 == 0 {
+		return fmt.Sprintf("%d hours", m/60)
+	}
+	return fmt.Sprintf("%d minutes", m)
+}
 
 // Every "sent" answer is the same whether or not the address has an
 // account, so these routes cannot be used to find out who is registered.
@@ -307,15 +345,15 @@ func (e *Engine) sendEmailOTP(ctx context.Context, req Request) Response {
 		return e.storeError(err)
 	}
 	ident := otpIdentifier(body.Type, email)
-	if err := e.storeVerification(ctx, ident, e.keyedHash(ident, code), otpTTL, map[string]string{"email": email}); err != nil {
+	if err := e.storeVerification(ctx, ident, e.keyedHash(ident, code), e.codeTTL(), map[string]string{"email": email}); err != nil {
 		return e.storeError(err)
 	}
 	e.sendMail(ctx, e.mailOTP(email, body.Type, code))
 	return jsonResponse(200, sentResponse)
 }
 
-// checkOTP spends one attempt on the code for (kind, email). After five
-// wrong tries the code is deleted and a new one must be requested.
+// checkOTP spends one attempt on the code for (kind, email). After the
+// allowed wrong tries (3 by default) the code is deleted and a new one must be requested.
 func (e *Engine) checkOTP(ctx context.Context, kind, email, code string) *Response {
 	invalid := errorResponse(400, "invalid_otp", "That code is not right or has expired.")
 	store := e.host.Store()
@@ -343,7 +381,7 @@ func (e *Engine) checkOTP(ctx context.Context, kind, email, code string) *Respon
 		r := e.storeError(err)
 		return &r
 	}
-	if n, _ := counted["attempts"].(float64); n > otpMaxAttempts {
+	if n, _ := counted["attempts"].(float64); n > e.codeAttempts() {
 		_ = store.Delete(ctx, "verification", hostapi.Where{"id": rowString(row, "id")})
 		r := errorResponse(429, "too_many_attempts", "Too many wrong codes. Ask for a new one.")
 		return &r
@@ -460,7 +498,7 @@ func (e *Engine) sendMagicLink(ctx context.Context, req Request) Response {
 	if utf8.RuneCountInString(body.Name) > 200 {
 		body.Name = ""
 	}
-	token, err := e.issueToken(ctx, "magic-link", "magic-link:"+email, magicLinkTTL,
+	token, err := e.issueToken(ctx, "magic-link", "magic-link:"+email, e.linkTTL(),
 		map[string]string{"email": email, "name": body.Name})
 	if err != nil {
 		return e.storeError(err)
@@ -597,7 +635,7 @@ func (e *Engine) resetPassword(ctx context.Context, req Request) Response {
 
 func (e *Engine) mailVerifyEmail(to, link string) hostapi.Message {
 	return hostapi.Message{
-		To: to, Kind: "verify-email", Data: map[string]string{"url": link},
+		To: to, Kind: "verify-email", Data: map[string]string{"url": link, "expires": "24 hours"},
 		Subject: "Confirm your email for " + e.cfg.AppName,
 		Text:    fmt.Sprintf("Confirm your email address for %s by opening this link:\n\n%s\n\nThe link works for 24 hours. If you did not sign up, you can ignore this email.", e.cfg.AppName, link),
 	}
@@ -609,23 +647,23 @@ func (e *Engine) mailOTP(to, kind, code string) hostapi.Message {
 		what, msgKind = "confirm your email for", "verify-email-otp"
 	}
 	return hostapi.Message{
-		To: to, Kind: msgKind, Data: map[string]string{"otp": code},
+		To: to, Kind: msgKind, Data: map[string]string{"otp": code, "expires": minutesText(e.codeTTL())},
 		Subject: fmt.Sprintf("%s is your code for %s", code, e.cfg.AppName),
-		Text:    fmt.Sprintf("Use this code to %s %s:\n\n%s\n\nIt works for 10 minutes. If you did not ask for it, you can ignore this email.", what, e.cfg.AppName, code),
+		Text:    fmt.Sprintf("Use this code to %s %s:\n\n%s\n\nIt works for %s. If you did not ask for it, you can ignore this email.", what, e.cfg.AppName, code, minutesText(e.codeTTL())),
 	}
 }
 
 func (e *Engine) mailMagicLink(to, link string) hostapi.Message {
 	return hostapi.Message{
-		To: to, Kind: "magic-link", Data: map[string]string{"url": link},
+		To: to, Kind: "magic-link", Data: map[string]string{"url": link, "expires": minutesText(e.linkTTL())},
 		Subject: "Your sign-in link for " + e.cfg.AppName,
-		Text:    fmt.Sprintf("Open this link to sign in to %s:\n\n%s\n\nIt works once, for 15 minutes. If you did not ask for it, you can ignore this email.", e.cfg.AppName, link),
+		Text:    fmt.Sprintf("Open this link to sign in to %s:\n\n%s\n\nIt works once, for %s. If you did not ask for it, you can ignore this email.", e.cfg.AppName, link, minutesText(e.linkTTL())),
 	}
 }
 
 func (e *Engine) mailPasswordReset(to, link string) hostapi.Message {
 	return hostapi.Message{
-		To: to, Kind: "password-reset", Data: map[string]string{"url": link},
+		To: to, Kind: "password-reset", Data: map[string]string{"url": link, "expires": "1 hour"},
 		Subject: "Reset your password for " + e.cfg.AppName,
 		Text:    fmt.Sprintf("Open this link to choose a new password for %s:\n\n%s\n\nIt works once, for 1 hour. If you did not ask for it, you can ignore this email; your password has not changed.", e.cfg.AppName, link),
 	}
