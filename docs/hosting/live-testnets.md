@@ -1,6 +1,6 @@
 # Run the live test network suite
 
-A GitHub workflow that proves wallets on the real test networks, every night and on request. It needs a few secrets from you, and it skips cleanly while they are missing.
+A GitHub workflow that proves wallets on the real test networks, every night and on request. It needs a few secrets from you and one switch for the nightly run. A run that tested nothing fails, so a green tick always means something was tested.
 
 ```sh
 gh workflow run live-testnets.yml -f chains=base-sepolia
@@ -8,7 +8,7 @@ gh workflow run live-testnets.yml -f chains=base-sepolia
 
 ## What you will set up
 
-Secrets in your repository, one funded test key, and a first run. The workflow is `.github/workflows/live-testnets.yml`.
+Secrets in your repository, one funded test key, the switch for the nightly run, and a first run. The workflow is `.github/workflows/live-testnets.yml`.
 
 ## Before you start
 
@@ -46,7 +46,15 @@ Secrets in your repository, one funded test key, and a first run. The workflow i
    | Polygon Amoy | 0.5 POL | [Polygon](https://faucet.polygon.technology) |
    | BNB Chain Testnet | 0.03 tBNB | [BNB Chain](https://www.bnbchain.org/en/testnet-faucet) |
 
-3. Start a run: open Actions, choose Live test networks, Run workflow, and name the networks (or leave it empty for all that have secrets).
+3. Turn on the nightly run. Open Settings, Secrets and variables, Actions, then the Variables tab, and add a repository variable named `LIVE_TESTNETS_ENABLED` with the value `true`. Without it, the nightly job does not run at all.
+
+4. Start a first run by hand: open Actions, choose Live test networks, Run workflow, and name the networks (or leave it empty for all that have secrets).
+
+## What a run reports
+
+- **Some networks have secrets and some do not.** The run passes. The summary lists the skipped networks at the top, with the reason for each.
+- **No network has its secrets.** The run fails with: `Nothing was tested: add TESTNET_FUNDER_KEY and at least one <CHAIN>_RPC_URL secret.` This applies to nightly and manual runs alike.
+- **The history.** The `testnet-runs` branch records only runs that tested at least one network.
 
 ## What each run does
 
@@ -70,7 +78,7 @@ Open the finished run. Its summary lists each step with a pass, fail or skip, th
 
 ## Behind the scenes
 
-The runner is `scripts/live-testnets`. Without a funder key the workflow does nothing and says so. Without an address for a network, that network is skipped. On every change, CI rehearses the whole suite on a local chain, so the runner itself stays tested between live runs.
+The runner is `scripts/live-testnets`. Each network first decides whether it has what it needs (`gate.sh`); a final summary step counts the networks that ran (`summary.sh`) and fails when the count is zero. CI tests both with `scripts/live-testnets/test/decisions.sh`, so the rules cannot drift. On every change, CI rehearses the whole suite on a local chain, so the runner itself stays tested between live runs.
 
 ## Next steps
 

@@ -1,5 +1,9 @@
 # Runs the wallet suite on real test networks: manually, and every night.
-# It does nothing (and says so) for a chain whose secrets are not set.
+# Scheduled runs start only when the repository variable LIVE_TESTNETS_ENABLED is "true"
+# (Settings > Secrets and variables > Actions > Variables). Without it the nightly job does not run.
+# A run that starts but tests no chain (no secrets) fails, so a green tick always means something ran.
+# A chain whose secrets are not set is skipped and listed at the top of the summary.
+# The decisions are in scripts/live-testnets/gate.sh and summary.sh, tested by test/decisions.sh.
 #
 # Secrets (Settings > Secrets and variables > Actions), see docs/release/wallets-report.md:
 #   TESTNET_FUNDER_KEY         a test-only private key, funded from faucets. Never a key that holds real money.
@@ -31,6 +35,7 @@ concurrency:
 jobs:
   chain:
     name: ${{ matrix.chain }}
+    if: github.event_name != 'schedule' || vars.LIVE_TESTNETS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -54,24 +59,24 @@ jobs:
       PAYMASTER_CONTEXT: ${{ secrets.PAYMASTER_CONTEXT }}
       TEST_TOKEN: ${{ secrets[format('{0}_TEST_TOKEN', matrix.prefix)] }}
     steps:
+      - uses: actions/checkout@v4
       - name: Decide whether this chain runs
         id: gate
+        env:
+          PREFIX: ${{ matrix.prefix }}
+          STATUS_DIR: status
         run: |
-          run=true
-          if [ -n "$WANTED" ] && ! echo ",$WANTED," | tr -d ' ' | grep -q ",$CHAIN_KEY,"; then
-            echo "Not asked for in this run."; run=false
-          elif [ -z "$TESTNET_FUNDER_KEY" ]; then
-            echo "::notice title=$CHAIN_KEY skipped::TESTNET_FUNDER_KEY is not set."; run=false
-          elif [ -z "$RPC_URL" ]; then
-            echo "::notice title=$CHAIN_KEY skipped::The ${{ matrix.prefix }}_RPC_URL secret is not set."; run=false
+          bash scripts/live-testnets/gate.sh
+          if [ "$(cat "status/$CHAIN_KEY.status")" != ran ]; then
+            echo "### $CHAIN_KEY: $(cat "status/$CHAIN_KEY.status")" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          if [ "$run" = false ]; then
-            echo "### ${{ matrix.chain }}: skipped (no secrets, or not asked for)" >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - name: Keep the decision
+        uses: actions/upload-artifact@v4
+        with:
+          name: status-${{ matrix.chain }}
+          path: status/
+          retention-days: 7
 
-      - uses: actions/checkout@v4
-        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v4
         if: steps.gate.outputs.run == 'true'
         with:
@@ -115,10 +120,28 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  summary:
+    name: Summary (fails when nothing was tested)
+    needs: chain
+    if: always() && (github.event_name != 'schedule' || vars.LIVE_TESTNETS_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    outputs:
+      ran: ${{ steps.decide.outputs.ran }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: status-*
+          path: status
+      - name: Count the chains that were tested
+        id: decide
+        run: bash scripts/live-testnets/summary.sh status
+
   record:
     name: Write the results down
-    needs: chain
-    if: always()
+    needs: summary
+    # Only a run that tested at least one chain is recorded.
+    if: always() && needs.summary.result == 'success' && needs.summary.outputs.ran != '0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
