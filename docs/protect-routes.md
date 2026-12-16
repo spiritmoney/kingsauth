@@ -3,8 +3,7 @@
 Signed-out people should not reach private pages or private data. You protect a route by asking KingsAuth who is calling, then who may do what.
 
 ```ts
-const { user } = await auth.getSession(request.headers);
-if (!user) return new Response("Please sign in", { status: 401 });
+const user = await auth.requireUser(request);
 ```
 
 ## What you'll build
@@ -17,16 +16,48 @@ A working app with sign-in ([Quickstart](setup.md)). For permissions, turn on [o
 
 ## Steps
 
-1. **Require a signed-in person.**
+1. **Require a signed-in person.** One line. It returns the user, or stops the request: a page request is sent to your sign-in page, and any other request gets a `401`.
 
    ```ts
-   const { user } = await auth.getSession(request.headers);
-   if (!user) return new Response("Please sign in", { status: 401 });
+   const user = await auth.requireUser(request);
+   ```
+
+   To decide yourself, read the session instead. `user` is `null` when nobody is signed in:
+
+   ```ts
+   const { user } = await auth.getSession(request);
+   ```
+
+   Your framework may have a small helper so you do not write that by hand. Each is imported from `kingsauth/<framework>`.
+
+   | Framework | Helper |
+   | --- | --- |
+   | Next.js | `nextAuth(auth)` gives `getUser()`, `requireUser()` (server components and actions) and `withUser(handler)` (route handlers). `authMiddleware({ protect: ["/dashboard"] })` sends signed-out visitors away early. |
+   | Express | `app.use("/api", requireUser(auth))`, then read `req.user`. |
+   | Hono | `app.use("/api/*", requireUser(auth))`, then `c.get("user")`. |
+   | NestJS | `@UseGuards(createAuthGuard(auth))`, then read `req.user`. |
+   | SvelteKit | `export const handle = authHandle(auth, { protect: ["/dashboard"] })`, then `event.locals.user`. |
+   | Nuxt | `authMiddleware(auth, { protect: ["/dashboard"] })` in a server plugin, or `await requireUser(auth, event)` in a handler. |
+   | Astro | `authMiddleware(auth, { protect: ["/dashboard"] })` in `src/middleware.ts`, then `Astro.locals.user`. |
+
+   Next.js example, in a server component:
+
+   ```ts
+   import { nextAuth } from "kingsauth/next";
+   import { auth } from "@/lib/auth";
+
+   const { requireUser } = nextAuth(auth);
+
+   export default async function Page() {
+     const user = await requireUser(); // signed-out visitors go to /sign-in
+     return <p>Hello, {user.name}</p>;
+   }
    ```
 
 2. **Require a permission.**
 
    ```ts
+   const user = await auth.requireUser(request);
    if (!(await auth.can(user, "post:delete"))) return new Response("Not allowed", { status: 403 });
    ```
 

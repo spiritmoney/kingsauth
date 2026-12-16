@@ -11,7 +11,7 @@ KingsAuth supports several ways to sign in. Turn on the ones your app needs. Peo
 | [Other OAuth providers](oauth-providers.md) | Sign in with another account. | No |
 | [Company sign-in (SAML)](saml.md) | Staff of a company. | No |
 
-A **mailer** is the small piece of code that sends email. KingsAuth never sends email itself: you bring a mailer, such as Resend or SMTP.
+An **email provider** is the account that sends your email, such as Resend or an SMTP server. KingsAuth never sends email itself: you bring one with `npx kingsauth add email`.
 
 ## Which should I choose?
 

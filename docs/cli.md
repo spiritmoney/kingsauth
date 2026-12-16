@@ -70,13 +70,16 @@ Files use `.ts` when the app uses TypeScript, and `.js` or `.mjs` otherwise. `in
 
 ## add
 
-Turns on one more part of KingsAuth in an app that already uses it. Today there is one: `wallets`.
+Turns on one more part of KingsAuth in an app that already uses it. There are four: `wallets`, `email`, `passkeys` and `two-step`.
 
 ```sh
 npx kingsauth add wallets --chains base-sepolia
+npx kingsauth add email --provider resend
+npx kingsauth add passkeys --domain example.com
+npx kingsauth add two-step
 ```
 
-It finds your auth file, and edits it with a code parser rather than text search, so your formatting and comments stay. It shows the lines it will add and asks first:
+Each finds your auth file, and edits it with a code parser rather than text search, so your formatting and comments stay. Each shows the lines it will add and asks first. `add wallets`:
 
 ```txt
   Changes to lib/auth.ts:
@@ -97,24 +100,71 @@ It finds your auth file, and edits it with a code parser rather than text search
   BASE_SEPOLIA_RPC_URL=
 ```
 
-| Flag | What it does |
-| --- | --- |
-| `--chains <list>` | The chains to turn on, comma separated. Required. Main networks are refused: `"base" is a main network. Wallets run on test networks until the audit.` Unknown keys are refused with the list of supported ones. |
-| `--yes`, `-y` | Do not ask. The answer line still prints, as `y`. |
-| `--dry-run` | Print the lines it would add and stop. Nothing is written. |
-| `--json` | One JSON object for scripts and agents, with the new values included (`env`), the added lines (`diff`) and whether it applied. Does not ask. |
-| `--config <file>` | Your auth file, when it is not where `init` puts it. |
+`add email --provider resend`. A line for each new `import` comes first:
 
-What it does and does not do:
+```txt
+  Changes to lib/auth.ts:
 
-- If your auth file already has `wallets`, it adds only the chains that are missing. It never changes or duplicates an entry you wrote. When the wallets block has no `walletKey`, it adds that one line too.
-- If `KINGSAUTH_WALLET_KEY` is already in the file, it prints no new key, only the new `<CHAIN>_RPC_URL=` lines.
-- It also makes sure the start-up file exists (the table under [init](#init)), and prints `✓ Created instrumentation.ts` or `✓ Updated instrumentation.ts` when it had to.
-- When the file cannot be read as code, or the settings are not an object written in place (for example `kingsAuth(config)`, or all on one line), it changes nothing, says why in one line, prints the exact block to paste, and exits with `1`.
+  +  import { resend } from "kingsauth/plugins";
+  +    email: {
+  +      provider: resend({ apiKey: process.env.RESEND_API_KEY }),
+  +      from: process.env.MAIL_FROM,
+  +    },
+
+  Apply this change? (y/n) y
+  ✓ Updated lib/auth.ts
+
+  Add to your environment:
+
+  RESEND_API_KEY=
+  MAIL_FROM=
+```
+
+`add passkeys --domain example.com`, then `add two-step`. Neither prints values to add:
+
+```txt
+  Changes to lib/auth.ts:
+
+  +    passkeys: {
+  +      domain: "example.com",
+  +    },
+
+  Apply this change? (y/n) y
+  ✓ Updated lib/auth.ts
+```
+
+```txt
+  Changes to lib/auth.ts:
+
+  +    twoStep: {},
+
+  Apply this change? (y/n) y
+  ✓ Updated lib/auth.ts
+```
+
+| Flag | Used with | What it does |
+| --- | --- | --- |
+| `--chains <list>` | `wallets` | The chains to turn on, comma separated. Required. Main networks are refused: `"base" is a main network. Wallets run on test networks until the audit.` Unknown keys are refused with the list of supported ones. |
+| `--provider <name>` | `email` | `resend`, `smtp` or `console`. Required. `resend` prints `RESEND_API_KEY=` and `MAIL_FROM=`. `smtp` prints `SMTP_URL=` and `MAIL_FROM=`. `console` prints emails in your terminal, prints no values, and is for development only: KingsAuth refuses it in production. |
+| `--with <list>` | `email` | Also turn on `codes`, `links` and `verify` (confirm addresses on sign-up), comma separated. |
+| `--domain <host>` | `passkeys` | Your site's host, such as `example.com`, or `localhost` while you build. No `https://`, no port, no path. Required. |
+| `--app-name <name>` | `passkeys` | The name people see in the passkey prompt. |
+| `--yes`, `-y` | all | Do not ask. The answer line still prints, as `y`. |
+| `--dry-run` | all | Print the lines it would add and stop. Nothing is written. |
+| `--json` | all | One JSON object for scripts and agents, with the new values included (`env`), the added lines (`diff`) and whether it applied. Does not ask. |
+| `--config <file>` | all | Your auth file, when it is not where `init` puts it. |
+
+What they do and do not do:
+
+- Running a command again adds only what is missing, and says `Nothing to change in lib/auth.ts.` when there is nothing. It never changes or duplicates an entry you wrote.
+- If your auth file already has `wallets`, `add wallets` adds only the chains that are missing, and the `walletKey` line when it is absent. If `KINGSAUTH_WALLET_KEY` is already in the file, it prints no new key, only the new `<CHAIN>_RPC_URL=` lines.
+- `add email` on a file that already has an `email` block adds only the parts that are missing, and prints only the values the file does not already name.
+- `add wallets` also makes sure the start-up file exists (the table under [init](#init)), and prints `✓ Created instrumentation.ts` or `✓ Updated instrumentation.ts` when it had to.
+- When the file cannot be read as code, the settings are not an object written in place (for example `kingsAuth(config)`, or all on one line), or the older `email.mailer`, `passkey` or `twoFactor` keys are already there, it changes nothing, says why in one line, prints the exact block to paste (imports first), and exits with `1`.
 - It never touches an env file. The key it prints is made with a secure random source and goes to your terminal only: not to a file and not to a log.
 - With no auth file it says to run `init` first.
 
-What an RPC address is, where to get one, and why the wallet key must be kept safe are explained in the [wallets quickstart](wallets-quickstart.md#already-using-kingsauth-add-wallets).
+What an RPC address is, where to get one, and why the wallet key must be kept safe are explained in the [wallets quickstart](wallets-quickstart.md#already-using-kingsauth-add-wallets). The settings the email, passkey and two-step commands write are described in [config](config.md#email).
 
 ## migrate
 
