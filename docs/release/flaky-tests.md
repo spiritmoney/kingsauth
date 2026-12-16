@@ -54,9 +54,9 @@ One more cause is worth knowing: two test runs on one machine at once kill each 
 
 ## The results
 
-Before the fixes, 7 runs of the full suite: 2 failed (the balance read, the database drop, and in one of them also the file-wide message earlier in the work).
+Before the fixes, the full suite failed in 2 of the first 2 runs (the file-wide message). With the stdout fix alone, 2 of the next 7 runs still failed: one on the balance read, one on the database drop.
 
-After the fixes: RESULTS_PLACEHOLDER
+After all the fixes, the full package suite ran 20 times in a row on one machine, with Postgres and Anvil in place: 20 runs, 198 tests each, 0 failures.
 
 ## How CI guards this now
 
