@@ -165,33 +165,33 @@ func TestEmailOTPSignIn(t *testing.T) {
 	}
 }
 
-func TestEmailOTPFiveTries(t *testing.T) {
+func TestEmailOTPThreeTries(t *testing.T) {
 	e, h := mailEngine(t, nil)
 	code := sendOTP(t, e, h, "ada@example.com", "sign-in")
 	wrong := "000000"
 	if code == wrong {
 		wrong = "111111"
 	}
-	for i := 1; i <= 5; i++ {
+	for i := 1; i <= 3; i++ {
 		r := post(e, "/api/auth/sign-in/email-otp", `{"email":"ada@example.com","otp":"`+wrong+`"}`, "")
 		if r.Status != 400 {
 			t.Fatalf("try %d: %d %s", i, r.Status, r.Body)
 		}
 	}
-	// The sixth try is refused even with the right code, and the code is gone.
+	// The fourth try is refused even with the right code, and the code is gone.
 	r := post(e, "/api/auth/sign-in/email-otp", `{"email":"ada@example.com","otp":"`+code+`"}`, "")
 	if r.Status != 429 || !strings.Contains(r.Body, "too_many_attempts") {
-		t.Fatalf("sixth try: %d %s", r.Status, r.Body)
+		t.Fatalf("fourth try: %d %s", r.Status, r.Body)
 	}
 	if len(h.data["verification"]) != 0 {
 		t.Fatal("the code should be deleted")
 	}
 }
 
-func TestEmailOTPExpiresAfterTenMinutes(t *testing.T) {
+func TestEmailOTPExpiresAfterFiveMinutes(t *testing.T) {
 	e, h := mailEngine(t, nil)
 	code := sendOTP(t, e, h, "ada@example.com", "sign-in")
-	h.now = h.now.Add(10*time.Minute + time.Second)
+	h.now = h.now.Add(5*time.Minute + time.Second)
 	r := post(e, "/api/auth/sign-in/email-otp", `{"email":"ada@example.com","otp":"`+code+`"}`, "")
 	if r.Status != 400 {
 		t.Fatalf("expired code: %d %s", r.Status, r.Body)

@@ -126,7 +126,7 @@ The link in the email points here. The link lasts 24 hours and works once.
 
 ## Email codes
 
-Needs `emailOTP.enabled` and a mailer. Codes are 6 digits, last 10 minutes and allow 5 tries. Asking for a new code replaces the old one.
+Needs `emailOTP.enabled` and a mailer. Codes are 6 digits, last 5 minutes and allow 3 tries. Both can be changed with `expiresInSeconds` and `attempts` (see [Email codes and links](email-codes-and-magic-links.md)). Asking for a new code replaces the old one.
 
 ### POST /email-otp/send
 
@@ -148,7 +148,7 @@ Signs in, creating the account if it is new (`name` is used then). Receiving the
 | --- | --- |
 | `200 { "user": { ... } }` and a session cookie | Signed in. |
 | `400 invalid_otp` | Wrong or expired code. |
-| `429 too_many_attempts` | Five wrong tries. The code is gone; ask for a new one. |
+| `429 too_many_attempts` | Too many wrong tries (3 by default). The code is gone; ask for a new one. |
 
 ### POST /email-otp/verify-email
 
@@ -160,7 +160,7 @@ Marks the email verified. Answers `200 { "status": "verified" }`, or the same er
 
 ## Magic links
 
-Needs `magicLink.enabled` and a mailer. Links last 15 minutes and work once.
+Needs `magicLink.enabled` and a mailer. Links last 15 minutes (change it with `expiresInSeconds`) and work once.
 
 ### POST /sign-in/magic-link
 
@@ -173,6 +173,30 @@ Needs `magicLink.enabled` and a mailer. Links last 15 minutes and work once.
 ### GET /magic-link/verify?token=...&callbackURL=...
 
 The link in the email points here. Signs in (creating the account if it is new, unless `magicLink.disableSignUp` is on), sets the session cookie and redirects to `callbackURL`, or `/`. A used or expired link redirects to `callbackURL?error=invalid_token`.
+
+## Change email
+
+Needs a mailer and a signed-in person who has proven who they are recently (step-up). The address changes only after a code sent to the new address is entered. When it changes, the old address is told and every other session of the person is signed out.
+
+### POST /email/change
+
+```json
+{ "newEmail": "ada@new-example.com" }
+```
+
+Sends a code to the new address. It lasts as long as other email codes and allows the same number of tries. Always answers `200 { "status": "sent" }`, whether or not another account already has that address. `400 same_email` when it is the address they already have; `403 step_up_required` when the sign-in is not fresh.
+
+### POST /email/change/confirm
+
+```json
+{ "code": "123456" }
+```
+
+| Answer | When |
+| --- | --- |
+| `200 { "status": "changed", "user": { ... } }` | The address is changed and counts as verified. Other sessions are signed out. |
+| `400 invalid_otp` | Wrong or expired code, or somebody else took the address meanwhile. |
+| `429 too_many_attempts` | Too many wrong tries. Ask for a new code. |
 
 ## Password reset
 
@@ -431,7 +455,7 @@ The audit log, newest first. All filters are optional. For the next page, pass t
 200 { "events": [{ "id": "...", "userId": "...", "type": "admin.user_banned", "ipAddress": null, "metadata": { "by": "...", "reason": "spam" }, "createdAt": 1767225600000 }] }
 ```
 
-Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `oidc.code.issued`, `oidc.token.issued`, `oidc.consent.granted`, `oidc.consent.denied`, `oidc.grant.revoked`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `privacy.exported`, `privacy.delete_requested`, `privacy.delete_cancelled`, `privacy.delete_postponed` (the person still owns an organization), `privacy.deleted` and `privacy.consent`, `sentinel.credential_stuffing`, `sentinel.impossible_travel` and `sentinel.session_hijack` from [Sentinel](config.md#sentinel), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
+Event types include `user.created`, `sign_in.success`, `sign_in.failure`, `sign_in.two_factor_required`, `sign_in.banned`, `password.reset`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.backup_code_used`, `two_factor.backup_codes_replaced`, `session.revoked`, `session.step_up`, `passkey.added`, `passkey.removed`, `email.change_requested`, `email.changed`, `account.linked`, `account.unlinked`, `admin.user_banned`, `admin.user_unbanned`, `admin.reset_requested`, `admin.reset_cancelled`, `admin.reset_completed`, `wallet.created`, `wallet.sent`, `wallet.recovered`, `wallet.session.created`, `wallet.session.sent`, `wallet.session.revoked`, and `org.create`, `org.update`, `org.delete`, `org.unit.create`, `org.unit.update`, `org.unit.delete`, `org.member.update`, `org.member.remove`, `org.invitation.create`, `org.invitation.revoke`, `org.invitation.accept`, and `api-key.create`, `api-key.revoke`, `oidc.code.issued`, `oidc.token.issued`, `oidc.consent.granted`, `oidc.consent.denied`, `oidc.grant.revoked`, `scim.token.create`, `scim.token.revoke`, `scim.user.provisioned`, `scim.user.deprovisioned`, `scim.group.changed`, `saml.rejected` (a sign-in response was refused; the metadata says why, never the person's data) and `org.member.joined` (someone was added to an organization by a company sign-in), and `privacy.exported`, `privacy.delete_requested`, `privacy.delete_cancelled`, `privacy.delete_postponed` (the person still owns an organization), `privacy.deleted` and `privacy.consent`, `sentinel.credential_stuffing`, `sentinel.impossible_travel` and `sentinel.session_hijack` from [Sentinel](config.md#sentinel), and `policy.allow`, `policy.deny` and `policy.error` from your [policy function](config.md#your-own-rules).
 
 ## Permissions
 

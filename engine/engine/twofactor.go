@@ -33,6 +33,7 @@ const (
 	securityNoticeEnabled    = "two_factor_enabled"
 	securityNoticeDisabled   = "two_factor_disabled"
 	securityNoticeNewBackups = "backup_codes_replaced"
+	securityNoticePasskey    = "passkey_added"
 )
 
 func (e *Engine) checkTwoFactorConfig() error {
@@ -351,6 +352,7 @@ func (e *Engine) securityNotice(ctx context.Context, user hostapi.Row, event str
 	what := map[string]string{
 		securityNoticeEnabled:    "Two-step verification was turned on for your account.",
 		securityNoticeDisabled:   "Two-step verification was turned off for your account.",
+		securityNoticePasskey:    "A new passkey was added to your account.",
 		securityNoticeNewBackups: "New backup codes were made for your account. The old ones no longer work.",
 		securityNoticeLinked:     "Another sign-in account was connected to your account.",
 		securityNoticeUnlinked:   "A sign-in account was disconnected from your account.",
