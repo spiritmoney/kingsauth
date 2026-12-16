@@ -10,10 +10,13 @@ import {
   type BackupFile, type PRFBlob,
 } from "./backup.ts";
 import { indexedDBStorage, memoryStorage, type WalletStorage } from "./storage.ts";
+import { authApi, type AuthOptions } from "./auth.ts";
+
+export type { AuthError, AuthOptions, AuthSession, PasskeyInfo, Result, SecondStepMethod, SignInData, User } from "./auth.ts";
 
 export { memoryStorage, indexedDBStorage, prfFromPasskey, type WalletStorage, type BackupFile };
 
-export interface ClientOptions {
+export interface ClientOptions extends AuthOptions {
   /** Your app's address. Defaults to the page's origin in a browser. */
   baseURL?: string;
   /** Where your KingsAuth handler is mounted. Default "/api/auth". */
@@ -787,7 +790,7 @@ export function createClient(options: ClientOptions = {}) {
     },
   };
 
-  return { request, wallet };
+  return { request, wallet, ...authApi(request, options) };
 }
 
 export type KingsAuthClient = ReturnType<typeof createClient>;
