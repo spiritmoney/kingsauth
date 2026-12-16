@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. Versions follow semantic vers
 
 ## Unreleased
 
+### Fixed
+
+- **The live test network workflow no longer reports a green tick when it tested nothing.** Nightly runs start only when the repository variable `LIVE_TESTNETS_ENABLED` is `true`. A run (nightly or manual) in which no chain has its secrets fails with "Nothing was tested: add TESTNET_FUNDER_KEY and at least one <CHAIN>_RPC_URL secret." When some chains ran and others were skipped, the run passes and the summary lists the skipped chains first. The `testnet-runs` branch records only runs that tested at least one chain. The decisions are in `scripts/live-testnets/gate.sh` and `summary.sh`, tested in CI.
+
 ### Added
 
 - **Email, codes, links, passkeys and two-step verification are as simple to turn on as wallets, with nothing dropped.** No new sign-in methods.

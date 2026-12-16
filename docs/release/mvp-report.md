@@ -108,7 +108,7 @@ Send `docs/phase-4/audit-scope.md`, together with the Phase 2 and Phase 3 scopes
 
 ### 11. Wallets on live test networks
 
-Wallets work on a local chain with the real contract code. To prove them on the six test networks, follow [Run the live test network suite](../hosting/live-testnets.md): make a test-only key, fund it from the faucets, add `TESTNET_FUNDER_KEY` and the RPC addresses as repository secrets, and run the `live-testnets` workflow. The report is [Wallets report](wallets-report.md). To run the wallet service itself, see [Hosting the wallet service](../hosting/wallet-service.md).
+Wallets work on a local chain with the real contract code. To prove them on the six test networks, follow [Run the live test network suite](../hosting/live-testnets.md): make a test-only key, fund it from the faucets, add `TESTNET_FUNDER_KEY` and the RPC addresses as repository secrets, set the repository variable `LIVE_TESTNETS_ENABLED` to `true` for the nightly run, and run the `live-testnets` workflow. The report is [Wallets report](wallets-report.md). To run the wallet service itself, see [Hosting the wallet service](../hosting/wallet-service.md).
 
 ## Honest limits
 

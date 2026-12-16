@@ -174,6 +174,8 @@ jobs:
         run: |
           npm run typecheck -w kingsauth-live-testnets
           npm test -w kingsauth-live-testnets
+      - name: The workflow's decisions (skip, fail when nothing was tested, list skipped chains)
+        run: bash scripts/live-testnets/test/decisions.sh
       - name: The workflow file is valid and every chain is covered
         run: node scripts/live-testnets/check-workflow.mjs
 
