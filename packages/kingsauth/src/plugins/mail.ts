@@ -7,6 +7,8 @@ import { hostname } from "node:os";
 
 export interface EmailMessage {
   to: string;
+  /** The sender, from `email.from` in auth.ts. A mailer made with its own `from` uses that when this is empty. */
+  from?: string;
   subject: string;
   text: string;
   html?: string;
@@ -36,18 +38,19 @@ export function consoleMailer(opts: { log?: (line: string) => void } = {}): Mail
 }
 
 /** Sends through Resend's HTTP API with your API key. */
-export function resendMailer(opts: { apiKey: string; from: string; fetch?: typeof fetch; baseURL?: string }): Mailer {
-  if (!opts?.apiKey) throw new Error("kingsauth: resendMailer needs apiKey.");
-  if (!opts.from) throw new Error('kingsauth: resendMailer needs from, for example "Your App <hello@your-domain.com>".');
+export function resendMailer(opts: { apiKey: string; from?: string; fetch?: typeof fetch; baseURL?: string }): Mailer {
+  if (!opts?.apiKey) throw new Error("kingsauth: resend needs apiKey. Set RESEND_API_KEY in your environment.");
   const doFetch = opts.fetch ?? fetch;
   const base = (opts.baseURL ?? "https://api.resend.com").replace(/\/$/, "");
   return {
     name: "resend",
     async send(m) {
+      const from = m.from || opts.from;
+      if (!from) throw new Error('no sender: set email.from in auth.ts, for example "Your App <hello@your-domain.com>".');
       const res = await doFetch(`${base}/emails`, {
         method: "POST",
         headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ from: opts.from, to: [m.to], subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}) }),
+        body: JSON.stringify({ from, to: [m.to], subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}) }),
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) {
@@ -66,7 +69,8 @@ export interface SmtpOptions {
   /** Refuse to send without TLS. On by default; turn off only for a local test server. */
   requireTLS?: boolean;
   auth?: { user: string; pass: string };
-  from: string;
+  /** The sender. Leave it out and `email.from` in auth.ts is used. */
+  from?: string;
   /** Extra options for the TLS connection, such as ca for a private certificate. */
   tls?: tls.ConnectionOptions;
   timeoutMs?: number;
@@ -74,9 +78,40 @@ export interface SmtpOptions {
 
 /** Sends through any SMTP server. No dependencies. */
 export function smtpMailer(opts: SmtpOptions): Mailer {
-  if (!opts?.host) throw new Error("kingsauth: smtpMailer needs host.");
-  if (!opts.from) throw new Error("kingsauth: smtpMailer needs from.");
+  if (!opts?.host) throw new Error("kingsauth: smtp needs host. Set SMTP_URL in your environment, such as smtps://user:password@smtp.example.com:465.");
   return { name: "smtp", send: (m) => smtpSend(opts, m) };
+}
+
+/**
+ * The connection details of an SMTP server from one address:
+ * smtp://user:password@host:587 (starts TLS when the server offers it) or
+ * smtps://user:password@host:465 (TLS from the first byte).
+ */
+export function parseSmtpUrl(raw: string): SmtpOptions {
+  let u: URL;
+  try { u = new URL(raw); } catch { throw new Error("kingsauth: SMTP_URL is not an address. Use smtp://user:password@host:587 or smtps://user:password@host:465."); }
+  if (u.protocol !== "smtp:" && u.protocol !== "smtps:") throw new Error("kingsauth: SMTP_URL must start with smtp:// or smtps://.");
+  const secure = u.protocol === "smtps:";
+  return {
+    host: u.hostname,
+    port: u.port ? Number(u.port) : secure ? 465 : 587,
+    secure,
+    ...(u.username ? { auth: { user: decodeURIComponent(u.username), pass: decodeURIComponent(u.password) } } : {}),
+    ...(u.searchParams.get("requireTLS") === "false" ? { requireTLS: false } : {}),
+  };
+}
+
+/** Sends through Resend. The key is yours: `resend({ apiKey: process.env.RESEND_API_KEY })`. The sender is `email.from`. */
+export const resend = resendMailer;
+
+/** Sends through any SMTP server: `smtp({ url: process.env.SMTP_URL })`, or the options of smtpMailer. The sender is `email.from`. */
+export function smtp(opts: ({ url: string } & Partial<Omit<SmtpOptions, "host">>) | SmtpOptions): Mailer {
+  if ("url" in opts) {
+    const { url, ...rest } = opts;
+    if (!url) throw new Error("kingsauth: smtp needs url. Set SMTP_URL in your environment, such as smtps://user:password@smtp.example.com:465.");
+    return smtpMailer({ ...parseSmtpUrl(url), ...rest });
+  }
+  return smtpMailer(opts);
 }
 
 // ----- SMTP -----
@@ -96,7 +131,8 @@ function encodeHeader(s: string): string {
 
 const wrap76 = (b64: string) => b64.replace(/.{1,76}/g, "$&\r\n");
 
-export function buildMessage(from: string, m: EmailMessage, now = new Date()): string {
+export function buildMessage(sender: string, m: EmailMessage, now = new Date()): string {
+  const from = m.from || sender;
   const domain = address(from).split("@")[1];
   const headers = [
     `From: ${encodeHeader(from)}`,
@@ -216,11 +252,13 @@ async function smtpSend(opts: SmtpOptions, m: EmailMessage): Promise<void> {
       const plain = Buffer.from(`\0${opts.auth.user}\0${opts.auth.pass}`).toString("base64");
       await c.command(`AUTH PLAIN ${plain}`, [235]);
     }
-    await c.command(`MAIL FROM:<${address(opts.from)}>`, [250]);
+    const from = m.from || opts.from;
+    if (!from) throw new Error("no sender: set email.from in auth.ts.");
+    await c.command(`MAIL FROM:<${address(from)}>`, [250]);
     await c.command(`RCPT TO:<${address(m.to)}>`, [250, 251]);
     await c.command("DATA", [354]);
     // Lines that start with a dot get a second one (RFC 5321 4.5.2).
-    const body = buildMessage(opts.from, m).replace(/\r\n\./g, "\r\n..");
+    const body = buildMessage(from, m).replace(/\r\n\./g, "\r\n..");
     await c.command(`${body}\r\n.`, [250]);
     await c.command("QUIT", [221]).catch(() => {});
   } finally {

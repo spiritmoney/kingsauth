@@ -10,6 +10,8 @@ import { publicKeyES256, signES256, verifySignature } from "./signatures.ts";
 import type { Row, StoreAdapter } from "./store.ts";
 import { formatFailures, isQuiet, runStartup, StartupError, validateWalletSettings } from "./startup.ts";
 import type { EmailMessage, Mailer } from "./plugins/mail.ts";
+import { resolveConfig } from "./config.ts";
+import { renderHtml } from "./templates.ts";
 
 export type { Row, StoreAdapter } from "./store.ts";
 
@@ -18,20 +20,48 @@ export interface KingsAuthConfig {
   secret: string;
   trustedOrigins: string[];
   database: StoreAdapter;
+  /** @deprecated Use `email.password`. Password sign-in is on unless turned off. */
   emailAndPassword?: { enabled: boolean };
-  /** Your mailer. KingsAuth never sends email itself. */
+  /**
+   * Everything about email, in one place. KingsAuth never sends email
+   * itself: `provider` is your own account with a sending service.
+   * Run `npx kingsauth add email --provider resend` to write it.
+   */
   email?: {
-    mailer: Mailer;
+    /** Who sends: `resend({ apiKey })`, `smtp({ url })` or `consoleMailer()` (development only). Required in production whenever anything sends email. */
+    provider?: Mailer;
+    /** The sender, such as "Your App <hello@your-domain.com>". Required in production whenever anything sends email. */
+    from?: string;
+    /** Send a link to confirm the address after sign-up. `"required"` also blocks password sign-in until it is confirmed. */
+    verifyOnSignUp?: boolean | "required";
+    /** Sign in with email and password. On by default. */
+    password?: boolean;
+    /** Sign in with a code sent by email. 5 minutes and 3 tries unless you say otherwise. `signUp: false` stops codes from making new accounts. */
+    codes?: boolean | { expiresInSeconds?: number; attempts?: number; signUp?: boolean };
+    /** Sign in with a link sent by email. 15 minutes unless you say otherwise. */
+    links?: boolean | { expiresInSeconds?: number; signUp?: boolean };
+    /** The address of a logo (https) shown at the top of built-in emails. */
+    logoURL?: string;
+    /** @deprecated Use `provider`, and put the sender in `from`. */
+    mailer?: Mailer;
     /** Hosts that stop work when the answer is sent (such as serverless platforms) pass their waitUntil here, so a send can finish after the answer. */
     waitUntil?: (promise: Promise<unknown>) => void;
     /** Shown in emails. Defaults to your baseURL's host. */
     appName?: string;
-    /** Replace the wording or design of any email, by kind. */
+    /**
+     * Replace the wording or design of any email, by kind: verify-email,
+     * verify-email-otp, sign-in-otp, email-change-otp, magic-link,
+     * password-reset, existing-account, email-changed, security-notice
+     * (two-step on or off, a new passkey: see data.event), org-invitation.
+     */
     templates?: Partial<Record<string, (data: Record<string, string>, message: EmailMessage) =>
       Partial<Pick<EmailMessage, "subject" | "text" | "html">>>>;
   };
+  /** @deprecated Use `email.verifyOnSignUp`. */
   emailVerification?: { sendOnSignUp?: boolean; required?: boolean };
+  /** @deprecated Use `email.codes`. */
   emailOTP?: { enabled: boolean; disableSignUp?: boolean };
+  /** @deprecated Use `email.links`. */
   magicLink?: { enabled: boolean; disableSignUp?: boolean };
   /** At least 8 characters always; minLength can raise it. Breach check is on unless turned off. */
   password?: { minLength?: number; breachCheck?: boolean };
@@ -86,16 +116,22 @@ export interface KingsAuthConfig {
   scim?: { enabled: boolean; defaultRole?: string; allowedDomains?: string[] };
   /**
    * Passkeys (WebAuthn): sign-in with a fingerprint, face or device PIN.
-   * rpId defaults to your baseURL's host; it may be a parent domain so
-   * passkeys work across subdomains. Changing it later strands existing
-   * passkeys. userVerification is "required" unless you say "preferred".
+   * `domain` is your site's host (or a parent domain of it, so passkeys work
+   * across subdomains). It must match baseURL's host in production, and
+   * changing it later strands existing passkeys. Run
+   * `npx kingsauth add passkeys --domain <host>` to write it.
    */
+  passkeys?: { domain: string; appName?: string; userVerification?: "required" | "preferred"; enabled?: boolean };
+  /** @deprecated Use `passkeys: { domain, appName }`. */
   passkey?: { enabled: boolean; rpId?: string; rpName?: string; userVerification?: "required" | "preferred" };
   /**
    * Two-step verification: an authenticator app code, a backup code or a
-   * passkey after the first step. page is where redirect sign-ins (magic
-   * links, OAuth) send people for the second step.
+   * passkey after the first step. appName is the name the authenticator app
+   * shows. page is where redirect sign-ins (magic links, OAuth) send people
+   * for the second step. Run `npx kingsauth add two-step` to write it.
    */
+  twoStep?: { appName?: string; page?: string; enabled?: boolean };
+  /** @deprecated Use `twoStep: { appName }`. */
   twoFactor?: { enabled: boolean; issuer?: string; page?: string };
   /** How long a sign-in or POST /step-up counts as fresh for sensitive actions. Default 600. */
   stepUpSeconds?: number;
@@ -456,6 +492,9 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     );
   }
   const db = config.database;
+  // Older keys still work; the mistakes that can be judged now stop start-up now.
+  const resolved = resolveConfig(config);
+  if (resolved.failures.length && process.env.NEXT_PHASE !== "phase-production-build") throw new StartupError(resolved.failures);
   if (config.kingschat && !String(config.kingschat.clientId ?? "").trim()) {
     throw new Error(
       "kingsauth: kingschat.clientId is empty. Set KINGSCHAT_CLIENT_ID (from the KingsChat developer portal), or remove `kingschat`.",
@@ -475,6 +514,11 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
   const log = config.logger ?? ((level, message, fields) => {
     if (level === "error" || level === "warn") console[level](`[kingsauth] ${message}`, fields);
   });
+  if (process.env.NEXT_PHASE !== "phase-production-build") {
+    for (const d of resolved.deprecated) log("warn", `Deprecated: ${d}`, {});
+    for (const w of resolved.warnings) log("warn", w, {});
+  }
+  const brand = { appName: resolved.appName ?? (() => { try { return new URL(config.baseURL).host; } catch { return "this app"; } })(), logo: resolved.logo };
 
   const host = {
     create: async (m: string, d: string) => JSON.stringify(await db.create(m, JSON.parse(d))),
@@ -509,21 +553,24 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
     },
     sendMail: async (json: string) => {
       const mail = config.email;
-      if (!mail) throw new Error("no mailer configured");
+      const mailer = resolved.mailer;
+      if (!mailer) throw new Error("no mailer configured");
       const msg = JSON.parse(json) as EmailMessage;
-      const custom = mail.templates?.[msg.kind]?.(msg.data ?? {}, msg);
+      msg.html = renderHtml(msg, brand);
+      if (resolved.from) msg.from = resolved.from;
+      const custom = mail?.templates?.[msg.kind]?.(msg.data ?? {}, msg);
       // The send is never awaited here: waiting for the mail provider would
       // make the answer slower for people who have an account than for people
       // who do not, which reveals who has one. A failure is logged instead.
       let sending: Promise<unknown>;
       try {
-        sending = Promise.resolve(mail.mailer.send({ ...msg, ...custom }));
+        sending = Promise.resolve(mailer.send({ ...msg, ...custom }));
       } catch (e) {
         sending = Promise.reject(e);
       }
       const done = sending.catch((e) => log("error", "the mailer could not send an email", { kind: msg.kind, error: String((e as Error)?.message ?? e) }));
       // On hosts that stop work when the answer is sent, pass their waitUntil so the send can finish.
-      mail.waitUntil?.(done);
+      mail?.waitUntil?.(done);
     },
     passwordHash: (pw: string) => hashPassword(pw),
     passwordVerify: (hash: string, pw: string) => verifyPassword(hash, pw),
@@ -544,14 +591,14 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       secret: config.secret,
       trustedOrigins: config.trustedOrigins,
       basePath: config.basePath,
-      emailPassword: config.emailAndPassword?.enabled ?? false,
+      emailPassword: resolved.emailPassword,
       sessionIdle: config.session?.idleSeconds,
       sessionAbsolute: config.session?.absoluteSeconds,
       appName: config.email?.appName,
-      mailer: !!config.email?.mailer,
-      emailVerification: config.emailVerification ?? {},
-      emailOTP: config.emailOTP ?? {},
-      magicLink: config.magicLink ?? {},
+      mailer: !!resolved.mailer,
+      emailVerification: resolved.emailVerification,
+      emailOTP: resolved.emailOTP,
+      magicLink: resolved.magicLink,
       password: {
         minLength: config.password?.minLength,
         disableBreachCheck: config.password?.breachCheck === false,
@@ -565,8 +612,8 @@ export function kingsAuth(config: KingsAuthConfig): KingsAuth {
       logDrains: config.logDrains ?? {},
       sentinel: config.sentinel ?? {},
       privacy: config.privacy ?? {},
-      passkey: config.passkey ?? {},
-      twoFactor: config.twoFactor ?? {},
+      passkey: resolved.passkey,
+      twoFactor: resolved.twoFactor,
       stepUpSeconds: config.stepUpSeconds,
       admin: config.admin ?? {},
       retention: config.retention ?? {},
